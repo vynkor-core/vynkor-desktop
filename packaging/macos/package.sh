@@ -12,7 +12,7 @@ version=$3
 source_dir=$(cd "$(dirname "$0")" && pwd)
 [[ $(uname -s) == Darwin ]] || { printf 'Packaging requires macOS and Xcode tools.\n' >&2; exit 1; }
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { printf 'Invalid bundle version.\n' >&2; exit 1; }
-case $(uname -m) in
+case ${VYNKOR_MAC_ARCH:-$(uname -m)} in
   arm64) arch=arm64 ;;
   x86_64) arch=x86_64 ;;
   *) printf 'Unsupported Mac architecture.\n' >&2; exit 1 ;;

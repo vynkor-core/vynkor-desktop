@@ -40,19 +40,24 @@ struct SetupView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Spacer(minLength: 0)
             header
             Group {
                 switch model.page {
-                case .choose: choose
-                case .connect: connect
+                case .choose: choose.transition(.opacity)
+                case .connect: connect.transition(.opacity)
                 }
             }
             .padding(24)
+            .frame(maxWidth: 640)
             .disabled(model.busy)
+            Spacer(minLength: 0)
         }
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+        .animation(.easeOut(duration: 0.2), value: model.page)
+        .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
+        .background(LinearGradient(colors: [.brand.opacity(0.22), .peach.opacity(0.12), .clear],
+                                   startPoint: .top, endPoint: .center).ignoresSafeArea())
+        .glassWindow()
     }
 
     private var header: some View {
@@ -76,8 +81,6 @@ struct SetupView: View {
         .padding(.bottom, 22)
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
-        .background(LinearGradient(colors: [.brand.opacity(0.22), .peach.opacity(0.12), .clear],
-                                   startPoint: .top, endPoint: .bottom).ignoresSafeArea())
     }
 
     private var choose: some View {
@@ -118,7 +121,7 @@ struct SetupView: View {
                 .contentShape(Rectangle())
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChoiceStyle())
     }
 
     private var connect: some View {
