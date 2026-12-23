@@ -44,4 +44,4 @@ tokio = { workspace = true, features = ["test-util"] }
 axum = "0.8"
 axum-server = { version = "0.8", features = ["tls-rustls"] }
 rcgen = "0.14"
-zip = { version = "8", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
