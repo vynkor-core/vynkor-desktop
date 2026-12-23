@@ -711,6 +711,13 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
     // host: ctl history asks the local chats; client: a local copy of the host's.
     // The copy is a cache: if it cannot be opened the app runs without it.
     let history = if cfg.desktop.role == AppRole::Client {
+        tokio::spawn(
+            app_core::host_notices::HostNotices::open(
+                kcfg.data_dir.join("desktop/host-notices.json"),
+                &status::bridge_host(&kcfg),
+            )
+            .run(link.clone(), kernel.status.clone(), notifier.clone()),
+        );
         match HistoryStore::open_or_recreate(&kcfg.data_dir.join("desktop/chats.db")) {
             Ok(store) => {
                 let store = std::sync::Arc::new(store);
