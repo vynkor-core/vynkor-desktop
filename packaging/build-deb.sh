@@ -42,5 +42,32 @@ Description: Vynkor desktop app
  its plugins (host) or connects to another host (client). Chat, voice,
  plugin store, tray.
 CTRL
+# AppArmor: not shipped in /etc itself, because older AppArmor (Ubuntu 22.04, Debian 12)
+# cannot parse it and would complain on every boot
+install -Dm644 "$here/apparmor" "$pkg/usr/share/vynkor-desktop/apparmor"
+cat > "$pkg/DEBIAN/postinst" <<'POST'
+#!/bin/sh
+set -e
+if [ "$1" = configure ] && [ -e /etc/apparmor.d/abi/4.0 ]; then
+    cp /usr/share/vynkor-desktop/apparmor /etc/apparmor.d/vynkor-desktop
+    if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null; then
+        apparmor_parser -r /etc/apparmor.d/vynkor-desktop || true
+    fi
+fi
+POST
+cat > "$pkg/DEBIAN/postrm" <<'POST'
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+    if [ -e /etc/apparmor.d/vynkor-desktop ]; then
+        if command -v apparmor_parser >/dev/null; then
+            apparmor_parser -R /etc/apparmor.d/vynkor-desktop 2>/dev/null || true
+        fi
+        rm -f /etc/apparmor.d/vynkor-desktop
+    fi
+fi
+POST
+chmod 755 "$pkg/DEBIAN/postinst" "$pkg/DEBIAN/postrm"
+
 mkdir -p "$out"
 dpkg-deb --build --root-owner-group "$pkg" "$out/vynkor-desktop_${version}_${arch}.deb"
