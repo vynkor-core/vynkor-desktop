@@ -200,6 +200,7 @@ fn main() -> anyhow::Result<()> {
     let mut approval_check = Instant::now();
     let tick = Timer::default();
     let mut prev_screen = -1;
+    let app = std::os::unix::process::parent_id();
     let mut last_list = Instant::now();
     let mut was_connected = false;
     tick.start(TimerMode::Repeated, TICK, {
@@ -213,6 +214,12 @@ fn main() -> anyhow::Result<()> {
             }
             let screen = w.get_screen();
             let connected_now = model.borrow().connected;
+            // the app that started this window is gone for good: its next start
+            // opens a window of its own
+            if !connected_now && std::os::unix::process::parent_id() != app {
+                let _ = slint::quit_event_loop();
+                return;
+            }
             // home shows the last chat too, so the list loads there as well
             if (screen == 0 || screen == 1)
                 && (prev_screen != screen
@@ -224,6 +231,11 @@ fn main() -> anyhow::Result<()> {
             }
             if screen == 5 && prev_screen != screen {
                 show_look_changes(&w);
+            }
+            // the app hands the screen to the next window when it restarts
+            if connected_now && (prev_screen != screen || !was_connected) {
+                let socket = socket.clone();
+                handle.spawn(async move { keep_screen(&socket, screen).await });
             }
             prev_screen = screen;
             was_connected = connected_now;
@@ -670,13 +682,15 @@ fn saved_screen(rt: &tokio::runtime::Runtime, socket: &std::path::Path) -> Optio
 }
 
 fn save_state(handle: &tokio::runtime::Handle, socket: &std::path::Path, screen: i32) {
+    handle.block_on(keep_screen(socket, screen));
+}
+
+async fn keep_screen(socket: &std::path::Path, screen: i32) {
     let name = SCREENS.get(screen as usize).copied().unwrap_or("home");
     let req = Request::UiStateSet {
         state: serde_json::json!({ "screen": name }),
     };
-    let _ = handle.block_on(async {
-        tokio::time::timeout(Duration::from_secs(1), link::request(socket, &req)).await
-    });
+    let _ = tokio::time::timeout(Duration::from_secs(1), link::request(socket, &req)).await;
 }
 
 /// the Plugins screen: requests run on the runtime, replies come back over a

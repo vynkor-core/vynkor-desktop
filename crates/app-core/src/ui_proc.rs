@@ -73,6 +73,20 @@ impl UiProcess {
         }
     }
 
+    /// ends the window; true if one was live. Before the app replaces itself:
+    /// a window left over reconnects too late to be found, and a second one opens
+    pub async fn stop(&self) -> bool {
+        let Some(mut r) = self.running.lock().await.take() else {
+            return false;
+        };
+        let live = matches!(r.child.try_wait(), Ok(None));
+        if live {
+            let _ = r.child.start_kill();
+            let _ = r.child.wait().await;
+        }
+        live
+    }
+
     /// a live window that is subscribed gets `Show`; a window still starting is
     /// left alone; anything else (dead, hung, never subscribed) is replaced
     pub async fn open(&self, hub: &UiHub) -> anyhow::Result<()> {
@@ -220,6 +234,19 @@ mod tests {
         let live = ui.pid().await.unwrap();
         assert_ne!(dead, live);
         assert!(!Path::new(&format!("/proc/{dead}")).exists(), "no zombie");
+    }
+
+    #[tokio::test]
+    async fn stop_ends_the_window_and_says_whether_there_was_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let ui = proc(script(dir.path(), "exec sleep 30"));
+        assert!(!ui.stop().await, "nothing to stop");
+        ui.open(&UiHub::new()).await.unwrap();
+        let pid = ui.pid().await.unwrap();
+        assert!(ui.stop().await);
+        assert_eq!(ui.pid().await, None);
+        assert!(!Path::new(&format!("/proc/{pid}")).exists(), "reaped");
+        assert!(!ui.stop().await);
     }
 
     #[test]
