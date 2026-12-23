@@ -212,6 +212,14 @@ pub enum DevicesCmd {
         name: String,
         #[arg(long, default_value = "user", value_parser = ["guest", "user", "owner"])]
         preset: String,
+        /// over the internet through Vynkor Relay instead of the local network
+        #[arg(long)]
+        relay: bool,
+    },
+    /// how Vynkor Relay is doing; `on` or `off` switches it
+    Relay {
+        #[arg(value_enum)]
+        turn: Option<OnOff>,
     },
     /// change what a device may do: replace with a preset, then add/remove single grants
     Grants {
@@ -229,11 +237,28 @@ pub enum DevicesCmd {
     Remove { id: String },
 }
 
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnOff {
+    On,
+    Off,
+}
+
 impl DevicesCmd {
     pub fn request(self) -> ipc_local::Request {
         use ipc_local::Request;
         match self {
-            DevicesCmd::Pair { name, preset } => Request::PairStart { name, preset },
+            DevicesCmd::Pair {
+                name,
+                preset,
+                relay: true,
+            } => Request::PairVia {
+                name,
+                preset,
+                relay: true,
+            },
+            DevicesCmd::Pair { name, preset, .. } => Request::PairStart { name, preset },
+            DevicesCmd::Relay { turn: None } => Request::RelayGet,
+            DevicesCmd::Relay { turn: Some(t) } => Request::RelaySet { on: t == OnOff::On },
             DevicesCmd::Grants {
                 id,
                 preset,

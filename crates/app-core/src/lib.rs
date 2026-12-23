@@ -20,6 +20,7 @@ pub mod look_cmd;
 pub mod mac_device;
 pub mod plugins_api;
 pub mod ptt;
+pub mod relay;
 pub mod setup;
 #[cfg(test)]
 mod setup_tests;

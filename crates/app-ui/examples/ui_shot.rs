@@ -47,6 +47,9 @@ struct Args {
     /// devices: this device is a client of another host
     #[arg(long)]
     client: bool,
+    /// devices: how Vynkor Relay is doing (off, connecting, online, failed)
+    #[arg(long, default_value = "online")]
+    relay: String,
     /// devices: open the pairing dialog at this stage (0 form, 1 code, 2 expired)
     #[arg(long)]
     pair: Option<i32>,
@@ -308,6 +311,10 @@ fn sample_devices(w: &AppWindow, a: &Args) {
     };
     st.set_rows(ModelRc::new(VecModel::from(rows)));
     st.set_is_host(!a.client);
+    st.set_relay(a.relay.as_str().into());
+    st.set_relay_error(
+        app_ui::i18n::tr("Vynkor Relay is not reachable. Check the internet and try again.").into(),
+    );
     st.set_client_ok(!a.offline);
     st.set_client_head(
         if a.offline {

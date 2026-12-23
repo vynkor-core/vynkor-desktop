@@ -74,6 +74,9 @@ pub struct DevicesModel {
     pub creating: bool,
     pub generation: u64,
     pub ticket: Option<Ticket>,
+    /// Vynkor Relay: `off|connecting|online|failed`
+    pub relay: String,
+    pub relay_error: String,
     // client role
     pub host: String,
     pub health: String,
@@ -124,6 +127,10 @@ impl DevicesModel {
                 self.rows = rows.iter().map(row_from_json).collect();
                 self.unreadable = unreadable;
             }
+            Response::Relay { data } => {
+                let s = |k: &str| data[k].as_str().unwrap_or_default().to_string();
+                (self.relay, self.relay_error) = (s("state"), s("error"));
+            }
             Response::Pairing {
                 ticket_id,
                 link,
@@ -139,6 +146,8 @@ impl DevicesModel {
                         expired: false,
                     });
                     self.last_poll = None;
+                    // it may have just turned Relay on
+                    self.refresh = true;
                 }
             }
             Response::PairState { state, .. } => match state.as_str() {
@@ -154,9 +163,19 @@ impl DevicesModel {
                 self.error.clear();
                 self.refresh = true;
             }
-            Response::Error { message } => self.error = message,
+            Response::Error { message } => {
+                self.error = message;
+                self.refresh = true;
+            }
             _ => {}
         }
+    }
+
+    /// the answer comes after the relay's: show what was asked for meanwhile
+    pub fn relay_asked(&mut self, on: bool) {
+        self.error.clear();
+        self.relay = if on { "connecting" } else { "off" }.into();
+        self.refresh = true;
     }
 
     pub fn open_dialog(&mut self) {
@@ -203,6 +222,7 @@ impl DevicesModel {
             self.refresh = false;
             self.last_list = Some(now);
             out.push(Request::DeviceList);
+            out.push(Request::RelayGet);
         }
         if self.dialog {
             let due = self

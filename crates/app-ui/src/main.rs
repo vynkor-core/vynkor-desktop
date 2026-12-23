@@ -560,6 +560,18 @@ fn wire_devices(
             }
         }
     });
+    st.on_relay_set({
+        let (handle, socket, tx, dev) = (
+            handle.clone(),
+            socket.to_path_buf(),
+            tx.clone(),
+            dev.clone(),
+        );
+        move |on| {
+            dev.borrow_mut().relay_asked(on);
+            send(&handle, &socket, Request::RelaySet { on }, &tx)
+        }
+    });
     let simple = |make: fn(String) -> Request| {
         let (handle, socket, tx) = (handle.clone(), socket.to_path_buf(), tx.clone());
         move |id: slint::SharedString| send(&handle, &socket, make(id.to_string()), &tx)
@@ -603,6 +615,8 @@ fn show_devices(
     st.set_is_host(d.role != "client");
     st.set_error(app_ui::i18n::tr(&d.error).into());
     st.set_unreadable(d.unreadable_text().into());
+    st.set_relay(d.relay.as_str().into());
+    st.set_relay_error(app_ui::i18n::tr(&d.relay_error).into());
     let rows: Vec<DeviceItem> = d
         .rows
         .iter()

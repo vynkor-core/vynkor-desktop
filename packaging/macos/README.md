@@ -131,9 +131,8 @@ and model configuration.
 - In the first window, or later under **How This Mac Is Used…**, choose **Run on
   this Mac**. Complete base
   plugin installation and AI setup. The default gateway binds to loopback.
-  To connect another device, configure an accessible TLS endpoint or the
-  private relay as appropriate for the host. Verify the selected route and
-  certificate on the phone.
+  To connect a phone, turn on Vynkor Relay under **Devices** or configure an
+  accessible TLS endpoint.
 - Use **Open at Login** to opt into the macOS login item. At logout or quit
   the launcher stops its core; check login, quit and restart on a real Mac.
 - Install a task reminder with a deadline a few minutes ahead, restart before
@@ -154,8 +153,8 @@ and model configuration.
 
 The bundle targets macOS 13 at compile time. Confirm the runtime minimum on
 actual hardware, including the downloaded voice models and linked Sherpa
-runtime. Native forwarding of remote task notifications to a separate
-macOS client remains open.
+runtime.
 
-Not available on a Mac: the Vynkor Relay connector with its "connect this
-phone?" question, and the plugin sandbox.
+Not available on a Mac: the plugin sandbox. Vynkor Relay works as on Linux
+(`docs/PAIRING_AND_CLOUD.md`); its "connect this phone?" question is a system
+dialog and has not been tried on a real Mac yet.

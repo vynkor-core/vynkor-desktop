@@ -14,29 +14,47 @@ device can be unlinked on the site.
 ## Connect a phone to this computer
 
 1. On a host, open **Devices** and pair a device.
-2. Choose the local network, or Cloudflare Relay for access over the internet.
+2. Choose the local network, or **Over the internet** to reach this computer from
+   any network through Vynkor Relay.
 3. Set a name and the rights. Guest rights are enough to talk to the assistant.
 4. Create the QR code and scan it in the Vynkor app on the phone. It works once.
    While it is valid, anyone who has the link can get the chosen rights.
 
-The relay needs this computer to be on with the kernel running. Cloudflare ends
-the TLS connection and can see the data that passes. The connector on the
-computer checks the local certificate; the phone checks the relay's public one.
+## Vynkor Relay
 
-### The relay on Linux
+A home computer usually cannot be called from outside: the router lets nothing
+in. With Relay the computer keeps a connection to `relay.vynkor.win`, the phone
+calls the same address, and the relay passes the bytes between them. No port is
+opened and nothing is set up on the router.
 
-For a registered host the app takes the address from
-`~/.local/bin/vynkor-relay -mode url` and starts the user service
-`vynkor-relay.service`. The service must use the same key and domain, and its
-`-kernel` option must match the port and TLS of the local kernel. A running
-service alone does not prove that the route works from the internet.
+- **Who can use it:** anyone signed in to a Vynkor account, on Linux and on a Mac.
+  The account is there so the relay knows whom it serves; one account may use it
+  on 20 computers. A plan is not needed.
+- **What it sees:** when a phone is connected and how much passes. Not what: the
+  phone and the computer speak TLS with each other through it, and the phone
+  accepts only the certificate from the QR code. The same kernel checks apply as in the
+  local network.
+- **When it works:** while this computer is on and Vynkor runs. It is off until you
+  choose it, and then stays on over restarts. **Devices → Vynkor Relay** turns it
+  off, which ends the connections at once, and on again for the same phones.
+- **Phones of the same account** can ask to connect without a QR code while Relay
+  is on. This computer shows the phone's name and a code to compare; nothing
+  happens without **Allow**.
 
-If another service runs the connector, pass its address in `VYNKOR_RELAY_URL`;
-the app then starts nothing itself. The local network choice always connects
-directly.
+In a terminal: `vynkor-desktop ctl devices pair Phone --relay`,
+`ctl devices relay`, `ctl devices relay off`.
 
-A new host has to be registered by the operator of the relay. The private key
-stays on the host. The connector and the relay are not part of this repository.
+The route key and the certificate are in `<data dir>/desktop/relay/keys.json`,
+readable only by you. Without that file a new one is made, and phones that were
+paired over the internet have to be paired again. The connector is
+`crates/app-core/src/relay.rs`.
+
+### A connector of its own (Linux)
+
+If `~/.local/bin/vynkor-relay` and `~/.config/vynkor-relay/host.key` exist, the app
+leaves the relay to that program: it takes the address from
+`vynkor-relay -mode url` and starts the user service `vynkor-relay.service`. With
+`VYNKOR_RELAY_URL` set it only uses that address and starts nothing.
 
 ## Connect the desktop to a cloud server
 
