@@ -1,0 +1,21 @@
+import { Look, Big, Caption } from "vynkor";
+
+// a large clock straight on the app background (card "none")
+export component Block inherits Rectangle {
+    in property <string> now-time;
+    in property <string> now-date;
+    in property <string> weekday;
+
+    VerticalLayout {
+        spacing: 2px;
+        Big {
+            text: root.now-time;
+            font-size: Look.text-display * 1.7;
+            font-weight: 500;
+        }
+        Caption {
+            text: root.weekday + ", " + root.now-date;
+            font-size: Look.text-body;
+        }
+    }
+}

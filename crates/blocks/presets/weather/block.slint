@@ -1,0 +1,38 @@
+import { Look, Big, Caption, Chip, Icon, Icons, IconBtn } from "vynkor";
+
+// weather now on a tonal card; the colors come from Card, so it reads
+// well on any card style and theme
+export component Block inherits Rectangle {
+    in property <float> temp;
+    in property <float> feels;
+    in property <float> wind;
+    in property <bool> loading;
+    in property <string> error;
+    callback press(string);
+
+    HorizontalLayout {
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.cloud; width: 40px; height: 40px; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Big { text: root.loading ? "…" : root.error != "" ? "–" : round(root.temp) + "°"; }
+            Caption {
+                text: root.error != "" ? "No weather right now" : "Feels like " + round(root.feels) + "°";
+            }
+            if root.error == "": HorizontalLayout {
+                alignment: start;
+                padding-top: 4px;
+                Chip { text: "Wind " + round(root.wind) + " km/h"; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconBtn { icon: Icons.mic; clicked => { root.press("ask"); } }
+        }
+    }
+}

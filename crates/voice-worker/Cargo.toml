@@ -1,0 +1,26 @@
+[package]
+name = "vynkor-voice-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# the only crate that links sherpa-onnx (and onnxruntime): the app spawns this
+# binary per engine instead, so its own memory stays small
+[lib]
+name = "voice_worker"
+
+[[bin]]
+name = "vynkor-voice-worker"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+sherpa-onnx = "1.13"
+vynkor-voice = { path = "../voice" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile.workspace = true

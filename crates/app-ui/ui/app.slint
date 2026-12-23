@@ -1,0 +1,338 @@
+import "fonts/Onest.ttf";
+import "fonts/Unbounded.ttf";
+import { Theme } from "theme.slint";
+import { Look } from "look.slint";
+import { HomeScreen } from "home_screen.slint";
+import { Blocks, BlockSlot, BlockPreset } from "blocks.slint";
+export { Blocks, BlockSlot, BlockPreset }
+import { NavDrawer, NavRail, NavDock } from "shell.slint";
+import { DevicesScreen, DevicesState, DeviceItem } from "devices_screen.slint";
+export { DevicesState, DeviceItem }
+import { PluginsScreen, PluginSectionData, PluginRowData } from "plugins_screen.slint";
+import { StoreScreen, StoreState, StoreItemData, StoreCategory } from "store_screen.slint";
+export { PluginSectionData, PluginRowData, StoreState, StoreItemData, StoreCategory }
+import { ChatsScreen, ChatRowData, BubbleData } from "chats_screen.slint";
+import { SettingsScreen, SettingsState, Swatch, LookChange } from "settings_screen.slint";
+import { OnboardingScreen, OnboardingState } from "onboarding.slint";
+import { AccountState, UsageBarData, UsageRowData, UsageTotal } from "account.slint";
+export { AccountState, UsageBarData, UsageRowData, UsageTotal }
+export { SettingsState, Swatch, LookChange, OnboardingState }
+
+export { ChatRowData, BubbleData }
+
+export { Theme, Look }
+import { Humanize, Enter, Snackbar, Scrim, Btn } from "widgets.slint";
+export { Humanize }
+
+export component AppWindow inherits Window {
+    title: "Vynkor";
+    icon: @image-url("../../../packaging/io.github.vynkor_core.Vynkor.svg");
+    default-font-family: Look.font-body;
+    min-width: 640px;
+    min-height: 520px;
+    preferred-width: 900px;
+    preferred-height: 640px;
+
+    // 0 Home, 1 Chats, 2 Plugins, 3 Store, 4 Devices, 5 Settings
+    in-out property <int> screen: 0;
+    in-out property <int> settings-group: 0;
+    in property <float> circle-radius: 0.5;
+    in property <float> circle-wave: 0;
+    in property <string> status: "";
+    in property <string> last-reply: "";
+    in property <bool> connected: true;
+    in property <bool> onboarding-open: false;
+    // home: computed in Rust (`src/home.rs`)
+    in property <string> greeting;
+    in property <string> orb-path;
+    in property <bool> listening;
+    in property <[string]> today-cards;
+    in property <string> last-chat-id;
+    in property <string> last-chat-title;
+    // the device card
+    in property <string> device-name;
+    in property <bool> role-host: true;
+    callback circle-clicked();
+    callback voice-cancel();
+    // the snackbar: «Look changed: … — Undo» after the assistant changed the look
+    in property <string> snack-text;
+    in property <bool> snack-shown;
+    in property <bool> snack-undo;
+    callback snack-act();
+    callback snack-close();
+    // plugins screen
+    in-out property <int> plugin-filter: 0;
+    in property <[PluginSectionData]> plugin-sections;
+    in property <bool> plugin-logs-open: false;
+    in property <PluginRowData> plugin-detail;
+    in property <string> plugin-detail-scope;
+    in property <string> plugin-detail-error;
+    in property <string> plugin-metrics;
+    in property <string> plugin-logs-text: "";
+    callback plugins-refresh();
+    callback plugin-control(string, string, string);
+    callback plugin-show-logs(string, string);
+    callback plugin-refresh-logs();
+    callback plugin-close-logs();
+
+    // the chats screen's data and actions; `src/main.rs` drives them
+    in property <[ChatRowData]> chat-rows;
+    in property <[BubbleData]> chat-bubbles;
+    in property <string> chat-open-id;
+    in property <string> chat-open-title;
+    in property <bool> chat-has-chat;
+    in property <bool> chat-offline;
+    in property <bool> chat-can-load-more;
+    in property <bool> chat-search-active;
+    in property <bool> chat-turn-running;
+    in-out property <string> chat-draft;
+    callback chat-open(string);
+    callback chat-new();
+    callback chat-search(string);
+    callback chat-load-more();
+    callback chat-send(string);
+    callback chat-cancel();
+    in property <string> voice-goal;
+    in property <string> voice-tool;
+    callback voice-decision(string, bool);
+    // Ignore clicks carried over from the page or a preceding request.
+    property <string> decision-id: root.approval-goal != "" ? "chat/" + root.approval-goal : "voice/" + root.voice-goal;
+    property <string> armed-id;
+    Timer {
+        interval: 350ms;
+        running: (root.approval-goal != "" || root.voice-goal != "") && root.armed-id != root.decision-id;
+        triggered => { root.armed-id = root.decision-id; }
+    }
+    function decide(allow: bool) {
+        if (root.armed-id != root.decision-id) { return; }
+        root.armed-id = "";
+        if (root.approval-goal != "") {
+            root.chat-resume(root.approval-goal, allow);
+        } else if (root.voice-goal != "") {
+            root.voice-decision(root.voice-goal, allow);
+        }
+    }
+    in property <string> approval-goal;
+    in property <string> approval-tool;
+    in property <string> approval-prompt;
+    callback chat-resume(string, bool);
+    callback chat-delete();
+    callback approval-history();
+    in property <[string]> approval-rows;
+    in property <string> approval-note;
+    in property <bool> approval-loading;
+
+    // `auto`: a drawer when there is room, a rail when not
+    // a drawer only when the screen beside it still fits two columns (home splits at 760px)
+    property <string> nav: Look.nav == "auto" ? (root.width >= 1040px ? "drawer" : "rail") : Look.nav;
+    background: Theme.surface-container;
+
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        if root.nav == "drawer": NavDrawer {
+            screen: root.screen;
+            device-name: root.device-name;
+            host: root.role-host;
+            connected: root.connected;
+            status: root.connected ? @tr("online") : @tr("offline");
+            select(i) => { root.screen = i; }
+        }
+        if root.nav == "rail": NavRail {
+            screen: root.screen;
+            connected: root.connected;
+            select(i) => { root.screen = i; }
+        }
+        Rectangle {
+            // the content sheet
+            sheet := Rectangle {
+                x: root.nav == "dock" ? 12px : 0;
+                y: 12px;
+                width: parent.width - self.x - 12px;
+                height: parent.height - 24px - (root.nav == "dock" ? 76px : 0);
+                border-radius: Look.r-sheet;
+                background: Theme.surface;
+                clip: true;
+
+                if root.screen == 0: Enter {
+                    HomeScreen {
+                        greeting: root.greeting;
+                        status: root.status;
+                        orb-path: root.orb-path;
+                        circle-radius: root.circle-radius;
+                        circle-wave: root.circle-wave;
+                        listening: root.listening;
+                        connected: root.connected;
+                        last-reply: root.last-reply;
+                        last-chat-title: root.last-chat-title;
+                        cards: root.today-cards;
+                        cancel-capture => { root.voice-cancel(); }
+                        orb-clicked => { root.circle-clicked(); }
+                        ask(t) => {
+                            root.screen = 1;
+                            root.chat-new();
+                            root.chat-send(t);
+                        }
+                        open-last-chat => {
+                            root.screen = 1;
+                            root.chat-open(root.last-chat-id);
+                        }
+                        open-devices => { root.screen = 4; }
+                    }
+                }
+                if root.screen == 1: Enter {
+                    ChatsScreen {
+                        approval-rows: root.approval-rows;
+                        approval-note: root.approval-note;
+                        approval-loading: root.approval-loading;
+                        history => { root.approval-history(); }
+                        rows: root.chat-rows;
+                        bubbles: root.chat-bubbles;
+                        open-id: root.chat-open-id;
+                        open-title: root.chat-open-title;
+                        has-chat: root.chat-has-chat;
+                        offline: root.chat-offline;
+                        can-load-more: root.chat-can-load-more;
+                        search-active: root.chat-search-active;
+                        turn-running: root.chat-turn-running;
+                        draft <=> root.chat-draft;
+                        open-chat(id) => { root.chat-open(id); }
+                        new-chat => { root.chat-new(); }
+                        search(q) => { root.chat-search(q); }
+                        load-more => { root.chat-load-more(); }
+                        send(t) => { root.chat-send(t); }
+                        cancel => { root.chat-cancel(); }
+                        resume(g, a) => { root.chat-resume(g, a); }
+                        delete-chat => { root.chat-delete(); }
+                    }
+                }
+                if root.screen == 2: Enter {
+                    PluginsScreen {
+                        sections: root.plugin-sections;
+                        filter <=> root.plugin-filter;
+                        open-store => { root.screen = 3; }
+                        logs-open: root.plugin-logs-open;
+                        detail: root.plugin-detail;
+                        detail-scope: root.plugin-detail-scope;
+                        detail-error: root.plugin-detail-error;
+                        metrics: root.plugin-metrics;
+                        logs-text: root.plugin-logs-text;
+                        refresh => { root.plugins-refresh(); }
+                        control(scope, id, action) => { root.plugin-control(scope, id, action); }
+                        show-logs(scope, id) => { root.plugin-show-logs(scope, id); }
+                        refresh-logs => { root.plugin-refresh-logs(); }
+                        close-logs => { root.plugin-close-logs(); }
+                    }
+                }
+                if root.screen == 3: Enter {
+                    StoreScreen { }
+                }
+                if root.screen == 4: Enter {
+                    DevicesScreen {
+                        open-account => { root.settings-group = 3; root.screen = 5; }
+                        device-name: root.device-name;
+                        connected: root.connected;
+                    }
+                }
+                if root.screen == 5: Enter {
+                    SettingsScreen { group <=> root.settings-group; }
+                }
+            }
+        }
+    }
+    if root.nav == "dock": NavDock {
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 16px;
+        screen: root.screen;
+        select(i) => { root.screen = i; }
+    }
+    Snackbar {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        text: root.snack-text;
+        action: root.snack-undo ? @tr("Undo") : "";
+        shown: root.snack-shown;
+        // above the dock when there is one
+        lift: root.nav == "dock" ? 96px : 24px;
+        act => { root.snack-act(); }
+        close => { root.snack-close(); }
+    }
+    if (root.approval-goal != "" || root.voice-goal != "") && !root.onboarding-open: Scrim {
+        Rectangle {
+            width: min(parent.width - 48px, 464px);
+            height: content.preferred-height;
+            background: Theme.surface-container-high;
+            border-radius: Look.r-sheet;
+            TouchArea {}
+            content := VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    Rectangle {
+                        width: 44px;
+                        height: 44px;
+                        border-radius: Look.r-tile;
+                        background: Theme.primary-container;
+                        Image {
+                            source: @image-url("icons/bolt.svg");
+                            width: 24px;
+                            height: 24px;
+                            colorize: Theme.on-primary-container;
+                        }
+                    }
+                    Text {
+                        text: @tr("Agent request");
+                        font-family: Look.font-display;
+                        font-size: Look.text-heading;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+                if root.approval-prompt != "": Text {
+                    text: @tr("You asked: {}", root.approval-prompt);
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: Look.text-body * 4;
+                    font-size: Look.text-body;
+                    color: Theme.on-surface-variant;
+                }
+                Text {
+                    text: @tr("Requested action: {}", root.approval-goal != "" ? root.approval-tool : root.voice-tool);
+                    wrap: word-wrap;
+                    font-size: Look.text-body + 1px;
+                    font-weight: 600;
+                    color: Theme.on-surface;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    Btn {
+                        enabled: root.armed-id == root.decision-id;
+                        text: @tr("Deny");
+                        tonal: true;
+                        clicked => { root.decide(false); }
+                    }
+                    Btn {
+                        enabled: root.armed-id == root.decision-id;
+                        text: @tr("Allow once");
+                        filled: true;
+                        clicked => { root.decide(true); }
+                    }
+                }
+            }
+        }
+    }
+    // the setup wizard covers everything until it is done or put off
+    if root.onboarding-open: OnboardingScreen {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+    }
+}

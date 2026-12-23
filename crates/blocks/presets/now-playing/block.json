@@ -1,0 +1,18 @@
+{
+  "title": "Now playing",
+  "card": "accent",
+  "sources": {
+    "m": { "action": "media_status", "every": "1m" }
+  },
+  "fields": {
+    "song": { "from": "m", "path": "/metadata/title", "type": "text" },
+    "artist": { "from": "m", "path": "/metadata/artists/0", "type": "text" },
+    "state": { "from": "m", "path": "/status", "type": "text" },
+    "cover": { "from": "m", "path": "/metadata/art_url", "type": "image" }
+  },
+  "buttons": {
+    "prev": { "action": "media_prev" },
+    "toggle": { "action": "media_play_pause" },
+    "next": { "action": "media_next" }
+  }
+}

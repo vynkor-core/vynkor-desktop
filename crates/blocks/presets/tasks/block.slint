@@ -1,0 +1,44 @@
+import { Look, Big, Label, Caption, Icon, Icons, IconBtn, Btn } from "vynkor";
+
+// open tasks with how soon each is due
+export component Block inherits Rectangle {
+    in property <float> total;
+    in property <[{title: string, due: string}]> tasks;
+    callback press(string);
+
+    VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            Big { text: round(root.total); vertical-alignment: center; }
+            Caption {
+                text: root.total == 1 ? "task left" : "tasks left";
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            IconBtn { icon: Icons.refresh; clicked => { root.press("refresh"); } }
+        }
+        for t in root.tasks: HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout { alignment: center; Icon { source: Icons.check-circle; } }
+            Label {
+                text: t.title;
+                wrap: no-wrap;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Caption {
+                text: t.due;
+                wrap: no-wrap;
+                horizontal-stretch: 0;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: "Add a task"; clicked => { root.press("add"); } }
+        }
+    }
+}

@@ -1,0 +1,144 @@
+# Guide
+
+How each part of Vynkor Desktop behaves, and the same from a terminal.
+
+## Packages
+
+The .deb and the AppImage are built on Ubuntu 22.04 (`.github/workflows/release.yml`, `packaging/`) and run on
+it and newer. A build that was not installed from a package adds its own menu entry
+(`~/.local/share/applications/io.github.vynkor_core.Vynkor.desktop` + icon) on start and
+removes it once a package's entry exists. The entry runs `vynkor-desktop open`: it shows
+the window, starting the app first when it is not running.
+
+## Window
+
+`vynkor-desktop open` (or **Open** in the tray menu) shows the app window: a circle that
+follows the voice loop, the last reply and the navigation (a drawer, or a rail in a narrow window). Running `vynkor-desktop` again
+while it is already serving does the same instead of failing. The window is a separate
+binary, `vynkor-ui`, looked up next to `vynkor-desktop`; point `desktop.ui_binary` at it
+otherwise. Closing the window only hides it; after 10 minutes hidden `vynkor-ui` saves its
+state and exits, and the next `open` starts it again. Without a window nothing computes audio
+levels.
+
+The window follows the Material You theme live ([THEME.md](THEME.md)): edit `theme.json` or run
+`vynkor-desktop theme set --seed '#RRGGBB'` and the colors change without a restart.
+
+### Chats
+
+The **Chats** screen lists the host's chats (voice and typed), opens one with its history,
+searches them, starts a new chat, sends text to the chosen chat, asks before the agent runs a
+tool (Allow / Deny) and deletes a chat. The host being unreachable shows the local copy with an
+"Offline copy" badge; a message sent then stays in the input with a "Not sent" note. Typed chat
+turns run next to the voice conversation without touching it. While the agent works the send
+button turns into **Stop**: the turn ends as "Stopped" (needs the `agent` plugin 0.1.8+ with
+`goal_cancel`; a tool call already sent still finishes on its plugin). `vynkor-desktop ctl chat
+[--session ID] TEXT` does the same from a shell.
+
+### Devices
+
+On a host the **Devices** screen lists the paired devices with their grants, changes grants
+(presets guest/user/owner or single grants), revokes and removes them (both ask first), and
+pairs a new device: pick a name and a preset, scan the QR code (or **Copy link**, needs
+`wl-copy` on Linux). The QR is single use and disappears when the device pairs or the ticket expires
+(5 minutes). Devices are managed only on the host, the same way as `vyn device`; on a client
+the screen shows the host, the state of the link and why it is down. The same from the
+terminal: `vynkor-desktop ctl devices [pair NAME --preset P | grants ID ... | revoke ID | remove ID]`.
+The pairing link is a secret: do not paste it anywhere you would not paste a password.
+
+## Push-to-talk hotkey
+
+Hold the shortcut to talk, or tap it once to start and again to stop.
+On Wayland it goes through the `GlobalShortcuts` portal; on X11 the app grabs
+the key itself. The preferred trigger is `desktop.hotkey.trigger` in the
+config (default `SUPER+ALT+space`, on a Mac `SHIFT+ALT+space`). On a Mac the
+launcher owns the shortcut and the menu bar turns it on or off.
+
+The portal identifies the app as `io.github.vynkor_core.Vynkor`. On the first
+run the app writes a hidden `~/.local/share/applications/io.github.vynkor_core.Vynkor.desktop`,
+because the portal will not accept an app id without one.
+
+Hyprland ignores the preferred trigger, so bind the key yourself:
+
+```
+# hyprland.conf
+bind = SUPER ALT, space, global, io.github.vynkor_core.Vynkor:ptt
+-- hyprland.lua
+hl.bind("SUPER + ALT + space", hl.dsp.global("io.github.vynkor_core.Vynkor:ptt"))
+```
+
+## Plugins screen
+
+The window's Plugins screen lists the plugins of this computer and, in the client
+role, of the host: status, restart/stop/start and the last 200 log lines. On the
+host it needs the grants `plugins.view`, `plugins.logs` and `plugins.control`
+(`vyn device grants <device_id> --add plugins.view`). The same from a terminal:
+
+```
+vynkor-desktop ctl plugins [--host] [logs ID | start|stop|restart ID]
+```
+
+## Store
+
+The **Store** screen is the signed plugin registry `vynm` uses, inside the app: every
+plugin's name, description, category and tags, a search box (every word must match the
+name, description, category or a tag) and category filters. **Install** downloads the
+archive, checks its maintainer signature against the pinned key and its sha256, unpacks
+it into `~/.local/lib/vyn/plugins/<slug>/` and writes `plugins.d/<slug>.yaml`; a plugin
+that asks for permissions shows them first and installs only after **Allow**. **Update**
+appears when the store has a newer version than the installed one; **Remove** (asks
+first) deletes the drop-in, the files and the install record. A plugin whose drop-in the
+store did not write shows as "Installed (not from the store)". After an install, update
+or removal the kernel re-reads `plugins.d/` and starts, restarts or stops that plugin at
+once. Only without a config file (nothing to re-read) a banner offers a restart.
+**Install the basics** installs the plugins a host needs (secrets, database, network, ai,
+vector-db, agent, chats) that are missing.
+
+The store, the ledger and the drop-ins are the ones `vynm` uses, so the two always agree.
+The registry is the config's `registry_url` / `marketplace_public_key` / `registries:`
+(the same keys `vynm` reads), else the official one. The same from a terminal:
+
+```
+vynkor-desktop ctl store [search WORDS [--refresh] | install SLUG [--yes] | remove SLUG | base]
+```
+
+## First run
+
+A window that has setup to finish opens by itself: with no config and no role chosen yet
+(a first run), or while a step is saved as not done. The steps are Welcome, Role, then
+
+- **host**: the basics (the plugins the assistant needs, from the Store; the app restarts
+  once to start them, **Skip** goes on without them), then the AI, either a cloud service (OpenAI, OpenRouter or any OpenAI-compatible URL
+  with an API key and a model) or a local Ollama (models are found at
+  `http://127.0.0.1:11434`, or another URL), then a test: the assistant is asked to reply
+  with OK through the whole chain;
+- **client**: paste the pairing link from the host's Devices screen. The ticket is traded
+  for a device credential over a TLS connection pinned to the host's certificate, and the
+  bridge is saved. From a shell: `vynkor-desktop join [--name NAME]` reads the link from
+  stdin (never an argument: the process list would show it). Only an https/wss link is
+  accepted (a cleartext one only for a loopback host), and only the certificate the link
+  itself carries is pinned. The pin trusts any certificate that chains to the pinned
+  file, for any host name, the same as the kernel bridge.
+
+The wizard saves its step, so closing the window and starting again resumes where it was;
+**Later** puts it off until the next step change. The cloud key is checked with a real
+request before anything is saved; a wrong key leaves the config as it was and shows the
+provider's own message. The key goes into the `ai` plugin's drop-in file (mode 0600) as
+`VYNKOR_AI_KEY`: the secrets vault is per calling plugin, so the app cannot fill the
+`ai` plugin's. The plugins read their environment when the kernel starts, so saving the AI
+restarts the app (`ctl restart` does the same). The `ai`, `agent` (and for Ollama
+`network`) plugins must be declared in `plugins.d/`; the wizard only edits their `env:`.
+A client needs at least one local plugin, which it mirrors to the host.
+
+## Settings
+
+The Settings screen changes the role, voice (speech in and out: on device or an
+OpenAI-compatible server, language, VAD), the push-to-talk hotkey and the theme (a swatch,
+`#RRGGBB`, light/dark/system, Reset), and shows the app and kernel versions. What the app
+itself writes goes to `desktop.local.yaml` next to the main config and is laid over its
+`desktop:` section (and the `bridge:` / `device_id` a pairing produced), so a hand-edited
+main file keeps its comments; a broken local file is ignored with a warning. Role, voice
+and hotkey need a restart: a banner says so and its button restarts the app. Reading answers
+out through a server needs its address (`desktop.voice.tts.base_url`); OpenAI itself is refused,
+it shuts down its speech models on 2027-01-06. Recognition through OpenAI works and uses
+`gpt-transcribe`. The theme
+applies at once. `vynkor-desktop ctl settings` prints what the screen shows (no secrets).

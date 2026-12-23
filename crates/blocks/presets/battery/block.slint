@@ -1,0 +1,27 @@
+import { Look, Label, Caption, Progress, Icon, Icons } from "vynkor";
+
+// battery level as a bar, on an outlined card
+export component Block inherits Rectangle {
+    in property <float> percent;
+    in property <string> state;
+    in property <string> error;
+
+    VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout { alignment: center; Icon { source: Icons.battery; } }
+            Label {
+                text: root.error != "" ? "No battery found" : round(root.percent) + "%";
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Caption {
+                text: root.state == "charging" ? "Charging" : root.state == "full" ? "Full" : "On battery";
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+        Progress { value: root.percent / 100; }
+    }
+}

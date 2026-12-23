@@ -1,0 +1,5 @@
+/target
+
+# Local macOS preview dependency checkouts
+/.macos-kernel/
+/.macos-manager/

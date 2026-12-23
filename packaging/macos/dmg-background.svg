@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF4EE"/><stop offset="1" stop-color="#F6DDE6"/></linearGradient></defs>
+  <rect width="640" height="400" fill="url(#bg)"/>
+  <!-- Finder puts the app at 170,190 and Applications at 470,190 -->
+  <path d="M276 190H356M334 168L358 190L334 212" fill="none" stroke="#8A4A68" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity=".75"/>
+</svg>

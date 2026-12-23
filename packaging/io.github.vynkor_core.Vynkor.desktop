@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Vynkor
+GenericName=Voice assistant
+GenericName[ru]=Голосовой ассистент
+Comment=Talk to your assistant and manage its plugins
+Comment[ru]=Общайтесь с ассистентом и управляйте плагинами
+Exec=vynkor-desktop open
+Icon=io.github.vynkor_core.Vynkor
+Terminal=false
+Categories=Utility;
+Keywords=assistant;voice;ai;plugins;
+StartupNotify=true
+StartupWMClass=io.github.vynkor_core.Vynkor

@@ -1,0 +1,277 @@
+# Free blocks
+
+A free block is a small card in the «Today» column of the home screen: the weather, the next
+events, music controls, a photo, anything the assistant can draw from plugin data. The app loads
+it while it runs (`slint-interpreter`), feeds it data, and keeps it in the app's colors, fonts and
+sizes. When the theme, dark mode, text size or corners change, the blocks change with them.
+
+There are three ways to get one:
+
+- **Settings → Look → Blocks on home**: add a ready-made block with one click, remove one.
+- **Ask the assistant**: "add the weather to home", "make a block with my tasks and how soon
+  they are due", "put this photo on home". It writes the block, or starts from a preset and
+  changes it.
+- **The command line**: `vynkor-desktop block add weather`.
+
+Every change goes into the look history: «Undo» in the snackbar, Settings → Look → «Changes by
+the assistant» and `vynkor-desktop look undo` all work for blocks.
+
+`crates/blocks/GUIDE.md` is the full reference for writing blocks. The assistant reads it with
+`block_guide`. This page is the overview, with pictures.
+
+## Ready-made blocks
+
+| | |
+|---|---|
+| ![clock](img/blocks/clock.png) **clock**: a large clock and the date, right on the background | ![day](img/blocks/day.png) **day**: how much of the day is gone |
+| ![weather](img/blocks/weather.png) **weather**: temperature, feels like, wind (weather plugin) | ![plans](img/blocks/plans.png) **plans**: today's next events with their times (calendar) |
+| ![now-playing](img/blocks/now-playing.png) **now-playing**: track, cover and controls (media) | ![tasks](img/blocks/tasks.png) **tasks**: open tasks and when they are due (tasks) |
+| ![battery](img/blocks/battery.png) **battery**: level and charging (system) | ![news](img/blocks/news.png) **news**: unread headlines (rss) |
+| ![shortcuts](img/blocks/shortcuts.png) **shortcuts**: questions to ask with one click | ![photo](img/blocks/photo.png) **photo**: a picture of yours |
+
+In dark mode:
+
+| | |
+|---|---|
+| ![weather dark](img/blocks/weather-dark.png) | ![plans dark](img/blocks/plans-dark.png) |
+| ![now-playing dark](img/blocks/now-playing-dark.png) | ![tasks dark](img/blocks/tasks-dark.png) |
+
+Once added, a preset is an ordinary block in `~/.config/vynkor/blocks/<id>/`. Change it by hand
+or ask the assistant to change it. Their code is in `crates/blocks/presets/`.
+
+## What a block is
+
+A folder beside `look.json` (`~/.config/vynkor/blocks/<id>/`) with two files:
+
+- `block.slint`: the look, a Slint component;
+- `block.json`: the data it reads, its buttons, its card and its pictures.
+
+The card `block:<id>` in `home.cards` puts it in «Today». At most 8 blocks. «Today» scrolls when
+they don't fit.
+
+Here is the `plans` preset whole, as an example:
+
+![plans](img/blocks/plans.png)
+
+```json
+{
+  "title": "Plans",
+  "sources": {
+    "e": { "action": "event_upcoming", "params": { "limit": 4, "horizon_days": 1 }, "every": "5m" }
+  },
+  "fields": {
+    "next": { "from": "e", "path": "/events/0/title", "type": "text" },
+    "next-in": { "from": "e", "path": "/events/0/start_ms", "type": "time", "format": "relative" },
+    "events": {
+      "from": "e", "path": "/events", "type": "list",
+      "item": { "title": "/title", "at": { "path": "/start_ms", "time": "%H:%M" } }
+    }
+  },
+  "buttons": {
+    "plan": { "say": "What do I have today?" }
+  }
+}
+```
+
+```slint
+import { Look, Label, Caption, Chip, Divider, Icons, Btn } from "vynkor";
+
+export component Block inherits Rectangle {
+    in property <string> next;
+    in property <string> next-in;
+    in property <[{title: string, at: string}]> events;
+    in property <bool> loading;
+    callback press(string);
+
+    VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            Label { text: "Plans"; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+            if root.next != "": Chip { text: root.next-in; strong: true; icon: Icons.schedule; }
+        }
+        if root.events.length == 0: Caption {
+            text: root.loading ? "Looking at the calendar…" : "Nothing planned for today";
+        }
+        for e[i] in root.events: VerticalLayout {
+            spacing: 8px;
+            if i > 0: Divider { }
+            HorizontalLayout {
+                spacing: 12px;
+                Caption { text: e.at; width: 44px; vertical-alignment: center; }
+                Label { text: e.title; wrap: no-wrap; overflow: elide; }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: "Plan my day"; tonal: true; clicked => { root.press("plan"); } }
+        }
+    }
+}
+```
+
+Every field in `block.json` is an `in property` of the same name. The calendar answers with
+`start_ms`, milliseconds since 1970, and the spec turns it into `10:00` for the list and
+`in 25 min` for the chip. The block itself never sees raw numbers.
+
+## Fitting the theme and the background
+
+A block never hard-codes a color or a font size. It takes them from four globals the app keeps up
+to date:
+
+| Global | What it has |
+|---|---|
+| `Card` | colors that are right for the block's card: `ink` (text), `ink-soft` (secondary text), `bg`, `tile` (inner surface), `line`, `accent` and `on-accent`, and `style` |
+| `Theme` | the whole palette: `primary`, `primary-container`, `secondary-container`, `tertiary-container` and their `on-` colors, `surface-container-*`, `outline`, `outline-variant`, `error`, `dark` |
+| `Look` | text sizes (`text-display` … `text-caption`), corners (`r-card`, `r-tile`, `r-chip`), fonts (`font-display`, `font-body`), `anim` |
+| `Icons` | the app's icons, `Icons.schedule`, `Icons.play-arrow`, … |
+
+`block.json` picks the card behind the block with `"card"`. The library widgets (`Label`, `Big`,
+`Caption`, `Icon`, `Chip`, `Progress`, `Divider`, `IconBtn`, `Btn`) take their colors from
+`Card`, so the same code reads well on every card:
+
+| `"card"` | Light | Dark | Use it for |
+|---|---|---|---|
+| `plain` (default) | ![plain](img/blocks/card-plain.png) | ![plain dark](img/blocks/card-plain-dark.png) | most blocks: the same quiet card as the rest of «Today» |
+| `tonal` | ![tonal](img/blocks/card-tonal.png) | ![tonal dark](img/blocks/card-tonal-dark.png) | a block that should feel a little apart, like weather |
+| `accent` | ![accent](img/blocks/card-accent.png) | ![accent dark](img/blocks/card-accent-dark.png) | the one block that should stand out |
+| `outline` | ![outline](img/blocks/card-outline.png) | ![outline dark](img/blocks/card-outline-dark.png) | something light and airy |
+| `none` | ![none](img/blocks/card-none.png) | ![none dark](img/blocks/card-none-dark.png) | a clock, a photo or buttons that sit right on the app background, no card or padding |
+
+These are the same `battery` block on each card.
+
+A few rules make a block look like it belongs:
+
+- Text in `Card.ink`, secondary text in `Card.ink-soft`. The `Label`, `Caption` and `Big`
+  widgets already do this.
+- One highlight: `Card.accent` (a strong `Chip`, a filled `IconBtn`, the `Progress` bar), or a
+  `Theme` container color paired with its `on-` color.
+- Sizes from `Look`, so the user's text size and corners apply. For example, the clock is
+  `Look.text-display * 1.7`.
+- Use `Theme.dark ? … : …` only for things the palette can't express.
+- Lay out with `VerticalLayout` and `HorizontalLayout`, not fixed positions. The block gets the
+  column's width (about 300 to 420 px) and its own preferred height.
+
+## Pictures
+
+- **The user's picture**: `"images": {"photo": "photo.png"}` in `block.json` and an
+  `in property <image> photo;` in the block. The file comes with `block_put`'s `files`, either
+  `{"photo.png": {"path": "/home/me/Pictures/lake.png"}}` or `{"base64": "..."}`, or with
+  `vynkor-desktop block add photo --image ~/Pictures/lake.png`. png, jpg or svg, at most 4 MB,
+  6 per block.
+- **Pictures in plugin data**: a field of `"type": "image"` loads a local file the answer names
+  by absolute path or `file://` URL, like the cover of the playing track. Web addresses are not
+  loaded: blocks don't use the network.
+
+Pictures are stored once by content in `~/.config/vynkor/blocks/.images/`. `block.json` then
+names the stored file, so «Undo» can bring an older picture back. Files that no block and no
+history entry name are deleted.
+
+The `Picture` widget shows a picture with rounded corners, cropped to fill (`fit: contain` to
+show all of it).
+
+## Data and buttons
+
+**Sources** are read-only plugin actions with how often to call them (`"5m"`, `"2h"`; at least
+1 minute, weather at least 10). A source used by several blocks is called once. A plugin that
+fails or doesn't answer in 20 s is tried again after 1, 2, 4 … up to 30 minutes. The block
+keeps its last values and gets `error`.
+
+Allowed: `weather_now`, `weather_forecast`, `event_upcoming`, `event_list`, `task_list`,
+`tasks_status`, `rss_articles`, `metrics_latest`, `sys_info`, `sys_battery`, `sys_volume`,
+`sys_brightness`, `media_status`, `note_list`, `uptime_status`.
+
+**Fields** take values out of the answers by JSON Pointer:
+
+| type | Slint property | Notes |
+|---|---|---|
+| `text` | `string` | at most 2000 characters |
+| `number` | `float` | also from a numeric string |
+| `bool` | `bool` | also from `"true"` |
+| `time` | `string` | ms or s since 1970, RFC 3339 or `YYYY-MM-DD`; `format` is a strftime pattern (default `%H:%M`) or `relative` (`in 15 min`, `5 min ago`) |
+| `image` | `image` | an absolute path or `file://` URL |
+| `list` + `item` | `[{<names>: string}]` | an item is a path, or `{"path", "time"}` to format a time; at most 50 rows |
+
+**Built-in inputs** any block may declare: `now-time` («14:05»), `now-date` («9 December»),
+`weekday`, `status`, `last-reply`, `last-chat-title`, `error` (strings), `minute` (int, minutes
+since midnight), `loading` (bool).
+
+**Buttons** decide what `root.press("<name>")` does:
+
+- `{"action": "media_play_pause"}` (or `media_play`, `media_pause`, `media_next`, `media_prev`);
+- `{"say": "What do I have today?"}` sends the phrase to the assistant; add `"speak": true` to
+  hear the answer, otherwise it only shows;
+- `{"open": "chats"}` opens a screen: `home`, `chats`, `plugins`, `store`, `devices`, `settings`;
+- `{"refresh": true}` fetches the block's data now.
+
+## Refreshing now
+
+Data comes on the spec's schedule. To fetch now:
+
+- a block's `refresh` button;
+- the assistant's `block_refresh {id?}`;
+- `vynkor-desktop block refresh [id]`;
+- `kill -USR1 <pid of vynkor-desktop>`, which refreshes every block. It suits a hook or a
+  script, for example after a sync.
+
+A source is called at most once every 30 s this way, whatever asks.
+
+## The assistant
+
+| Action | Params | Does |
+|---|---|---|
+| `block_guide` | none | the full guide (`crates/blocks/GUIDE.md`): widgets, colors, card styles, pictures, times, examples |
+| `block_presets` | none | the ready-made blocks |
+| `block_add` | `preset`, optional `id`, `position`, `image`, `summary` | puts a preset on home |
+| `block_sources` | none | allowed sources with a sample answer each, button kinds, built-ins |
+| `block_list` | none | blocks: id, title, place in «Today», whether it works and why not |
+| `block_get` | `id` | the block's code and spec |
+| `block_put` | `id`, `slint`, `spec`, `summary`, optional `position`, `files` | checks and compiles, then writes it and puts the card in «Today» |
+| `block_refresh` | optional `id` | fetches now |
+| `block_remove` | `id`, `summary` | removes the block and its card |
+
+A mistake changes nothing. The error says `line:column: what is wrong`. When «Today» is hidden
+(`home.layout` is `center`, or `home.today` is `hidden`), `block_put`, `block_add` and
+`block_list` answer `"visible": false` with a `note` naming the key to change.
+
+Add the nine names to `AGENT_PLUGIN_ALLOWED_ACTIONS` in the agent's config.
+A full reference config with every desktop action is in
+[`docs/config/agent.yaml`](config/agent.yaml).
+
+## Commands
+
+```sh
+vynkor-desktop block presets                    # the ready-made blocks
+vynkor-desktop block add weather                # put one on home
+vynkor-desktop block add photo --image ~/Pictures/lake.png --position 0
+vynkor-desktop block list                       # id, title, place, works or why not
+vynkor-desktop block show <id>                  # spec and code
+vynkor-desktop block refresh [id]               # fetch now (the app must run)
+vynkor-desktop block rm <id>                    # remove; undo with `look undo`
+```
+
+## Safety
+
+The code is at most 32 KB and the spec at most 8 KB. A block can't use `@image-url` and can import
+only from `"vynkor"`. Both are checked when a block is written and again when it loads. Slint itself
+can't reach files, the network or other programs: a block sees only its inputs and can only
+call `press`. Buttons may run only the media actions above. Anything that changes data is a `say`
+button, so the assistant's usual confirmations apply. A block that doesn't compile or crashes
+while loading shows «Block "<title>" isn't working» with the reason, **Remove**, and, when there
+is an earlier version, **Bring back the previous one**.
+
+## Building and pictures
+
+`ComponentContainer` is experimental in Slint 1.19: `.cargo/config.toml` turns it on with
+`SLINT_ENABLE_EXPERIMENTAL_FEATURES=component-container`. `slint-interpreter` is pinned to the
+`slint` version.
+
+To remake the pictures on this page:
+
+```sh
+cargo build -p app-ui --example ui_shot
+python3 scripts/block-shots.py
+```
+
+`ui_shot --blocks weather,plans --card accent --dark --out home.png` renders any presets on home
+with sample data.

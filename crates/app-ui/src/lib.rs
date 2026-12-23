@@ -1,0 +1,24 @@
+//! the window process: talks to app-core over `ipc-local`, draws with Slint.
+//! `link` and `model` hold everything that is not drawing, so they are testable.
+
+pub mod account;
+pub mod blocks_view;
+pub mod chats;
+pub mod devices;
+pub mod home;
+pub mod humanize;
+pub mod i18n;
+pub mod link;
+pub mod look;
+pub mod look_notice;
+pub mod model;
+pub mod onboarding;
+pub mod palette;
+pub mod plugins;
+pub mod settings;
+pub mod sound;
+pub mod store;
+pub mod ui;
+
+/// hidden this long: save the state and unload
+pub const HIDDEN_EXIT: std::time::Duration = std::time::Duration::from_secs(600);

@@ -1,0 +1,42 @@
+// The look (`look.json`): ready values, written by `src/main.rs` (`src/look.rs`
+// computes them). Defaults are «Berry» at normal size.
+export global Look {
+    // type scale
+    in-out property <length> text-display: 34px;
+    in-out property <length> text-title: 24px;
+    in-out property <length> text-heading: 18px;
+    in-out property <length> text-body: 15px;
+    in-out property <length> text-small: 13px;
+    in-out property <length> text-caption: 12.5px;
+    // the grid unit (spacing is a multiple of it) and the list/nav row height
+    in-out property <length> pad: 4px;
+    in-out property <length> row: 52px;
+    // radii
+    in-out property <length> r-sheet: 32px;
+    in-out property <length> r-card: 24px;
+    in-out property <length> r-tile: 16px;
+    in-out property <length> r-chip: 20px;
+    // "berry" | "night"
+    in-out property <string> preset: "berry";
+    // the raw settings, for the Settings screen
+    in-out property <float> text-scale: 1.0;
+    // "compact" | "normal" | "comfy"
+    in-out property <string> density: "normal";
+    in-out property <float> radius: 1.0;
+    // "auto" | "drawer" | "rail" | "dock"
+    in-out property <string> nav: "auto";
+    // "split" | "center"
+    in-out property <string> home-layout: "split";
+    // "right" | "left" | "hidden"
+    in-out property <string> today: "right";
+    // "cookie" | "sphere"
+    in-out property <string> orb: "cookie";
+    // the «Today» cards in order: "suggest", "reply", "last_chat", "link"
+    in-out property <[string]> cards: ["suggest", "reply", "last_chat", "link"];
+    // 0ms when animations are off
+    in-out property <duration> anim: 180ms;
+    // short interface sounds on
+    in-out property <bool> sounds: true;
+    out property <string> font-display: "Unbounded";
+    out property <string> font-body: "Onest";
+}

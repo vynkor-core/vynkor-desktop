@@ -1,0 +1,441 @@
+import { Theme } from "theme.slint";
+import { Look } from "look.slint";
+import { Btn, Card, Field, Hint, Notice } from "widgets.slint";
+
+export struct UsageBarData {
+    label: string,
+    fraction: float,
+    tip: string,
+    today: bool,
+}
+
+export struct UsageRowData {
+    when: string,
+    device: string,
+    tokens: string,
+    credits: string,
+}
+
+export struct UsageTotal {
+    value: string,
+    label: string,
+}
+
+// the Vynkor account; app-core keeps the token, this only shows and asks.
+// Plans, prices and payments live on the site: nothing about them is written here.
+export global AccountState {
+    // a server is built in or a sign-in is saved
+    in property <bool> configured: false;
+    // out, linking, in
+    in property <string> stage: "out";
+    in property <bool> busy: false;
+    in property <string> email;
+    in property <string> code;
+    in property <image> verification-qr;
+    in property <string> credits;
+    in property <string> answers;
+    in property <string> plan;
+    in property <float> plan-fraction;
+    in property <string> usage;
+    in property <string> blocked;
+    in property <string> low;
+    in property <string> error;
+    in property <string> notice;
+    in property <string> hosted-status;
+    in property <string> hosted-size;
+    in property <bool> hosted-running;
+    in property <bool> connecting;
+    in property <bool> connected;
+    in property <string> connection-error;
+    // the Usage card: two weeks by day, totals and the latest requests
+    in property <bool> usage-shown: false;
+    in property <bool> usage-empty: true;
+    in property <[UsageBarData]> usage-bars;
+    in property <[UsageTotal]> usage-totals;
+    in property <[UsageRowData]> usage-rows;
+    callback sign-in();
+    callback cancel();
+    callback sign-out();
+    callback open-site(/* section */ string);
+    callback connect-hosted(/* one-time link */ string);
+    callback use-ai();
+}
+
+component Bar inherits Rectangle {
+    in property <float> fraction;
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.on-primary-container.with-alpha(0.15);
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.fraction, 0, 1);
+        border-radius: 3px;
+        background: Theme.primary;
+    }
+}
+
+// the balance: what is left, in credits and answers, and the plan's share of it
+component Balance inherits Rectangle {
+    in property <bool> compact;
+    border-radius: Look.r-card;
+    background: Theme.primary-container;
+    height: box.preferred-height;
+    box := VerticalLayout {
+        padding: root.compact ? 16px : 20px;
+        spacing: 6px;
+        Text {
+            text: AccountState.email;
+            color: Theme.on-primary-container.with-alpha(0.75);
+            font-size: Look.text-small;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Text {
+                text: AccountState.credits;
+                color: Theme.on-primary-container;
+                font-family: Look.font-display;
+                font-size: Look.text-display * (root.compact ? 0.75 : 0.95);
+                font-weight: 600;
+            }
+            VerticalLayout {
+                alignment: end;
+                padding-bottom: 6px;
+                Text {
+                    text: @tr("credits");
+                    color: Theme.on-primary-container;
+                    font-size: Look.text-small;
+                    font-weight: 600;
+                }
+                Text {
+                    text: AccountState.answers;
+                    color: Theme.on-primary-container.with-alpha(0.75);
+                    font-size: Look.text-caption;
+                }
+            }
+        }
+        if AccountState.plan != "": VerticalLayout {
+            spacing: 6px;
+            padding-top: 4px;
+            Text {
+                text: AccountState.plan;
+                color: Theme.on-primary-container;
+                font-size: Look.text-small;
+                font-weight: 600;
+            }
+            Bar { fraction: AccountState.plan-fraction; }
+        }
+        if AccountState.usage != "" && !root.compact: Text {
+            text: AccountState.usage;
+            color: Theme.on-primary-container.with-alpha(0.75);
+            font-size: Look.text-caption;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// the sign-in states; `wizard`: the setup wizard's short version
+export component AccountPanel inherits VerticalLayout {
+    in property <bool> wizard: false;
+    // the wizard is applying Vynkor AI
+    in property <bool> working: false;
+    spacing: 12px;
+
+    if AccountState.error != "": Notice { raw: AccountState.error; }
+    if AccountState.notice != "": Notice {
+        error: false;
+        raw: AccountState.notice;
+    }
+
+    if AccountState.stage == "out": VerticalLayout {
+        spacing: 12px;
+        Hint {
+            text: @tr("Link this computer to Vynkor Cloud in your browser or scan a QR code with your phone.");
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            Btn {
+                text: AccountState.busy ? @tr("Opening the browser...") : @tr("Link account");
+                filled: true;
+                enabled: !AccountState.busy;
+                clicked => { AccountState.sign-in(); }
+            }
+        }
+    }
+
+    if AccountState.stage == "linking": VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 18px;
+            Rectangle {
+                width: 148px;
+                height: 148px;
+                border-radius: Look.r-tile;
+                background: #fff;
+                Image {
+                    source: AccountState.verification-qr;
+                    width: 136px;
+                    height: 136px;
+                    image-rendering: pixelated;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 10px;
+                horizontal-stretch: 1;
+                Hint {
+                    text: @tr("Scan with your phone camera or continue in the browser. Confirm the same code to link this computer.");
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: AccountState.code;
+                    color: Theme.primary;
+                    font-family: Look.font-display;
+                    font-size: Look.text-heading;
+                    font-weight: 600;
+                    letter-spacing: 1px;
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            Btn {
+                enabled: !AccountState.busy;
+                text: @tr("Open the browser again");
+                tonal: true;
+                clicked => { AccountState.sign-in(); }
+            }
+            Btn {
+                text: @tr("Cancel");
+                clicked => { AccountState.cancel(); }
+            }
+        }
+    }
+
+    if AccountState.stage == "in": VerticalLayout {
+        spacing: 12px;
+        Balance { compact: root.wizard; }
+        if AccountState.blocked != "": Notice { raw: AccountState.blocked; }
+        if AccountState.low != "": Notice { raw: AccountState.low; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            Btn {
+                text: AccountState.busy || root.working ? @tr("Checking...") : (root.wizard ? @tr("Use Vynkor AI and test") : @tr("Use Vynkor AI for the assistant"));
+                filled: true;
+                enabled: !AccountState.busy && !root.working;
+                clicked => { AccountState.use-ai(); }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            Btn {
+                text: @tr("Buy credits");
+                tonal: true;
+                clicked => { AccountState.open-site("topups"); }
+            }
+            Btn {
+                text: @tr("Plans");
+                clicked => { AccountState.open-site(""); }
+            }
+            if !root.wizard: Btn {
+                text: @tr("Sign out");
+                danger: true;
+                clicked => { AccountState.sign-out(); }
+            }
+        }
+        if !root.wizard: Hint {
+            text: @tr("Plans, top-ups, payments and connected devices are managed on the site.");
+            wrap: word-wrap;
+        }
+    }
+}
+
+component UsageChart inherits VerticalLayout {
+    property <string> hovered;
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 4px;
+        for b in AccountState.usage-bars: VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            Rectangle {
+                height: 80px;
+                ta := TouchArea { }
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: max(b.fraction > 0 ? 3px : 0px, parent.height * b.fraction);
+                    border-radius: 4px;
+                    background: b.today ? Theme.primary : (ta.has-hover ? Theme.primary.with-alpha(0.8) : Theme.primary.with-alpha(0.45));
+                }
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.outline-variant;
+                }
+                property <bool> changed-hover: ta.has-hover;
+                changed changed-hover => {
+                    if (self.changed-hover) { root.hovered = b.tip; } else if (root.hovered == b.tip) { root.hovered = ""; }
+                }
+            }
+            Text {
+                text: b.label;
+                horizontal-alignment: center;
+                color: b.today ? Theme.on-surface : Theme.on-surface-variant;
+                font-size: Look.text-caption - 1px;
+                font-weight: b.today ? 600 : 400;
+            }
+        }
+    }
+    Text {
+        text: root.hovered != "" ? root.hovered : @tr("Credits by day. Hover a day to see it.");
+        color: Theme.on-surface-variant;
+        font-size: Look.text-caption;
+    }
+}
+
+// what Vynkor AI was used for
+component UsageCard inherits Card {
+    title: @tr("Usage, last 14 days");
+    if AccountState.usage-empty: Hint {
+        text: @tr("No requests yet. Ask the assistant something with Vynkor AI on, and the requests show up here.");
+        wrap: word-wrap;
+    }
+    if !AccountState.usage-empty: UsageChart { }
+    if !AccountState.usage-empty: HorizontalLayout {
+        spacing: 12px;
+        for t in AccountState.usage-totals: VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: t.value;
+                color: Theme.on-surface;
+                font-family: Look.font-display;
+                font-size: Look.text-body + 3px;
+                font-weight: 600;
+            }
+            Text {
+                text: t.label;
+                color: Theme.on-surface-variant;
+                font-size: Look.text-caption;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if !AccountState.usage-empty: Text {
+        text: @tr("Latest requests");
+        color: Theme.on-surface-variant;
+        font-size: Look.text-small;
+        font-weight: 600;
+    }
+    if !AccountState.usage-empty: VerticalLayout {
+        spacing: 0px;
+        for r in AccountState.usage-rows: HorizontalLayout {
+            spacing: 12px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            Text { width: 96px; text: r.when; color: Theme.on-surface; font-size: Look.text-small; }
+            Text { width: 140px; text: r.device; color: Theme.on-surface-variant; font-size: Look.text-small; overflow: elide; }
+            Text { horizontal-stretch: 1; text: r.tokens; color: Theme.on-surface-variant; font-size: Look.text-small; overflow: elide; }
+            Text { width: 72px; text: r.credits; color: Theme.on-surface; font-size: Look.text-small; font-weight: 600; horizontal-alignment: right; }
+        }
+    }
+    if !AccountState.usage-empty: Hint {
+        text: @tr("Cached input is the part of the chat the model has seen already: it costs about 50 times less. One credit is $0.0001 of the model's cost.");
+        wrap: word-wrap;
+    }
+}
+
+component HostedServerCard inherits Card {
+    title: @tr("Cloud server");
+    property <string> link;
+    property <bool> entering;
+    VerticalLayout {
+        spacing: 8px;
+        Text {
+            text: AccountState.hosted-status == "" ? @tr("Status unavailable") : AccountState.hosted-status;
+            color: Theme.on-surface;
+            font-size: Look.text-body;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        if AccountState.hosted-size != "": Hint {
+            text: AccountState.hosted-size;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Btn {
+                text: @tr("Manage on website");
+                tonal: true;
+                clicked => { AccountState.open-site("server"); }
+            }
+            if (AccountState.hosted-running || AccountState.hosted-status == "") && !root.entering && !AccountState.connected: Btn {
+                text: @tr("Connect this desktop");
+                clicked => { root.entering = true; }
+            }
+        }
+        if AccountState.connected: Notice {
+            error: false;
+            raw: @tr("Server saved. Restart Vynkor to connect.");
+        }
+        if root.entering && !AccountState.connected: VerticalLayout {
+            spacing: 8px;
+            Hint {
+                text: @tr("Create and copy a one-time link on the server page. Connecting switches this desktop to client mode after restart.");
+                wrap: word-wrap;
+            }
+            Field {
+                text <=> root.link;
+                input-type: password;
+                placeholder-text: "vynkor://pair?...";
+                enabled: !AccountState.connecting;
+            }
+            if AccountState.connection-error != "": Notice { raw: AccountState.connection-error; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Btn {
+                    text: AccountState.connecting ? @tr("Connecting...") : @tr("Connect");
+                    filled: true;
+                    enabled: !AccountState.connecting && root.link != "";
+                    clicked => {
+                        AccountState.connect-hosted(root.link);
+                        root.link = "";
+                    }
+                }
+                Btn {
+                    text: @tr("Cancel");
+                    enabled: !AccountState.connecting;
+                    clicked => {
+                        root.entering = false;
+                        root.link = "";
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Settings → Account
+export component AccountCards inherits VerticalLayout {
+    spacing: 16px;
+    if AccountState.configured && AccountState.stage == "in": HostedServerCard { }
+    if !AccountState.configured: Card {
+        title: @tr("Vynkor account");
+        Hint {
+            text: @tr("Accounts are not available in this build. Set VYNKOR_CLOUD_URL to the address of a Vynkor server and restart.");
+            wrap: word-wrap;
+        }
+    }
+    if AccountState.configured: Card {
+        title: @tr("Vynkor account");
+        AccountPanel { }
+    }
+    if AccountState.configured && AccountState.stage == "in" && AccountState.usage-shown: UsageCard { }
+}

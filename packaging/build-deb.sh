@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Build vynkor-desktop_<version>_<arch>.deb from release binaries.
+#
+#   packaging/build-deb.sh <version> <dir with the 3 binaries> <out dir>
+#
+# Depends is computed by dpkg-shlibdeps from the binaries, so build on the
+# oldest distro you want to support (CI: ubuntu-22.04).
+set -euo pipefail
+version="$1"; bins="$2"; out="$3"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+app_id=io.github.vynkor_core.Vynkor
+arch="$(dpkg --print-architecture)"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+pkg="$work/vynkor-desktop"
+for b in vynkor-desktop vynkor-ui vynkor-voice-worker; do
+    install -Dm755 "$bins/$b" "$pkg/usr/bin/$b"
+done
+install -Dm644 "$here/$app_id.desktop" "$pkg/usr/share/applications/$app_id.desktop"
+install -Dm644 "$here/$app_id.svg" "$pkg/usr/share/icons/hicolor/scalable/apps/$app_id.svg"
+mkdir -p "$pkg/usr/share/doc/vynkor-desktop"
+python3 "$here/../scripts/third-party.py" "$pkg/usr/share/doc/vynkor-desktop/copyright"
+
+# dpkg-shlibdeps wants a debian/control next to it
+mkdir -p "$work/debian"
+printf 'Source: vynkor-desktop\n\nPackage: vynkor-desktop\nArchitecture: any\n' > "$work/debian/control"
+depends="$(cd "$work" && dpkg-shlibdeps -O "$pkg"/usr/bin/* 2>/dev/null | sed -n 's/^shlibs:Depends=//p')"
+
+mkdir -p "$pkg/DEBIAN"
+cat > "$pkg/DEBIAN/control" <<CTRL
+Package: vynkor-desktop
+Version: $version
+Section: utils
+Priority: optional
+Architecture: $arch
+Maintainer: vynkor-core <vynkor-core@users.noreply.github.com>
+Homepage: https://github.com/vynkor-core/vynkor-desktop
+Depends: $depends
+Description: Vynkor desktop app
+ Voice assistant and plugin kernel in one app: runs the Vynkor kernel with
+ its plugins (host) or connects to another host (client). Chat, voice,
+ plugin store, tray.
+CTRL
+mkdir -p "$out"
+dpkg-deb --build --root-owner-group "$pkg" "$out/vynkor-desktop_${version}_${arch}.deb"

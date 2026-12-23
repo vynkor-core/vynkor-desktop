@@ -1,0 +1,16 @@
+{
+  "title": "News",
+  "sources": {
+    "r": { "action": "rss_articles", "params": { "unread_only": true, "limit": 4 }, "every": "30m" }
+  },
+  "fields": {
+    "articles": {
+      "from": "r", "path": "/articles", "type": "list",
+      "item": { "title": "/title", "when": { "path": "/published_ms", "time": "relative" } }
+    }
+  },
+  "buttons": {
+    "refresh": { "refresh": true },
+    "read": { "say": "Read me the news headlines", "speak": true }
+  }
+}

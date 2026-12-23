@@ -1,0 +1,302 @@
+// The `vynkor` library free blocks import: the app's colors, text sizes,
+// corners, the colors of the block's card and a few widgets. The app copies its live Theme, Look and Icons
+// values into these globals, so a block follows the theme.
+// Theme and Look must keep the same property names and types as
+// crates/app-ui/ui/theme.slint and look.slint (a test checks).
+
+export global Theme {
+    in-out property <bool> dark: false;
+    in-out property <color> primary: #8A4A68;
+    in-out property <color> on-primary: #FFFFFF;
+    in-out property <color> primary-container: #FFD8E8;
+    in-out property <color> on-primary-container: #390725;
+    in-out property <color> secondary: #715764;
+    in-out property <color> on-secondary: #FFFFFF;
+    in-out property <color> secondary-container: #FBD9E7;
+    in-out property <color> on-secondary-container: #29151F;
+    in-out property <color> tertiary: #7F553A;
+    in-out property <color> on-tertiary: #FFFFFF;
+    in-out property <color> tertiary-container: #FFDBC8;
+    in-out property <color> on-tertiary-container: #311302;
+    in-out property <color> error: #BA1A1A;
+    in-out property <color> on-error: #FFFFFF;
+    in-out property <color> surface: #FFF8F9;
+    in-out property <color> on-surface: #21191D;
+    in-out property <color> surface-variant: #F2DDE3;
+    in-out property <color> on-surface-variant: #514347;
+    in-out property <color> surface-container-lowest: #FFFFFF;
+    in-out property <color> surface-container-low: #FCF0F4;
+    in-out property <color> surface-container: #F6EAEE;
+    in-out property <color> surface-container-high: #F0E4E8;
+    in-out property <color> surface-container-highest: #EADEE2;
+    in-out property <color> outline: #837377;
+    in-out property <color> outline-variant: #D5C2C7;
+    in-out property <color> background: #FFF8F9;
+    in-out property <color> on-background: #21191D;
+}
+
+export global Look {
+    in-out property <length> text-display: 34px;
+    in-out property <length> text-title: 24px;
+    in-out property <length> text-heading: 18px;
+    in-out property <length> text-body: 15px;
+    in-out property <length> text-small: 13px;
+    in-out property <length> text-caption: 12.5px;
+    in-out property <length> pad: 4px;
+    in-out property <length> row: 52px;
+    in-out property <length> r-sheet: 32px;
+    in-out property <length> r-card: 24px;
+    in-out property <length> r-tile: 16px;
+    in-out property <length> r-chip: 20px;
+    in-out property <string> preset: "berry";
+    in-out property <float> text-scale: 1.0;
+    in-out property <string> density: "normal";
+    in-out property <float> radius: 1.0;
+    in-out property <string> nav: "auto";
+    in-out property <string> home-layout: "split";
+    in-out property <string> today: "right";
+    in-out property <string> orb: "cookie";
+    in-out property <[string]> cards: ["suggest", "reply", "last_chat", "link"];
+    in-out property <duration> anim: 180ms;
+    in-out property <bool> sounds: true;
+    in-out property <string> font-display: "Unbounded";
+    in-out property <string> font-body: "Onest";
+}
+
+export global Icons {
+    in-out property <image> add;
+    in-out property <image> battery;
+    in-out property <image> cloud;
+    in-out property <image> image;
+    in-out property <image> pause;
+    in-out property <image> play-arrow;
+    in-out property <image> rss-feed;
+    in-out property <image> skip-next;
+    in-out property <image> skip-previous;
+    in-out property <image> arrow-back;
+    in-out property <image> bolt;
+    in-out property <image> calendar-month;
+    in-out property <image> chat;
+    in-out property <image> check-circle;
+    in-out property <image> check;
+    in-out property <image> chevron-right;
+    in-out property <image> close;
+    in-out property <image> computer;
+    in-out property <image> dark-mode;
+    in-out property <image> delete;
+    in-out property <image> devices;
+    in-out property <image> download;
+    in-out property <image> error;
+    in-out property <image> expand-more;
+    in-out property <image> extension;
+    in-out property <image> graphic-eq;
+    in-out property <image> home;
+    in-out property <image> info;
+    in-out property <image> lightbulb;
+    in-out property <image> light-mode;
+    in-out property <image> link;
+    in-out property <image> mail;
+    in-out property <image> mic;
+    in-out property <image> more-vert;
+    in-out property <image> palette;
+    in-out property <image> qr-code-2;
+    in-out property <image> refresh;
+    in-out property <image> schedule;
+    in-out property <image> search;
+    in-out property <image> send;
+    in-out property <image> settings;
+    in-out property <image> smartphone;
+    in-out property <image> stop;
+    in-out property <image> storefront;
+    in-out property <image> store;
+    in-out property <image> tune;
+    in-out property <image> update;
+    in-out property <image> warning;
+    in-out property <image> wifi-off;
+}
+
+// colors that are right for the card this block sits in (see block.json
+// "card"); the app sets them, and they change with the theme. Use these
+// rather than Theme.on-surface so a block reads well on every card style.
+export global Card {
+    // "plain", "tonal", "accent", "outline" or "none"
+    in-out property <string> style: "plain";
+    // the card's fill (transparent for outline and none)
+    in-out property <color> bg: #FCF0F4;
+    // main text and icons
+    in-out property <color> ink: #21191D;
+    // secondary text, captions, quiet icons
+    in-out property <color> ink-soft: #514347;
+    // an inner surface a step away from bg (Tile, Chip, Progress track)
+    in-out property <color> tile: #F0E4E8;
+    // thin lines
+    in-out property <color> line: #D5C2C7;
+    // a highlight that stands out on bg, and the text on top of it
+    in-out property <color> accent: #8A4A68;
+    in-out property <color> on-accent: #FFFFFF;
+}
+
+// body text in the app's font
+export component Label inherits Text {
+    color: Card.ink;
+    font-family: Look.font-body;
+    font-size: Look.text-body;
+    wrap: word-wrap;
+}
+
+// a big number or headline in the display font
+export component Big inherits Text {
+    color: Card.ink;
+    font-family: Look.font-display;
+    font-size: Look.text-display;
+}
+
+// a quiet inner surface for grouping inside the block
+export component Tile inherits Rectangle {
+    border-radius: Look.r-tile;
+    background: Card.tile;
+}
+
+// small secondary text: a unit, a time, a source
+export component Caption inherits Text {
+    color: Card.ink-soft;
+    font-family: Look.font-body;
+    font-size: Look.text-caption;
+    wrap: word-wrap;
+}
+
+// a short label in a pill, optionally with an icon; as wide as its text
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> strong: false;
+    height: 28px;
+    width: row.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    background: root.strong ? Card.accent : Card.tile;
+    row := HorizontalLayout {
+        padding-left: root.icon.width > 0 ? 10px : 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: 16px;
+                height: 16px;
+                colorize: root.strong ? Card.on-accent : Card.ink-soft;
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.strong ? Card.on-accent : Card.ink;
+            font-family: Look.font-body;
+            font-size: Look.text-caption;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// a bar from 0 to 1: battery, volume, how much of the day is gone
+export component Progress inherits Rectangle {
+    in property <float> value;
+    height: 8px;
+    border-radius: self.height / 2;
+    background: Card.tile;
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.value, 0, 1);
+        height: parent.height;
+        border-radius: parent.border-radius;
+        background: Card.accent;
+        animate width { duration: Look.anim; }
+    }
+}
+
+// a thin line between rows
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Card.line;
+}
+
+// a picture with rounded corners; fills its box without stretching
+export component Picture inherits Rectangle {
+    in property <image> source;
+    in property <ImageFit> fit: cover;
+    height: 140px;
+    border-radius: Look.r-tile;
+    clip: true;
+    background: Card.tile;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: root.fit;
+    }
+}
+
+// a round button with an icon only (play, next, refresh)
+export component IconBtn inherits Rectangle {
+    in property <image> icon;
+    in property <bool> filled: false;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: self.height / 2;
+    background: root.filled ? Card.accent : ta.has-hover ? Card.tile : transparent;
+    animate background { duration: Look.anim; }
+    Image {
+        source: root.icon;
+        width: 20px;
+        height: 20px;
+        colorize: root.filled ? Card.on-accent : Card.ink;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+}
+
+// an icon from Icons, tinted like the text around it
+export component Icon inherits Image {
+    width: 20px;
+    height: 20px;
+    colorize: Card.ink-soft;
+}
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> filled: false;
+    in property <bool> tonal: false;
+    callback clicked();
+    height: 40px;
+    min-width: 64px;
+    border-radius: Look.r-chip;
+    background: root.filled ? Theme.primary
+        : root.tonal ? Theme.secondary-container
+        : ta.has-hover ? Card.tile : transparent;
+    border-width: root.filled || root.tonal ? 0px : 1px;
+    border-color: Card.line;
+    animate background { duration: Look.anim; }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        Text {
+            text: root.text;
+            color: root.filled ? Theme.on-primary
+                : root.tonal ? Theme.on-secondary-container : Card.accent;
+            font-family: Look.font-body;
+            font-size: Look.text-small + 1px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+}

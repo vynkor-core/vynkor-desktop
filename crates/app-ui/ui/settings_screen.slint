@@ -1,0 +1,604 @@
+import { Theme } from "theme.slint";
+import { Look } from "look.slint";
+import { Btn, Pill, Toggle, Switch, Card, Hint, ErrorText, ScreenHeader, Notice, Field } from "widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Blocks } from "blocks.slint";
+import { AccountCards } from "account.slint";
+
+export struct Swatch {
+    name: string,
+    color: color,
+}
+
+// one look change the assistant made; `id` goes back to `look-undo`
+export struct LookChange {
+    id: string,
+    summary: string,
+    when: string,
+}
+
+export global SettingsState {
+    in property <string> role: "host";
+    in property <bool> restart-banner: false;
+    in property <string> hotkey;
+    in property <bool> mac;
+    in property <string> stt-provider: "sherpa";
+    in property <string> tts-provider: "sherpa";
+    // address of the OpenAI-compatible server that reads answers out
+    in property <string> tts-server;
+    in property <bool> tts-ready: true;
+    in property <string> language;
+    in property <bool> vad: true;
+    in property <string> error;
+    in property <string> seed;
+    in property <string> seed-error;
+    in property <string> theme-mode: "system";
+    in property <[Swatch]> swatches;
+    in property <string> app-version;
+    in property <string> kernel-version;
+    // the window's language: system, en or ru
+    in property <string> ui-language: "system";
+    callback set-ui-language(string);
+    callback set-role(string);
+    callback set-hotkey(string);
+    callback set-stt-provider(string);
+    callback set-tts-provider(string);
+    callback set-tts-server(string);
+    callback set-language(string);
+    callback set-vad(bool);
+    callback apply-seed(string);
+    callback set-mode(string);
+    callback reset-theme();
+    callback restart();
+    // look.json: one key, a preset, or back to the defaults
+    callback look-set(string, string);
+    callback look-preset(string);
+    callback look-reset();
+    // the assistant's changes, newest first; undoing one also undoes the later ones
+    in property <[LookChange]> look-changes;
+    callback look-undo(string);
+}
+
+// a label on the left, its control(s) on the right; wraps under on narrow sheets
+component Row inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    spacing: 16px;
+    VerticalLayout {
+        width: 180px;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.label;
+            color: Theme.on-surface;
+            font-size: Look.text-body - 1px;
+            font-weight: 500;
+            wrap: word-wrap;
+        }
+        if root.hint != "": Text {
+            text: root.hint;
+            color: Theme.on-surface-variant;
+            font-size: Look.text-caption;
+            wrap: word-wrap;
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        horizontal-stretch: 1;
+        @children
+    }
+}
+
+// a ready-made look: a small preview of its colors and shape
+component PresetTile inherits Rectangle {
+    in property <string> name;
+    in property <string> text;
+    in property <bool> selected;
+    in property <color> bg;
+    in property <color> fg;
+    in property <color> accent;
+    in property <bool> dock;
+    callback clicked();
+    height: 132px;
+    border-radius: Look.r-card;
+    border-width: root.selected ? 3px : 1px;
+    border-color: root.selected ? Theme.primary : Theme.outline-variant;
+    background: Theme.surface;
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: Look.r-tile;
+            background: root.bg;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: root.dock ? 18px : 12px;
+                background: root.accent;
+                y: root.dock ? parent.height / 2 - 26px : (parent.height - self.height) / 2;
+            }
+            if !root.dock: Rectangle {
+                x: 8px;
+                y: 8px;
+                width: 10px;
+                height: parent.height - 16px;
+                border-radius: 5px;
+                background: root.fg.with-alpha(0.25);
+            }
+            if root.dock: Rectangle {
+                width: 56px;
+                height: 10px;
+                y: parent.height - 16px;
+                border-radius: 5px;
+                background: root.fg.with-alpha(0.3);
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                horizontal-stretch: 0;
+                text: root.name;
+                font-size: Look.text-small + 1px;
+                font-weight: 600;
+                color: Theme.on-surface;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.text;
+                font-size: Look.text-caption;
+                color: Theme.on-surface-variant;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+}
+
+component GroupItem inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> selected;
+    callback clicked();
+    height: 48px;
+    border-radius: 24px;
+    background: root.selected ? Theme.secondary-container : (ta.has-hover ? Theme.surface-container-high : transparent);
+    HorizontalLayout {
+        padding-left: 16px;
+        spacing: 12px;
+        Image {
+            source: root.icon;
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            colorize: root.selected ? Theme.on-secondary-container : Theme.on-surface-variant;
+        }
+        Text {
+            text: root.label;
+            font-size: Look.text-body - 1px;
+            font-weight: root.selected ? 600 : 500;
+            color: root.selected ? Theme.on-secondary-container : Theme.on-surface-variant;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+}
+
+export component SettingsScreen inherits Rectangle {
+    background: Theme.surface;
+    // what the person typed into the hex field
+    property <string> seed-draft: SettingsState.seed;
+    // 0 Look, 1 Voice, 2 Connection, 3 Account, 4 About
+    in-out property <int> group: 0;
+    property <[string]> groups: [@tr("Look"), @tr("Voice"), @tr("Connection"), @tr("Account"), @tr("About")];
+    property <[image]> group-icons: [@image-url("icons/palette.svg"), @image-url("icons/mic.svg"), @image-url("icons/link.svg"), @image-url("icons/cloud.svg"), @image-url("icons/info.svg")];
+    property <bool> narrow: root.width < 760px;
+
+    VerticalLayout {
+        padding: 32px;
+        padding-bottom: 0;
+        spacing: 16px;
+        ScreenHeader {
+            title: @tr("Settings");
+            subtitle: @tr("How Vynkor looks, listens and connects");
+        }
+        if SettingsState.restart-banner: Notice {
+            error: false;
+            title: @tr("Restart to apply");
+            text: @tr("Some changes take effect after Vynkor restarts.");
+            action: @tr("Restart");
+            act => { SettingsState.restart(); }
+        }
+        if SettingsState.error != "": Notice {
+            title: @tr("Settings were not saved");
+            raw: SettingsState.error;
+        }
+        if root.narrow: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for g[i] in root.groups: Pill {
+                text: g;
+                selected: root.group == i;
+                clicked => { root.group = i; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 24px;
+            vertical-stretch: 1;
+            if !root.narrow: VerticalLayout {
+                width: 200px;
+                spacing: 4px;
+                alignment: start;
+                for g[i] in root.groups: GroupItem {
+                    label: g;
+                    icon: root.group-icons[i];
+                    selected: root.group == i;
+                    clicked => { root.group = i; }
+                }
+            }
+            ScrollView {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    spacing: 16px;
+                    padding-bottom: 32px;
+                    // a gutter so the scroll bar does not sit on the cards
+                    padding-right: 16px;
+                    alignment: start;
+
+                    // ---- Look
+                    if root.group == 0: Card {
+                        title: @tr("Language");
+                        Row {
+                            label: @tr("Interface");
+                            hint: @tr("Some texts change once they are shown again");
+                            Pill { text: @tr("System"); selected: SettingsState.ui-language == "system"; clicked => { SettingsState.set-ui-language("system"); } }
+                            Pill { text: "English"; selected: SettingsState.ui-language == "en"; clicked => { SettingsState.set-ui-language("en"); } }
+                            Pill { text: "Русский"; selected: SettingsState.ui-language == "ru"; clicked => { SettingsState.set-ui-language("ru"); } }
+                        }
+                    }
+                    if root.group == 0: Card {
+                        title: @tr("Ready-made looks");
+                        HorizontalLayout {
+                            spacing: 12px;
+                            PresetTile {
+                                name: @tr("Berry");
+                                text: @tr("drawer, light or dark");
+                                selected: Look.preset == "berry";
+                                bg: #FFF8F9;
+                                fg: #21191D;
+                                accent: #8A4A68;
+                                clicked => { SettingsState.look-preset("berry"); }
+                            }
+                            PresetTile {
+                                name: @tr("Night");
+                                text: @tr("dock, glowing sphere");
+                                selected: Look.preset == "night";
+                                bg: #121318;
+                                fg: #E3E1E9;
+                                accent: #BAC3FF;
+                                dock: true;
+                                clicked => { SettingsState.look-preset("night"); }
+                            }
+                        }
+                    }
+                    if root.group == 0: Card {
+                        title: @tr("Colors");
+                        Row {
+                            label: @tr("Mode");
+                            Pill { text: @tr("Light"); selected: SettingsState.theme-mode == "light"; clicked => { SettingsState.set-mode("light"); } }
+                            Pill { text: @tr("Dark"); selected: SettingsState.theme-mode == "dark"; clicked => { SettingsState.set-mode("dark"); } }
+                            Pill { text: @tr("System"); selected: SettingsState.theme-mode == "system"; clicked => { SettingsState.set-mode("system"); } }
+                        }
+                        Row {
+                            label: @tr("Accent");
+                            hint: @tr("The whole palette follows this color");
+                            for s in SettingsState.swatches: Rectangle {
+                                width: 36px;
+                                height: 36px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 18px;
+                                background: s.color;
+                                border-width: SettingsState.seed == s.name ? 3px : 0px;
+                                border-color: Theme.on-surface;
+                                if SettingsState.seed == s.name: Image {
+                                    source: @image-url("icons/check.svg");
+                                    width: 20px;
+                                    height: 20px;
+                                    colorize: #ffffff;
+                                }
+                                TouchArea {
+                                    clicked => { SettingsState.apply-seed(s.name); }
+                                    mouse-cursor: pointer;
+                                }
+                            }
+                        }
+                        Row {
+                            label: @tr("Custom color");
+                            Field {
+                                width: 140px;
+                                text <=> root.seed-draft;
+                                placeholder-text: "#RRGGBB";
+                                accepted(t) => { SettingsState.apply-seed(t); }
+                            }
+                            Btn {
+                                text: @tr("Apply");
+                                tonal: true;
+                                clicked => { SettingsState.apply-seed(root.seed-draft); }
+                            }
+                        }
+                        if SettingsState.seed-error != "": ErrorText { text: SettingsState.seed-error; }
+                    }
+                    if root.group == 0: Card {
+                        title: @tr("Size and shape");
+                        Row {
+                            label: @tr("Text size");
+                            Pill { text: @tr("Small"); selected: Look.text-scale < 0.95; clicked => { SettingsState.look-set("text_scale", "0.9"); } }
+                            Pill { text: @tr("Default"); selected: Look.text-scale >= 0.95 && Look.text-scale < 1.07; clicked => { SettingsState.look-set("text_scale", "1"); } }
+                            Pill { text: @tr("Large"); selected: Look.text-scale >= 1.07 && Look.text-scale < 1.22; clicked => { SettingsState.look-set("text_scale", "1.15"); } }
+                            Pill { text: @tr("Larger"); selected: Look.text-scale >= 1.22; clicked => { SettingsState.look-set("text_scale", "1.3"); } }
+                        }
+                        Row {
+                            label: @tr("Spacing");
+                            Pill { text: @tr("Compact"); selected: Look.density == "compact"; clicked => { SettingsState.look-set("density", "compact"); } }
+                            Pill { text: @tr("Normal"); selected: Look.density == "normal"; clicked => { SettingsState.look-set("density", "normal"); } }
+                            Pill { text: @tr("Roomy"); selected: Look.density == "comfy"; clicked => { SettingsState.look-set("density", "comfy"); } }
+                        }
+                        Row {
+                            label: @tr("Corners");
+                            Pill { text: @tr("Sharper"); selected: Look.radius < 0.8; clicked => { SettingsState.look-set("radius", "0.5"); } }
+                            Pill { text: @tr("Default"); selected: Look.radius >= 0.8 && Look.radius < 1.2; clicked => { SettingsState.look-set("radius", "1"); } }
+                            Pill { text: @tr("Rounder"); selected: Look.radius >= 1.2; clicked => { SettingsState.look-set("radius", "1.5"); } }
+                        }
+                    }
+                    if root.group == 0: Card {
+                        title: @tr("Layout");
+                        Row {
+                            label: @tr("Menu");
+                            Pill { text: @tr("Auto"); selected: Look.nav == "auto"; clicked => { SettingsState.look-set("nav", "auto"); } }
+                            Pill { text: @tr("Side"); selected: Look.nav == "drawer"; clicked => { SettingsState.look-set("nav", "drawer"); } }
+                            Pill { text: @tr("Icons"); selected: Look.nav == "rail"; clicked => { SettingsState.look-set("nav", "rail"); } }
+                            Pill { text: @tr("Dock"); selected: Look.nav == "dock"; clicked => { SettingsState.look-set("nav", "dock"); } }
+                        }
+                        Row {
+                            label: @tr("Home");
+                            Pill { text: @tr("Orb and Today"); selected: Look.home-layout == "split"; clicked => { SettingsState.look-set("home.layout", "split"); } }
+                            Pill { text: @tr("Orb only"); selected: Look.home-layout == "center"; clicked => { SettingsState.look-set("home.layout", "center"); } }
+                        }
+                        if Look.home-layout == "split": Row {
+                            label: @tr("Today column");
+                            Pill { text: @tr("Right"); selected: Look.today == "right"; clicked => { SettingsState.look-set("home.today", "right"); } }
+                            Pill { text: @tr("Left"); selected: Look.today == "left"; clicked => { SettingsState.look-set("home.today", "left"); } }
+                            Pill { text: @tr("Hidden"); selected: Look.today == "hidden"; clicked => { SettingsState.look-set("home.today", "hidden"); } }
+                        }
+                        Row {
+                            label: @tr("Voice button");
+                            Pill { text: @tr("Cookie"); selected: Look.orb == "cookie"; clicked => { SettingsState.look-set("orb", "cookie"); } }
+                            Pill { text: @tr("Sphere"); selected: Look.orb == "sphere"; clicked => { SettingsState.look-set("orb", "sphere"); } }
+                        }
+                        Row {
+                            label: @tr("Animations");
+                            hint: @tr("Screen transitions and the moving orb");
+                            Switch {
+                                y: (parent.height - self.height) / 2;
+                                on: Look.anim > 0;
+                                toggled => { SettingsState.look-set("animations", Look.anim > 0 ? "false" : "true"); }
+                            }
+                        }
+                        Row {
+                            label: @tr("Sounds");
+                            hint: @tr("Listening, a sent message, an answer, an error");
+                            Switch {
+                                y: (parent.height - self.height) / 2;
+                                on: Look.sounds;
+                                toggled => { SettingsState.look-set("sounds", Look.sounds ? "false" : "true"); }
+                            }
+                        }
+                    }
+                    if root.group == 0: Card {
+                        title: @tr("Blocks on home");
+                        Hint {
+                            text: Look.home-layout == "split" && Look.today != "hidden"
+                                ? @tr("Small cards in the Today column. Add a ready-made one, or ask the assistant for your own, like “a block with my tasks and the weather”.")
+                                : @tr("Blocks live in the Today column, which is hidden now. Set Home to “Orb and Today” above to see them.");
+                            wrap: word-wrap;
+                        }
+                        for b in Blocks.slots: HorizontalLayout {
+                            spacing: 12px;
+                            visible: b.id != "";
+                            height: b.id != "" ? self.preferred-height : 0px;
+                            Text {
+                                text: b.title;
+                                color: Theme.on-surface;
+                                font-size: Look.text-body;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                            Btn {
+                                text: @tr("Remove");
+                                clicked => { Blocks.remove(b.id); }
+                            }
+                        }
+                        Text {
+                            text: @tr("Ready-made blocks");
+                            color: Theme.on-surface-variant;
+                            font-size: Look.text-small;
+                            font-weight: 600;
+                        }
+                        for p in Blocks.presets: HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: p.title;
+                                    color: Theme.on-surface;
+                                    font-size: Look.text-body;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: p.about;
+                                    color: Theme.on-surface-variant;
+                                    font-size: Look.text-caption;
+                                    overflow: elide;
+                                }
+                            }
+                            Btn {
+                                text: @tr("Add");
+                                tonal: true;
+                                clicked => { Blocks.add(p.name); }
+                            }
+                        }
+                    }
+                    if root.group == 0: Card {
+                        title: @tr("Changes by the assistant");
+                        if SettingsState.look-changes.length == 0: Hint {
+                            text: @tr("Ask the assistant, for example “make the text bigger” or “switch to the dock”. What it changes shows up here, and you can undo it.");
+                            wrap: word-wrap;
+                        }
+                        for c[i] in SettingsState.look-changes: HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: c.summary;
+                                    color: Theme.on-surface;
+                                    font-size: Look.text-body;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: i == 0 ? c.when : @tr("{}, undoing it also undoes the newer ones", c.when);
+                                    color: Theme.on-surface-variant;
+                                    font-size: Look.text-caption;
+                                    overflow: elide;
+                                }
+                            }
+                            Btn {
+                                text: @tr("Undo");
+                                tonal: i == 0;
+                                clicked => { SettingsState.look-undo(c.id); }
+                            }
+                        }
+                    }
+                    if root.group == 0: HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        Btn {
+                            text: @tr("Reset the look");
+                            clicked => { SettingsState.look-reset(); }
+                        }
+                        Btn {
+                            text: @tr("Reset colors");
+                            clicked => { SettingsState.reset-theme(); }
+                        }
+                    }
+
+                    // ---- Voice
+                    if root.group == 1: Card {
+                        title: @tr("Speech");
+                        Row {
+                            label: @tr("Recognition");
+                            hint: @tr("Turns your voice into text");
+                            Pill { text: @tr("On this computer"); selected: SettingsState.stt-provider == "sherpa"; clicked => { SettingsState.set-stt-provider("sherpa"); } }
+                            Pill { text: @tr("OpenAI-compatible"); selected: SettingsState.stt-provider == "openai"; clicked => { SettingsState.set-stt-provider("openai"); } }
+                        }
+                        Row {
+                            label: @tr("Voice");
+                            hint: @tr("Reads the answers out");
+                            Pill { text: @tr("On this computer"); selected: SettingsState.tts-provider == "sherpa"; clicked => { SettingsState.set-tts-provider("sherpa"); } }
+                            Pill { text: @tr("OpenAI-compatible"); selected: SettingsState.tts-provider == "openai"; clicked => { SettingsState.set-tts-provider("openai"); } }
+                        }
+                        if SettingsState.tts-provider == "openai": Row {
+                            label: @tr("Voice server");
+                            hint: @tr("Press Enter to save");
+                            Field {
+                                width: 300px;
+                                text: SettingsState.tts-server;
+                                placeholder-text: "http://localhost:8880/v1";
+                                accepted(t) => { SettingsState.set-tts-server(t); }
+                            }
+                        }
+                        if !SettingsState.tts-ready: Hint {
+                            text: @tr("Answers are not read out: enter the address of your own server. OpenAI itself is not supported, it shuts down its speech models on January 6, 2027.");
+                        }
+                        Row {
+                            label: @tr("Language");
+                            hint: @tr("Empty: detect it");
+                            Field {
+                                width: 140px;
+                                text: SettingsState.language;
+                                placeholder-text: "ru, en, …";
+                                accepted(t) => { SettingsState.set-language(t); }
+                            }
+                        }
+                        Toggle {
+                            text: @tr("Skip recognition when nobody is talking");
+                            checked: SettingsState.vad;
+                            toggled(on) => { SettingsState.set-vad(on); }
+                        }
+                    }
+                    if root.group == 1: Card {
+                        title: @tr("Push to talk");
+                        Row {
+                            label: @tr("Shortcut");
+                            hint: @tr("Press Enter to save");
+                            Field {
+                                width: 240px;
+                                text: SettingsState.hotkey;
+                                placeholder-text: "e.g. SUPER+V";
+                                accepted(t) => { SettingsState.set-hotkey(t); }
+                            }
+                        }
+                        Hint {
+                            text: SettingsState.mac
+                                ? @tr("SUPER is ⌘, ALT is ⌥, CTRL is ⌃. Turn the shortcut on or off in the menu bar.")
+                                : @tr("Your desktop may ask you to confirm the key.");
+                        }
+                    }
+
+                    // ---- Connection
+                    if root.group == 2: Card {
+                        title: @tr("This computer");
+                        Row {
+                            label: @tr("Role");
+                            Pill { text: @tr("Runs the assistant"); selected: SettingsState.role == "host"; clicked => { SettingsState.set-role("host"); } }
+                            Pill { text: @tr("Uses another computer"); selected: SettingsState.role == "client"; clicked => { SettingsState.set-role("client"); } }
+                        }
+                        Hint {
+                            text: SettingsState.role == "host"
+                                ? @tr("The assistant and its plugins run here; phones and other computers connect to it.")
+                                : @tr("This computer talks to the assistant on a host. Pair it from the Devices screen of the host.");
+                        }
+                    }
+
+                    // ---- Account
+                    if root.group == 3: AccountCards { }
+
+                    // ---- About
+                    if root.group == 4: Card {
+                        title: @tr("Vynkor Desktop");
+                        Row {
+                            label: @tr("Version");
+                            Text { text: SettingsState.app-version; color: Theme.on-surface-variant; font-size: Look.text-body - 1px; }
+                        }
+                        Row {
+                            label: @tr("Kernel");
+                            Text { text: SettingsState.kernel-version; color: Theme.on-surface-variant; font-size: Look.text-body - 1px; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

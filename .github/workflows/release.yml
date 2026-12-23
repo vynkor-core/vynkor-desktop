@@ -1,0 +1,138 @@
+# Desktop packages: a .deb and an AppImage for x86_64 Linux.
+#
+#   git tag v0.1.0 && git push origin v0.1.0   # build + GitHub release
+#   gh workflow run release.yml                 # build only (artifacts)
+#   a PR touching packaging/ also builds them
+#
+# Built on ubuntu-22.04: binaries need a glibc at least as new as the one
+# they were built against, so an old one runs on more systems.
+
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  # a change to the packaging builds the packages before it merges
+  pull_request:
+    paths: ['packaging/**', 'scripts/third-party.py', 'THIRD_PARTY.md', '.github/workflows/release.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  LINUXDEPLOY_URL: https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
+  APPIMAGETOOL_URL: https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            v="${GITHUB_REF_NAME#v}"
+            cargo_v="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+            [[ "$v" == "$cargo_v" ]] || { echo "::error::tag $v != workspace version $cargo_v"; exit 1; }
+          else
+            v="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)~dev$(date -u +%Y%m%d)"
+          fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          echo "version $v"
+
+      - name: Free disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - name: apt deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config libasound2-dev \
+            protobuf-compiler libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-dev \
+            dpkg-dev file
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1-release-2204
+          # see ci.yml: sherpa's prebuilt libs live outside the profile dirs
+          cache-directories: target/sherpa-onnx-prebuilt
+
+      - name: Build
+        run: |
+          rm -rf target/sherpa-onnx-prebuilt && cargo clean --release -p sherpa-onnx-sys
+          cargo build --release --locked -p app-core -p app-ui -p vynkor-voice-worker
+          ls -la target/release/vynkor-desktop target/release/vynkor-ui target/release/vynkor-voice-worker
+
+      - name: .deb
+        run: packaging/build-deb.sh "$VERSION" target/release out
+
+      - name: AppImage
+        run: |
+          curl -fsSLo /tmp/linuxdeploy "$LINUXDEPLOY_URL"
+          curl -fsSLo /tmp/appimagetool "$APPIMAGETOOL_URL"
+          chmod +x /tmp/linuxdeploy /tmp/appimagetool
+          # the AppImage file name must not carry dpkg's "~"
+          LINUXDEPLOY=/tmp/linuxdeploy APPIMAGETOOL=/tmp/appimagetool \
+            packaging/build-appimage.sh "${VERSION//\~/-}" target/release out
+
+      - name: Check the packages
+        run: |
+          ls -la out
+          dpkg-deb --info out/*.deb
+          dpkg-deb --contents out/*.deb
+          (cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          # the binaries must start on this (old) glibc
+          ./target/release/vynkor-desktop --version
+          APPIMAGE_EXTRACT_AND_RUN=1 out/*.AppImage --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vynkor-desktop-${{ env.VERSION }}
+          path: out/
+          retention-days: 14
+
+  # apart from the build: only this job may write to the repository and sees the
+  # upload keys, and it never runs for a pull request
+  publish:
+    needs: linux
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: vynkor-desktop-${{ env.VERSION }}
+          path: out
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Vynkor $VERSION" --generate-notes out/*
+
+      # the site's download links: R2, desktop/latest/ (packaging/publish-r2.sh)
+      - name: Publish to R2
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ vars.R2_BUCKET || 'vynkor-plugins' }}
+          PUBLIC_BASE_URL: ${{ vars.DOWNLOADS_BASE_URL || 'https://dl.vynkor.win' }}
+        run: |
+          if [ -z "$R2_ACCOUNT_ID" ]; then echo "::warning::R2 secrets are not set: not published"; exit 0; fi
+          curl -fsSL -o /tmp/rclone.zip https://github.com/rclone/rclone/releases/download/v1.68.2/rclone-v1.68.2-linux-amd64.zip
+          unzip -q -j /tmp/rclone.zip '*/rclone' -d /tmp/rclone && sudo install /tmp/rclone/rclone /usr/local/bin/rclone
+          packaging/publish-r2.sh "$VERSION" out

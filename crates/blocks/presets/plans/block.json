@@ -1,0 +1,17 @@
+{
+  "title": "Plans",
+  "sources": {
+    "e": { "action": "event_upcoming", "params": { "limit": 4, "horizon_days": 1 }, "every": "5m" }
+  },
+  "fields": {
+    "next": { "from": "e", "path": "/events/0/title", "type": "text" },
+    "next-in": { "from": "e", "path": "/events/0/start_ms", "type": "time", "format": "relative" },
+    "events": {
+      "from": "e", "path": "/events", "type": "list",
+      "item": { "title": "/title", "at": { "path": "/start_ms", "time": "%H:%M" } }
+    }
+  },
+  "buttons": {
+    "plan": { "say": "What do I have today?" }
+  }
+}

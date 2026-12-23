@@ -1,0 +1,11 @@
+{
+  "title": "Battery",
+  "card": "outline",
+  "sources": {
+    "b": { "action": "sys_battery", "every": "2m" }
+  },
+  "fields": {
+    "percent": { "from": "b", "path": "/percent", "type": "number" },
+    "state": { "from": "b", "path": "/state", "type": "text" }
+  }
+}

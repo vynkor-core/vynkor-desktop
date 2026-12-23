@@ -1,0 +1,968 @@
+mod cli;
+
+use std::ffi::OsString;
+
+use anyhow::{anyhow, Result};
+use app_core::agent_link::{AgentLink, LinkAuth};
+use app_core::config::{self, AppRole, LoadedConfig};
+use app_core::ctl::{self, CtlServer};
+use app_core::devices::Devices;
+use app_core::history::{query::Source, sync::Syncer, HistoryStore};
+use app_core::kernel::{kernel_config, KernelHandle};
+use app_core::ptt;
+use app_core::status::{self, diagnose, LocalFacts};
+use app_core::ui_events::{self, UiHub};
+use app_core::ui_proc::{locate_ui_binary, UiProcess};
+use app_core::voice;
+use clap::Parser;
+use ipc_local::{Request, Response};
+use platform::TrayEvent;
+use tokio::sync::{mpsc, watch};
+use tracing::{info, warn};
+use vynkor::cli::{device, devices, plugin, tls, token, Commands};
+use vynkor::embed::InstanceLockError;
+
+use cli::{
+    AppCli, AppCmd, BlockCmd, CtlCmd, HistoryCmd, LookCmd, PluginsCmd, PttArg, SecretCmd, StoreCmd,
+    ThemeCmd, YesNo,
+};
+
+fn main() -> Result<()> {
+    // before any tls client is built
+    vynkor::utils::tls::install_crypto_provider();
+
+    // sandbox shim: the kernel supervisor re-executes us as `__shim <plugin> ...`.
+    // must run before the tokio runtime exists (unshare needs a single thread)
+    // and before app clap parsing (which would reject `__shim`).
+    let argv: Vec<OsString> = std::env::args_os().collect();
+    #[cfg(target_os = "linux")]
+    if cli::is_shim_invocation(&argv) {
+        if let Commands::Shim {
+            plugin_binary,
+            args,
+        } = vynkor::cli::Cli::parse_from(&argv).command
+        {
+            let code = match vynkor::plugins::shim::run(&plugin_binary, &args) {
+                Ok(code) => code,
+                Err(e) => {
+                    eprintln!("shim: {e:#}");
+                    1
+                }
+            };
+            std::process::exit(code);
+        }
+    }
+
+    let app = AppCli::parse_from(&argv);
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(dispatch(app))
+}
+
+async fn dispatch(app: AppCli) -> Result<()> {
+    let path = config::resolve_config_path(app.config.as_deref());
+    let bare = app.cmd.is_none();
+    match app.cmd.unwrap_or(AppCmd::Run) {
+        AppCmd::Run => {
+            let cfg = config::load(&path)?;
+            // a second bare launch opens the running app's window instead of failing
+            if bare {
+                if let Ok(socket) = ctl::socket_path(&cfg.desktop) {
+                    match ctl::request_within(&socket, &Request::OpenWindow, OPEN_TIMEOUT).await {
+                        Ok(resp) => return report(&resp),
+                        Err(e) if is_timeout(&e) => {
+                            eprintln!("{e}");
+                            std::process::exit(1);
+                        }
+                        // nobody answers: this launch becomes the app
+                        Err(_) => {}
+                    }
+                }
+            }
+            info!(role = ?cfg.desktop.role, path = %cfg.path.display(), "config loaded");
+            run(cfg, false).await
+        }
+        #[cfg(target_os = "macos")]
+        AppCmd::MacPairState => {
+            let cfg = config::load(&path)?;
+            let state = match cfg.desktop.role {
+                AppRole::Host if cfg.main_exists && cfg.kernel.jwt_secret.is_some() => "host",
+                AppRole::Client if cfg.kernel.bridge.is_some() => "paired",
+                _ => "unpaired",
+            };
+            println!("{state}");
+            Ok(())
+        }
+        #[cfg(target_os = "macos")]
+        AppCmd::MacStartHost => {
+            config::prepare_mac_config(&path)?;
+            let cfg = config::load(&path)?;
+            if cfg.desktop.role == AppRole::Host {
+                return Ok(());
+            }
+            let socket = ctl::socket_path(&cfg.desktop)?;
+            let patch = serde_json::json!({"role":"host","onboarding":"basics"});
+            let req = Request::SettingsSet {
+                patch: patch.clone(),
+            };
+            let response = match ctl::request_within(&socket, &req, OPEN_TIMEOUT).await {
+                Ok(response) => response,
+                Err(error) if is_not_running(&error) => {
+                    app_core::setup::Setup::new(&cfg).settings_set(&patch)
+                }
+                Err(error) => return Err(error),
+            };
+            report(&response)
+        }
+        #[cfg(target_os = "macos")]
+        AppCmd::MacDevicePlugin => {
+            use vynkor_sdk::Plugin;
+            app_core::mac_device::MacDevice.run().await?;
+            Ok(())
+        }
+        AppCmd::Open => {
+            let cfg = config::load(&path)?;
+            let socket = ctl::socket_path(&cfg.desktop)?;
+            match ctl::request_within(&socket, &Request::OpenWindow, OPEN_TIMEOUT).await {
+                Ok(resp) => report(&resp),
+                // the menu entry runs `open`: with no app running it starts one
+                Err(e) if is_not_running(&e) => {
+                    info!(role = ?cfg.desktop.role, path = %cfg.path.display(), "config loaded");
+                    run(cfg, true).await
+                }
+                Err(e) => {
+                    eprintln!("{e:#}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        AppCmd::Join { name } => {
+            let link = read_secret("pairing link")?;
+            #[cfg(target_os = "macos")]
+            {
+                app_core::join::parse_link(&link)?;
+                config::prepare_mac_config(&path)?;
+            }
+            let cfg = config::load(&path)?;
+            let name = name.unwrap_or_else(|| "this computer".into());
+            // a running app does it; otherwise it is saved for the next start
+            let socket = ctl::socket_path(&cfg.desktop)?;
+            let req = Request::Join {
+                link: link.clone(),
+                name: name.clone(),
+            };
+            let resp = match ctl::request_within(&socket, &req, JOIN_TIMEOUT).await {
+                Ok(r) => r,
+                // only a missing app is replaced by an in-process join: an app
+                // that is there but failed or hangs must not be raced
+                Err(e) if is_not_running(&e) => {
+                    app_core::setup::Setup::new(&cfg)
+                        .join(link.trim(), &name)
+                        .await
+                }
+                Err(e) => {
+                    eprintln!("{e:#}");
+                    std::process::exit(1);
+                }
+            };
+            report(&resp)
+        }
+        AppCmd::Ctl { cmd } => {
+            let cfg = config::load(&path)?;
+            run_ctl(cmd, &ctl::socket_path(&cfg.desktop)?).await
+        }
+        AppCmd::Theme { cmd } => run_theme(cmd).await,
+        AppCmd::Look { cmd } => run_look(cmd),
+        AppCmd::Block { cmd } => run_block(cmd, &path).await,
+        AppCmd::Vyn { args } => run_vyn(&args, &path).await,
+    }
+}
+
+/// how long a running app has to answer a request to open its window
+const OPEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+/// the host call inside a join takes up to 15 s
+const JOIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn is_timeout(e: &anyhow::Error) -> bool {
+    matches!(
+        e.downcast_ref::<ctl::CtlError>(),
+        Some(ctl::CtlError::TimedOut(_))
+    )
+}
+
+fn is_not_running(e: &anyhow::Error) -> bool {
+    matches!(
+        e.downcast_ref::<ctl::CtlError>(),
+        Some(ctl::CtlError::NotRunning(_))
+    )
+}
+
+/// prints a ctl reply; an error reply exits 1
+fn report(resp: &ipc_local::Response) -> Result<()> {
+    let (out, failed) = ctl::render(resp);
+    if failed {
+        eprintln!("{out}");
+        std::process::exit(1);
+    }
+    println!("{out}");
+    Ok(())
+}
+
+async fn run_ctl(cmd: CtlCmd, socket: &std::path::Path) -> Result<()> {
+    let req = match cmd {
+        #[cfg(target_os = "macos")]
+        CtlCmd::ShowWindow => Request::OpenWindow,
+        CtlCmd::Store { cmd } => return run_store(cmd, socket).await,
+        CtlCmd::Status => Request::Status,
+        CtlCmd::Say { no_speak, text } => Request::Say {
+            text: text.join(" "),
+            speak: !no_speak,
+        },
+        CtlCmd::Chat { session, text } => Request::ChatSend {
+            session_id: session,
+            text: text.join(" "),
+        },
+        CtlCmd::Ptt { action } => match action {
+            PttArg::Start => Request::Ptt { start: true },
+            PttArg::Stop => Request::Ptt { start: false },
+            PttArg::Cancel => Request::PttCancel,
+        },
+        CtlCmd::Confirm { answer } => Request::Confirm {
+            approve: answer == YesNo::Yes,
+        },
+        CtlCmd::Secret {
+            cmd: SecretCmd::Set { name },
+        } => Request::SecretSet {
+            value: read_secret(&name)?,
+            name,
+        },
+        CtlCmd::Devices { cmd } => cmd.map_or(Request::DeviceList, |c| c.request()),
+        CtlCmd::Reconnect => Request::Reconnect,
+        CtlCmd::Settings => Request::SettingsGet,
+        CtlCmd::Restart => Request::Restart,
+        CtlCmd::AiTest => Request::AiTest,
+        CtlCmd::Plugins { host, cmd } => {
+            let scope = if host { "host" } else { "local" }.to_string();
+            match cmd {
+                None => Request::PluginList { scope },
+                Some(PluginsCmd::Logs { id, lines }) => Request::PluginLogs { scope, id, lines },
+                Some(PluginsCmd::Start { id }) => Request::PluginControl {
+                    scope,
+                    id,
+                    action: "start".into(),
+                },
+                Some(PluginsCmd::Stop { id }) => Request::PluginControl {
+                    scope,
+                    id,
+                    action: "stop".into(),
+                },
+                Some(PluginsCmd::Restart { id }) => Request::PluginControl {
+                    scope,
+                    id,
+                    action: "restart".into(),
+                },
+            }
+        }
+        CtlCmd::History { cmd } => match cmd {
+            HistoryCmd::List {
+                limit,
+                kind,
+                before,
+            } => Request::HistoryList {
+                limit,
+                kind: kind.map(|k| k.as_str().to_string()),
+                before,
+            },
+            HistoryCmd::Show { id, last } => Request::HistoryShow { id, last },
+            HistoryCmd::Search { limit, query } => Request::HistorySearch {
+                query: query.join(" "),
+                limit,
+            },
+            HistoryCmd::Delete { id } => Request::HistoryDelete { id },
+            HistoryCmd::Review {
+                review,
+                accept,
+                exclude,
+                dismiss,
+            } => match review {
+                Some(review) if dismiss || !accept.is_empty() => Request::HistoryReviewApply {
+                    review,
+                    accept,
+                    exclude,
+                },
+                _ => Request::HistoryReview,
+            },
+        },
+    };
+    let (out, failed) = match ctl::request(socket, &req).await {
+        Ok(resp) => ctl::render(&resp),
+        Err(e) => (format!("{e:#}"), true),
+    };
+    if failed {
+        eprintln!("{out}");
+        std::process::exit(1);
+    }
+    println!("{out}");
+    Ok(())
+}
+
+fn finish(out: String, failed: bool) -> Result<()> {
+    if failed {
+        eprintln!("{out}");
+        std::process::exit(1);
+    }
+    println!("{out}");
+    Ok(())
+}
+
+async fn run_store(cmd: Option<StoreCmd>, socket: &std::path::Path) -> Result<()> {
+    use std::io::IsTerminal;
+    let (query, refresh) = match cmd {
+        None => (String::new(), false),
+        Some(StoreCmd::Search { query, refresh }) => (query.join(" "), refresh),
+        Some(StoreCmd::Install { slug, yes }) => {
+            let mut accept = Vec::new();
+            loop {
+                let req = Request::StoreInstall {
+                    slug: slug.clone(),
+                    accept: accept.clone(),
+                };
+                match ctl::request(socket, &req).await? {
+                    Response::Consent { permissions, .. } if accept.is_empty() => {
+                        let list = permissions.join(", ");
+                        if !yes {
+                            if !std::io::stdin().is_terminal() {
+                                return finish(
+                                    format!(
+                                        "{slug} needs: {list}. Run again with --yes to grant them"
+                                    ),
+                                    true,
+                                );
+                            }
+                            eprint!("{slug} needs: {list}. Grant? [y/N] ");
+                            let mut line = String::new();
+                            std::io::stdin().read_line(&mut line)?;
+                            if !matches!(line.trim(), "y" | "Y" | "yes") {
+                                return finish("nothing installed".into(), true);
+                            }
+                        }
+                        accept = permissions;
+                    }
+                    resp => {
+                        let (out, failed) = ctl::render(&resp);
+                        return finish(out, failed);
+                    }
+                }
+            }
+        }
+        Some(StoreCmd::Remove { slug }) => {
+            let (out, failed) =
+                ctl::render(&ctl::request(socket, &Request::StoreRemove { slug }).await?);
+            return finish(out, failed);
+        }
+        Some(StoreCmd::Base) => {
+            let (out, failed) = ctl::render(&ctl::request(socket, &Request::StoreBase).await?);
+            return finish(out, failed);
+        }
+    };
+    match ctl::request(socket, &Request::StoreList { refresh }).await? {
+        Response::Store { items } => finish(app_core::store::render(&items, &query), false),
+        resp => {
+            let (out, failed) = ctl::render(&resp);
+            finish(out, failed)
+        }
+    }
+}
+
+fn run_look(cmd: LookCmd) -> Result<()> {
+    use app_core::look_cmd;
+    let path = theme::config_look_path();
+    match cmd {
+        LookCmd::Set { key, value } => {
+            look_cmd::set(&path, &key, &value)?;
+            println!("look: {key} = {value} ({})", path.display());
+        }
+        LookCmd::Preset { name } => {
+            look_cmd::preset(&path, &name)?;
+            println!("look preset {name} ({})", path.display());
+        }
+        LookCmd::Show => print!("{}", look_cmd::show(&path)),
+        LookCmd::History => {
+            let files = theme::look_change::Files::new(path.clone(), theme::config_theme_path());
+            print!("{}", look_cmd::history_text(&files));
+        }
+        LookCmd::Undo => {
+            let files = theme::look_change::Files::new(path.clone(), theme::config_theme_path());
+            match theme::look_change::undo_last(&files)? {
+                Some(e) => println!("undone: {}", e.summary),
+                None => println!("nothing to undo"),
+            }
+        }
+        LookCmd::Reset => {
+            if look_cmd::reset(&path)? {
+                println!("look reset ({} removed)", path.display());
+            } else {
+                println!("look already reset (no {})", path.display());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// feed the free blocks: poll their sources every 15 s (or at once after a
+/// change) and send each block's inputs to the window
+async fn run_blocks(
+    link: AgentLink,
+    hub: std::sync::Arc<UiHub>,
+    samples: app_core::block_actions::Samples,
+    refresher: app_core::block_poll::Refresher,
+) {
+    use app_core::block_poll::tick;
+    let files = refresher.files.clone();
+    let poller = refresher.poller.clone();
+    let changed = refresher.wake.clone();
+    let mut every = tokio::time::interval(std::time::Duration::from_secs(15));
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = every.tick() => {}
+            _ = changed.notified() => {}
+        }
+        for (id, inputs) in tick(&poller, &link, &files).await {
+            hub.publish(ipc_local::Event::BlockData {
+                id,
+                values: inputs.values,
+                error: inputs.error,
+                loading: inputs.loading,
+            });
+        }
+        if let (Ok(p), Ok(mut s)) = (poller.lock(), samples.lock()) {
+            for a in blocks::SOURCES {
+                if let Some(v) = p.sample(a) {
+                    s.insert(a.to_string(), v);
+                }
+            }
+        }
+    }
+}
+
+async fn run_block(cmd: BlockCmd, path: &std::path::Path) -> Result<()> {
+    use app_core::block_actions::{add, list_text, presets_text, show_text};
+    let files = theme::look_change::Files::config();
+    match cmd {
+        BlockCmd::Presets => print!("{}", presets_text()),
+        BlockCmd::Add {
+            preset,
+            id,
+            image,
+            position,
+        } => {
+            let image = image.map(std::path::absolute).transpose()?;
+            let id = id.unwrap_or_else(|| preset.clone());
+            let e = add(
+                &files,
+                &preset,
+                &id,
+                position,
+                image.as_deref(),
+                "you",
+                None,
+            )
+            .map_err(anyhow::Error::msg)?;
+            println!("{} as {id} (undo: vynkor-desktop look undo)", e.summary);
+        }
+        BlockCmd::Refresh { id } => {
+            let cfg = config::load(path)?;
+            let socket = ctl::socket_path(&cfg.desktop)?;
+            let resp =
+                ctl::request_within(&socket, &Request::BlockRefresh { id }, OPEN_TIMEOUT).await?;
+            return report(&resp);
+        }
+        BlockCmd::List => print!("{}", list_text(&files)),
+        BlockCmd::Show { id } => print!("{}", show_text(&files, &id).map_err(anyhow::Error::msg)?),
+        BlockCmd::Rm { id } => {
+            let e = blocks::store::remove(&files, &id, "you", &format!("Removed block {id}"))
+                .map_err(anyhow::Error::msg)?;
+            println!("{} (undo: vynkor-desktop look undo)", e.summary);
+        }
+    }
+    Ok(())
+}
+
+async fn run_theme(cmd: ThemeCmd) -> Result<()> {
+    use app_core::theme_cmd;
+    let path = theme::config_theme_path();
+    match cmd {
+        ThemeCmd::Set {
+            seed: Some(seed), ..
+        } => {
+            theme_cmd::set_seed(&path, &seed)?;
+            println!("theme seed set to {seed} ({})", path.display());
+        }
+        ThemeCmd::Set {
+            file: Some(file), ..
+        } => {
+            theme_cmd::set_file(&path, &file)?;
+            println!("theme set from {} ({})", file.display(), path.display());
+        }
+        ThemeCmd::Set { .. } => {
+            if theme_cmd::reset(&path)? {
+                println!("theme reset ({} removed)", path.display());
+            } else {
+                println!("theme already reset (no {})", path.display());
+            }
+        }
+        ThemeCmd::Show => {
+            let appearance = theme::system_appearance().await;
+            let out = theme_cmd::show(&path, appearance.as_ref());
+            println!("{out}");
+        }
+    }
+    Ok(())
+}
+
+/// from stdin, never argv: hidden when typed at a terminal, else one line
+fn read_secret(name: &str) -> Result<String> {
+    use std::io::IsTerminal;
+    let value = if std::io::stdin().is_terminal() {
+        rpassword::prompt_password(format!("value for {name}: "))?
+    } else {
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        line.trim_end_matches(['\r', '\n']).to_string()
+    };
+    if value.is_empty() {
+        return Err(anyhow!("empty value, nothing stored"));
+    }
+    Ok(value)
+}
+
+/// started from the app menu there is no terminal: a popup too
+fn tell_user(msg: &str) {
+    use std::io::IsTerminal;
+    eprintln!("{msg}");
+    // on a Mac the launcher reads stderr and shows the message itself
+    if cfg!(not(target_os = "macos")) && !std::io::stderr().is_terminal() {
+        let _ = std::process::Command::new("notify-send")
+            .args([
+                "-a",
+                "Vynkor",
+                "-u",
+                "critical",
+                "Vynkor did not start",
+                msg,
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
+fn already_running_message(pid: Option<i32>, unit: Option<String>) -> String {
+    let at = pid.map(|p| format!(" (pid {p})")).unwrap_or_default();
+    let stop = match unit {
+        Some(u) => format!("systemctl --user disable --now {u}"),
+        None => "stop that process".into(),
+    };
+    format!(
+        "another vynkor kernel is already running{at} — stop it ({stop}) \
+         or point --config at a different instance"
+    )
+}
+
+/// the systemd unit a process runs in, from its cgroup path
+fn systemd_unit_of(pid: i32) -> Option<String> {
+    let cg = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+    unit_in_cgroup(&cg)
+}
+
+fn unit_in_cgroup(cg: &str) -> Option<String> {
+    cg.lines()
+        .filter_map(|l| l.rsplit(':').next())
+        .flat_map(|path| path.rsplit('/'))
+        .find(|seg| seg.ends_with(".service"))
+        .map(str::to_string)
+}
+
+/// `window`: open the window once the app is up (started from the app menu)
+async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    anyhow::ensure!(
+        (cfg.desktop.role == AppRole::Client && cfg.kernel.bridge.is_some())
+            || (cfg.desktop.role == AppRole::Host
+                && cfg.main_exists
+                && cfg.kernel.jwt_secret.is_some()),
+        "Open Vynkor.app to pair with a host or configure this Mac as a host."
+    );
+    // before the kernel: a second app on the same socket must not start one
+    let ctl_server = CtlServer::bind(&ctl::socket_path(&cfg.desktop)?)?;
+    let mut kernel = match KernelHandle::start(&cfg).await {
+        Ok(k) => k,
+        Err(e) => {
+            if let Some(InstanceLockError::AlreadyRunning { pid }) = e.downcast_ref() {
+                tell_user(&already_running_message(
+                    *pid,
+                    pid.and_then(systemd_unit_of),
+                ));
+                // exit() skips destructors: release the ctl socket first
+                drop(ctl_server);
+                std::process::exit(2);
+            }
+            return Err(e);
+        }
+    };
+    info!(socket = %kernel.socket_path, "kernel ready");
+    if cfg.desktop.role == AppRole::Host {
+        tokio::task::spawn_blocking(app_core::devices::resume_relay);
+    }
+    let kcfg = kernel_config(&cfg);
+    let link = AgentLink::spawn(
+        kernel.socket_path.clone(),
+        LinkAuth::from_kernel(&kcfg),
+        kernel.status.clone(),
+    );
+    let hub = std::sync::Arc::new(UiHub::new());
+    // the last answer of each block source, shown to the assistant by block_sources
+    let samples: app_core::block_actions::Samples = Default::default();
+    // feeds the blocks; woken at once after the assistant changes a block, on
+    // a refresh request and on SIGUSR1
+    let refresher = app_core::block_poll::Refresher::new(theme::look_change::Files::config());
+    tokio::spawn(run_blocks(
+        link.clone(),
+        hub.clone(),
+        samples.clone(),
+        refresher.clone(),
+    ));
+    {
+        let refresher = refresher.clone();
+        tokio::spawn(async move {
+            use tokio::signal::unix::{signal, SignalKind};
+            let Ok(mut usr1) = signal(SignalKind::user_defined1()) else {
+                warn!("SIGUSR1 block refresh disabled");
+                return;
+            };
+            while usr1.recv().await.is_some() {
+                info!("SIGUSR1: refreshing free blocks");
+                let _ = refresher.refresh(None);
+            }
+        });
+    }
+    {
+        // the assistant's look actions: files change, the watcher repaints, the window
+        // shows «Undo»
+        let hub = hub.clone();
+        let samples = samples.clone();
+        let refresher = refresher.clone();
+        let files = theme::look_change::Files::config();
+        link.on_action(move |action, params| {
+            use app_core::look_actions::Notice;
+            let (reply, notice) = if action.starts_with("block_") {
+                let samples = samples.clone();
+                let out = app_core::block_actions::handle(&files, action, params, &move |a| {
+                    samples.lock().ok()?.get(a).cloned()
+                })?;
+                if action == app_core::block_actions::BLOCK_REFRESH {
+                    let id = out.0["id"].as_str().map(str::to_string);
+                    refresher.refresh(id.as_deref())?;
+                } else {
+                    refresher.wake.notify_one();
+                }
+                out
+            } else {
+                app_core::look_actions::handle(&files, action, params)?
+            };
+            if let Some(n) = notice {
+                let (e, undone) = match n {
+                    Notice::Changed(e) => (e, false),
+                    Notice::Undone(e) => (e, true),
+                };
+                hub.publish(ipc_local::Event::Look {
+                    id: e.id,
+                    summary: e.summary,
+                    undone,
+                });
+            }
+            serde_json::to_vec(&reply).map_err(|e| e.to_string())
+        });
+    }
+
+    let platform = platform::native();
+    let notifier: app_core::history::sync::Notifier = {
+        let platform = platform.clone();
+        std::sync::Arc::new(move |title: &str, body: &str| platform.notify(title, body, false))
+    };
+
+    // host: ctl history asks the local chats; client: a local copy of the host's.
+    // The copy is a cache: if it cannot be opened the app runs without it.
+    let history = if cfg.desktop.role == AppRole::Client {
+        match HistoryStore::open_or_recreate(&kcfg.data_dir.join("desktop/chats.db")) {
+            Ok(store) => {
+                let store = std::sync::Arc::new(store);
+                let sync = Syncer::spawn(
+                    link.clone(),
+                    store.clone(),
+                    kernel.status.clone(),
+                    notifier.clone(),
+                );
+                Some(Source::Copy {
+                    store,
+                    sync,
+                    link: link.clone(),
+                })
+            }
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "chat history copy disabled");
+                None
+            }
+        }
+    } else {
+        // no copy to carry the review marker: the process remembers it
+        app_core::history::sync::spawn_host_watch(
+            link.clone(),
+            notifier,
+            std::time::Duration::from_secs(300),
+        );
+        Some(Source::Host(link.clone()))
+    };
+
+    let mut tray = platform.tray_events();
+    if let Some(e) = &cfg.local_error {
+        platform.notify("Vynkor", e, true);
+    }
+    let role = cfg.desktop.role;
+    let plugin_ids: Vec<String> = kcfg.plugins.iter().map(|p| p.id.clone()).collect();
+    if let Some(w) = status::host_plugins_warning(role, &plugin_ids) {
+        warn!("{w}");
+        platform.notify("Vynkor", &w, false);
+    }
+    let host = status::bridge_host(&kcfg);
+    let first = diagnose(
+        role,
+        &kernel.status.borrow(),
+        &host,
+        &LocalFacts {
+            tailscale_up: false,
+        },
+    );
+    let (state_tx, state) = watch::channel(first);
+    // run_status ends at once in host role (no bridge, so its status sender is
+    // gone); the tray lives as long as `platform`, so main keeps it to the end
+    tokio::spawn(status::run_status(
+        role,
+        host,
+        kernel.status.clone(),
+        platform.clone(),
+        state_tx,
+    ));
+    let block_link = link.clone();
+    let voice = voice::start(
+        &cfg.desktop.voice,
+        &kcfg,
+        kcfg.data_dir.join("desktop/models"),
+        link,
+        platform.clone(),
+    );
+    tokio::spawn(status::run_tray(
+        platform.clone(),
+        state.clone(),
+        voice.status_watch(),
+    ));
+    // no hotkey is not fatal: ctl still drives the app
+    let hotkey = platform
+        .hotkey(cfg.desktop.hotkey.trigger())
+        .unwrap_or_else(|e| {
+            warn!(error = %format!("{e:#}"), "global hotkey disabled");
+            mpsc::channel(1).1
+        });
+    tokio::spawn(ptt::run(hotkey, voice.clone()));
+    let setup = std::sync::Arc::new(
+        app_core::setup::Setup::new(&cfg).with_plugins_reload(kernel.reload.clone()),
+    );
+    let socket = ctl::socket_path(&cfg.desktop)?;
+    let ui = std::sync::Arc::new(UiProcess::new(
+        locate_ui_binary(cfg.desktop.ui_binary.as_deref()),
+        socket,
+    ));
+    tokio::spawn(ui_events::run_state(
+        hub.clone(),
+        state.clone(),
+        voice.status_watch(),
+        voice.replies_watch(),
+        setup.state_watch(),
+    ));
+    tokio::spawn(ui_events::run_levels(
+        hub.clone(),
+        std::sync::Arc::new(voice.clone()),
+    ));
+    let plugins = std::sync::Arc::new(app_core::plugins_api::KernelPlugins::new(
+        std::sync::Arc::new(LoadedConfig {
+            path: cfg.path.clone(),
+            kernel: cfg.kernel.clone(),
+            desktop: cfg.desktop.clone(),
+            local: cfg.local.clone(),
+            local_error: cfg.local_error.clone(),
+            main_exists: cfg.main_exists,
+        }),
+    ));
+    let mut ctl_server = ctl_server
+        .with_hub(hub.clone())
+        .with_opener(ui.clone())
+        .with_plugins(plugins)
+        .with_setup(setup.clone())
+        .with_blocks(ctl::BlockCtl {
+            link: block_link,
+            files: theme::look_change::Files::config(),
+            refresher,
+        });
+    if role == AppRole::Client {
+        ctl_server = ctl_server.with_reconnect(kernel.retry.clone());
+    }
+    // devices are managed where they are paired: on the host
+    if role == AppRole::Host {
+        if let Some(d) = Devices::open(&kcfg) {
+            let devices = std::sync::Arc::new(d);
+            ctl_server = ctl_server.with_devices(devices.clone());
+            tokio::spawn(app_core::account::listen_for_phones(
+                kcfg.data_dir.clone(),
+                devices,
+            ));
+        }
+    }
+    let ctl_task = tokio::spawn(
+        match history {
+            Some(h) => ctl_server.with_history(h),
+            None => ctl_server,
+        }
+        .serve(state, voice),
+    );
+
+    // a window that has setup to finish opens by itself
+    if window || app_core::config::onboarding_step(&cfg) != "done" {
+        let (ui, hub) = (ui.clone(), hub.clone());
+        tokio::spawn(async move {
+            if let Err(e) = ui.open(&hub).await {
+                warn!(error = %format!("{e:#}"), "cannot open the setup window");
+            }
+        });
+    }
+    let restart = setup.restart_signal();
+    let mut restarting = false;
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    loop {
+        tokio::select! {
+            r = kernel.exited() => {
+                return r.and(Err(anyhow!("kernel stopped on its own")));
+            }
+            _ = restart.notified() => { info!("restart requested, stopping"); restarting = true; break }
+            _ = tokio::signal::ctrl_c() => { info!("interrupt, stopping"); break }
+            _ = term.recv() => { info!("terminated, stopping"); break }
+            Some(ev) = tray.recv() => match ev {
+                TrayEvent::Quit => { info!("quit from the tray, stopping"); break }
+                TrayEvent::Open => {
+                    let (ui, hub, platform) = (ui.clone(), hub.clone(), platform.clone());
+                    tokio::spawn(async move {
+                        if let Err(e) = ui.open(&hub).await {
+                            warn!(error = %format!("{e:#}"), "cannot open the window");
+                            platform.notify("Vynkor", &format!("{e:#}"), false);
+                        }
+                    });
+                }
+            },
+        }
+    }
+    // drops the server: the ctl socket file goes with it
+    ctl_task.abort();
+    let _ = ctl_task.await;
+    let stopped = kernel.stop().await;
+    if restarting {
+        if let Err(e) = &stopped {
+            warn!(error = %format!("{e:#}"), "kernel did not stop cleanly, restarting anyway");
+        }
+        // start over with what was saved; only returns when exec failed
+        let err = reexec();
+        warn!(error = %format!("{err:#}"), "restart failed");
+        platform.notify(
+            "Vynkor",
+            &format!("Vynkor could not restart: {err:#}"),
+            true,
+        );
+        drop(platform);
+        return Err(err);
+    }
+    drop(platform);
+    stopped
+}
+
+/// replaces this process with a fresh one on the same arguments; only returns on failure
+fn reexec() -> anyhow::Error {
+    use std::os::unix::process::CommandExt;
+    let exe = match std::env::current_exe() {
+        Ok(e) => e,
+        Err(e) => return anyhow!("cannot find myself to restart: {e}"),
+    };
+    let err = std::process::Command::new(exe)
+        .args(std::env::args_os().skip(1))
+        .exec();
+    anyhow!("cannot restart: {err}")
+}
+
+async fn run_vyn(args: &[String], path: &std::path::Path) -> Result<()> {
+    let cfg_str = path.to_string_lossy().into_owned();
+    match cli::parse_kernel_cmd(args, &cfg_str)? {
+        Commands::Plugin { cmd, token, .. } => {
+            let cfg = vynkor::utils::config::load_config(&cfg_str)?;
+            let token = token.or_else(|| std::env::var("VYN_JWT_TOKEN").ok());
+            let cert = vynkor::utils::config::effective_tls_cert_path(&cfg);
+            plugin::handle(
+                cmd,
+                cfg.port,
+                token.as_deref(),
+                cfg.tls,
+                cert.as_deref(),
+                &cfg_str,
+            )
+            .await
+        }
+        Commands::Devices { token, .. } => {
+            let cfg = vynkor::utils::config::load_config(&cfg_str)?;
+            let token = token.or_else(|| std::env::var("VYN_JWT_TOKEN").ok());
+            let cert = vynkor::utils::config::effective_tls_cert_path(&cfg);
+            devices::handle(cfg.port, cfg.tls, cert.as_deref(), token.as_deref()).await
+        }
+        Commands::Token { cmd, .. } => token::handle(cmd, &cfg_str).await,
+        Commands::Device { cmd, .. } => device::handle(cmd, &cfg_str).await,
+        Commands::Tls { cmd, .. } => tls::handle(cmd, &cfg_str),
+        _ => unreachable!("parse_kernel_cmd only returns library-backed commands"),
+    }
+}
+
+#[cfg(test)]
+mod start_error_tests {
+    use super::*;
+
+    #[test]
+    fn the_unit_comes_from_the_cgroup_path() {
+        let cg = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/vyn-client.service\n";
+        assert_eq!(unit_in_cgroup(cg).as_deref(), Some("vyn-client.service"));
+        let shell = "0::/user.slice/user-1000.slice/session-2.scope\n";
+        assert_eq!(unit_in_cgroup(shell), None);
+    }
+
+    #[test]
+    fn the_message_names_the_unit_to_stop() {
+        let m = already_running_message(Some(7), Some("vyn-client.service".into()));
+        assert!(m.contains("(pid 7)"), "{m}");
+        assert!(
+            m.contains("systemctl --user disable --now vyn-client.service"),
+            "{m}"
+        );
+        let m = already_running_message(None, None);
+        assert!(m.contains("stop that process"), "{m}");
+    }
+}

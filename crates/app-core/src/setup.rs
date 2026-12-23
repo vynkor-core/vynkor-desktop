@@ -1,0 +1,784 @@
+//! what the settings screen and the setup wizard ask of the app: read and
+//! change `desktop.local.yaml`, join a host, set up the AI, restart.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use ipc_local::Response;
+use serde_json::{json, Value};
+use tokio::sync::{watch, Notify};
+
+use crate::config::{self, LoadedConfig};
+use crate::local_settings::{self, LocalSettings};
+use crate::store::{Installed, Store};
+use crate::ui_events::SetupState;
+
+pub struct Setup {
+    main: PathBuf,
+    state: watch::Sender<SetupState>,
+    restart: Arc<Notify>,
+    /// where the app keeps what it fetches (`<kernel data_dir>/desktop`)
+    data_dir: PathBuf,
+    /// held across load, change and save of the local file
+    write: std::sync::Mutex<()>,
+    /// one store install or removal at a time (they share staging dirs)
+    store: tokio::sync::Mutex<()>,
+    /// the running kernel's plugin reload; None = a restart is needed
+    plugins_reload: Option<Arc<Notify>>,
+    /// the kernel reads plugins.d through the main config file; without one
+    /// there is nothing to reload from
+    main_exists: bool,
+    /// the Vynkor account (sign-in, balance, Vynkor AI)
+    account: Arc<crate::account::Account>,
+}
+
+fn state_of(cfg: &LoadedConfig) -> SetupState {
+    SetupState {
+        first_run: config::first_run(cfg),
+        onboarding: config::onboarding_step(cfg),
+        local_error: cfg.local_error.clone(),
+    }
+}
+
+fn err(message: impl Into<String>) -> Response {
+    Response::Error {
+        message: message.into(),
+    }
+}
+
+impl Setup {
+    pub fn new(cfg: &LoadedConfig) -> Setup {
+        Setup {
+            main: cfg.path.clone(),
+            state: watch::channel(state_of(cfg)).0,
+            restart: Arc::new(Notify::new()),
+            data_dir: cfg.kernel.data_dir.join("desktop"),
+            write: std::sync::Mutex::new(()),
+            store: tokio::sync::Mutex::new(()),
+            plugins_reload: None,
+            main_exists: cfg.main_exists,
+            account: Arc::new(crate::account::Account::new(
+                &cfg.kernel.data_dir.join("desktop"),
+            )),
+        }
+    }
+
+    /// store changes start and stop plugins in this kernel without a restart
+    pub fn with_plugins_reload(mut self, reload: Arc<Notify>) -> Self {
+        self.plugins_reload = Some(reload);
+        self
+    }
+
+    /// ask the kernel to pick up plugins.d; false = only a restart will
+    fn reload_plugins(&self) -> bool {
+        match (&self.plugins_reload, self.main_exists) {
+            (Some(n), true) => {
+                n.notify_one();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// client setup: trade the pairing link for a bridge and save it with
+    /// `role: client`. Nothing is saved unless the host accepted the link
+    pub async fn join(&self, link: &str, name: &str) -> Response {
+        // an invalid local file is never written over, and the ticket is not spent
+        if let Err(e) = self.saved() {
+            return err(e);
+        }
+        // a client kernel refuses to start without a plugin to mirror to the
+        // host: this computer's own. Checked before the ticket is spent
+        // A Mac switching away from host mode should advertise only its
+        // built-in status capability, never mirror its local host plugins.
+        #[cfg(target_os = "macos")]
+        let local = vec![crate::mac_device::ID.to_string()];
+        #[cfg(not(target_os = "macos"))]
+        let local: Vec<String> = match self.current() {
+            Ok(c) => c.kernel.plugins.iter().map(|p| p.id.clone()).collect(),
+            Err(e) => return err(format!("{e:#}")),
+        };
+        if local.is_empty() {
+            return err(
+                "This computer has no plugins to share with the host. Install at least one \
+                 (for example mic or sound), then connect",
+            );
+        }
+        match crate::join::join(link, name, &self.data_dir).await {
+            Ok(joined) => {
+                let mut bridge = joined.bridge.clone();
+                if let Some(m) = bridge.as_mapping_mut() {
+                    m.insert(
+                        "mirror".into(),
+                        serde_yaml::Value::Sequence(local.into_iter().map(Into::into).collect()),
+                    );
+                }
+                let _w = self.writing();
+                let mut next = match self.saved() {
+                    Ok(n) => n,
+                    Err(e) => return err(e),
+                };
+                next.role = Some(config::AppRole::Client);
+                next.bridge = Some(bridge);
+                next.device_id = Some(joined.device_id.clone());
+                next.onboarding = Some("done".into());
+                // the certificate must exist when the settings name it, and not
+                // outlive settings that were never saved
+                if let Err(e) = joined.write_ca() {
+                    return err(e.to_string());
+                }
+                let resp = self.commit(next, true);
+                if matches!(resp, Response::Error { .. }) {
+                    joined.remove_ca();
+                }
+                resp
+            }
+            Err(e) => err(e.to_string()),
+        }
+    }
+
+    /// checks the choice and points the plugins at it; the next step is the
+    /// test, after the restart that makes the kernel read the new plugin config
+    pub(crate) async fn ai_apply(&self, choice: &Value) -> Response {
+        let choice: crate::ai_setup::AiChoice = match serde_json::from_value(choice.clone()) {
+            Ok(c) => c,
+            Err(e) => return err(format!("invalid choice: {e}")),
+        };
+        self.ai_apply_choice(&choice, Some("test")).await
+    }
+
+    /// `next_step`: the wizard step saved with it; None leaves the step as it is
+    async fn ai_apply_choice(
+        &self,
+        choice: &crate::ai_setup::AiChoice,
+        next_step: Option<&str>,
+    ) -> Response {
+        if let Err(e) = self.saved() {
+            return err(e);
+        }
+        let cfg = match self.current() {
+            Ok(c) => c,
+            Err(e) => return err(format!("{e:#}")),
+        };
+        let mut resp = None;
+        let applied = crate::ai_setup::apply_then(&cfg, choice, || {
+            let _w = self.writing();
+            let mut next = self.saved()?;
+            if let Some(step) = next_step {
+                next.onboarding = Some(step.into());
+            }
+            match self.commit(next, true) {
+                Response::Error { message } => Err(message),
+                ok => {
+                    resp = Some(ok);
+                    Ok(())
+                }
+            }
+        })
+        .await;
+        match applied {
+            Ok(()) => resp.unwrap_or_else(|| err("not applied")),
+            Err(e) => err(e),
+        }
+    }
+
+    /// the account requests; the token stays in here
+    async fn account(&self, req: &ipc_local::Request) -> Response {
+        use ipc_local::Request;
+        let a = &self.account;
+        let shown = |r: Result<Value, String>| match r {
+            Ok(data) => Response::Account { data },
+            Err(e) => err(e),
+        };
+        match req {
+            Request::AccountGet => shown(Ok(a.view().await)),
+            Request::AccountSignIn => shown(a.sign_in().await),
+            Request::AccountCancel => shown(Ok(a.cancel())),
+            Request::AccountSignOut => shown(Ok(a.sign_out().await)),
+            Request::AccountUsage { days, tz } => shown(a.usage(*days, *tz).await),
+            Request::AccountOpen { section } => match a.open_site(section) {
+                Ok(()) => Response::Ok {
+                    message: "opened".into(),
+                },
+                Err(e) => err(e),
+            },
+            Request::AccountUseAi { wizard } => match a.ai_choice() {
+                Some(choice) => {
+                    self.ai_apply_choice(&choice, wizard.then_some("test"))
+                        .await
+                }
+                None => err("Sign in to your Vynkor account first"),
+            },
+            _ => err("not an account request"),
+        }
+    }
+
+    /// what the window learns through `Event::State`
+    pub fn state_watch(&self) -> watch::Receiver<SetupState> {
+        self.state.subscribe()
+    }
+
+    /// notified when the user asked for a restart
+    pub fn restart_signal(&self) -> Arc<Notify> {
+        self.restart.clone()
+    }
+
+    pub async fn handle(
+        &self,
+        req: &ipc_local::Request,
+        voice: &crate::voice::VoiceHandle,
+    ) -> Response {
+        use ipc_local::Request;
+        match req {
+            Request::AiProbe { kind, base_url } => {
+                if kind != "ollama" {
+                    return err(format!("unknown provider kind `{kind}`"));
+                }
+                match crate::ai_setup::ollama_models(base_url).await {
+                    Ok(models) => Response::Models { models },
+                    Err(e) => err(e),
+                }
+            }
+            Request::AiApply { choice } => self.ai_apply(choice).await,
+            Request::AiTest => ai_test(voice).await,
+            Request::SettingsGet => self.settings_get(),
+            Request::SettingsSet { patch } => self.settings_set(patch),
+            Request::Restart => self.request_restart(),
+            Request::Join { link, name } => self.join(link, name).await,
+            Request::StoreList { refresh } => self.store_list(*refresh).await,
+            Request::StoreInstall { slug, accept } => self.store_install(slug, accept).await,
+            Request::StoreRemove { slug } => self.store_remove(slug).await,
+            Request::StoreBase => self.store_base().await,
+            Request::AccountGet
+            | Request::AccountSignIn
+            | Request::AccountCancel
+            | Request::AccountSignOut
+            | Request::AccountOpen { .. }
+            | Request::AccountUsage { .. }
+            | Request::AccountUseAi { .. } => self.account(req).await,
+            _ => err("not implemented"),
+        }
+    }
+
+    fn store(&self) -> Result<Store, String> {
+        let cfg = self.current().map_err(|e| format!("{e:#}"))?;
+        Store::from_config(&cfg)
+    }
+
+    fn store_available_here(&self) -> Result<(), String> {
+        if cfg!(target_os = "macos")
+            && self.current().map_err(|e| format!("{e:#}"))?.desktop.role == config::AppRole::Client
+        {
+            return Err(
+                "Manage plugins on your host. The macOS Store installs local host packages.".into(),
+            );
+        }
+        Ok(())
+    }
+
+    pub async fn store_list(&self, refresh: bool) -> Response {
+        if let Err(error) = self.store_available_here() {
+            return err(error);
+        }
+        let store = match self.store() {
+            Ok(s) => s,
+            Err(e) => return err(e),
+        };
+        match store.catalog(refresh).await {
+            Ok(items) => Response::Store {
+                items: items
+                    .into_iter()
+                    .filter_map(|i| serde_json::to_value(i).ok())
+                    .collect(),
+            },
+            Err(e) => err(e),
+        }
+    }
+
+    pub async fn store_install(&self, slug: &str, accept: &[String]) -> Response {
+        if let Err(error) = self.store_available_here() {
+            return err(error);
+        }
+        let store = match self.store() {
+            Ok(s) => s,
+            Err(e) => return err(e),
+        };
+        let _one = self.store.lock().await;
+        match store.install(slug, accept).await {
+            Ok(Installed::NeedsConsent { slug, permissions }) => {
+                Response::Consent { slug, permissions }
+            }
+            Ok(Installed::Current { slug, version }) => Response::Ok {
+                message: format!("nothing to do: {slug} {version} is installed"),
+            },
+            Ok(Installed::Done {
+                slug,
+                version,
+                kept_dropin,
+                missing,
+            }) => {
+                let mut message = if self.reload_plugins() {
+                    format!("installed {slug} {version}, starting it")
+                } else {
+                    format!("installed {slug} {version}; restart Vynkor to run it")
+                };
+                if kept_dropin {
+                    message.push_str(&format!(" (your plugins.d/{slug}.yaml was kept as it is)"));
+                }
+                if !missing.is_empty() {
+                    message.push_str(&format!(". It also needs: {}", missing.join(", ")));
+                }
+                Response::Ok { message }
+            }
+            Err(e) => err(e),
+        }
+    }
+
+    pub async fn store_remove(&self, slug: &str) -> Response {
+        if let Err(error) = self.store_available_here() {
+            return err(error);
+        }
+        let store = match self.store() {
+            Ok(s) => s,
+            Err(e) => return err(e),
+        };
+        let _one = self.store.lock().await;
+        match store.remove(slug) {
+            Ok(()) => Response::Ok {
+                message: if self.reload_plugins() {
+                    format!("removed {slug}, it stops now")
+                } else {
+                    format!("removed {slug}; restart Vynkor to stop it")
+                },
+            },
+            Err(e) => err(e),
+        }
+    }
+
+    /// the base set, each plugin's own permissions accepted: the user asked
+    /// for the basics and the store lists what each one is
+    pub async fn store_base(&self) -> Response {
+        if let Err(error) = self.store_available_here() {
+            return err(error);
+        }
+        let store = match self.store() {
+            Ok(s) => s,
+            Err(e) => return err(e),
+        };
+        let _one = self.store.lock().await;
+        let (missing, absent) = match store.missing_base().await {
+            Ok(v) => v,
+            Err(e) => return err(e),
+        };
+        if cfg!(target_os = "macos") && !absent.is_empty() {
+            let arch = std::env::consts::ARCH;
+            return err(format!(
+                "The macOS Store ({arch}) is missing required plugins: {}",
+                absent.join(", ")
+            ));
+        }
+        let mut done = Vec::new();
+        let mut failed = Vec::new();
+        for slug in &missing {
+            let mut accept = Vec::new();
+            // the first try learns the permissions, the second accepts them
+            for _ in 0..2 {
+                match store.install(slug, &accept).await {
+                    Ok(Installed::NeedsConsent { permissions, .. }) => accept = permissions,
+                    Ok(Installed::Done { .. } | Installed::Current { .. }) => {
+                        done.push(slug.clone());
+                        break;
+                    }
+                    Err(e) => {
+                        failed.push(format!("{slug}: {e}"));
+                        break;
+                    }
+                }
+            }
+        }
+        let mut message = if done.is_empty() {
+            "nothing to install".to_string()
+        } else if self.reload_plugins() {
+            format!("installed {}, starting them", done.join(", "))
+        } else {
+            format!("installed {}; restart Vynkor to run them", done.join(", "))
+        };
+        if !absent.is_empty() {
+            message.push_str(&format!(". Not in the store yet: {}", absent.join(", ")));
+        }
+        if failed.is_empty() {
+            Response::Ok { message }
+        } else {
+            err(format!("{message}. Failed: {}", failed.join("; ")))
+        }
+    }
+
+    pub fn request_restart(&self) -> Response {
+        self.restart.notify_one();
+        Response::Ok {
+            message: "restarting".into(),
+        }
+    }
+
+    fn current(&self) -> anyhow::Result<LoadedConfig> {
+        config::load(&self.main)
+    }
+
+    /// the new state after a save, for the window
+    fn publish(&self, cfg: &LoadedConfig) {
+        self.state.send_replace(state_of(cfg));
+    }
+
+    pub fn settings_get(&self) -> Response {
+        match self.current() {
+            Ok(cfg) => Response::Settings {
+                data: settings_json(&cfg),
+            },
+            Err(e) => err(format!("{e:#}")),
+        }
+    }
+
+    /// merges `patch` (any of `role`, `hotkey`, `voice`, `onboarding`) into
+    /// the local file. Nothing is written unless the result loads
+    pub fn settings_set(&self, patch: &Value) -> Response {
+        const KEYS: [&str; 4] = ["role", "hotkey", "voice", "onboarding"];
+        let Some(obj) = patch.as_object() else {
+            return err("the patch must be an object");
+        };
+        if let Some(k) = obj.keys().find(|k| !KEYS.contains(&k.as_str())) {
+            return err(format!("`{k}` cannot be changed here"));
+        }
+        let mut over: LocalSettings = match serde_json::from_value(patch.clone()) {
+            Ok(o) => o,
+            Err(e) => return err(format!("invalid settings: {e}")),
+        };
+        let _w = self.writing();
+        let mut next = match self.saved() {
+            Ok(n) => n,
+            Err(e) => return err(e),
+        };
+        if over.role.is_some() {
+            next.role = over.role.take();
+        }
+        if over.hotkey.is_some() {
+            next.hotkey = over.hotkey.take();
+        }
+        if over.onboarding.is_some() {
+            next.onboarding = over.onboarding.take();
+        }
+        if let Some(v) = over.voice.take() {
+            let mut merged = next.voice.take().unwrap_or(serde_yaml::Value::Null);
+            if merged.is_null() {
+                merged = serde_yaml::Value::Mapping(Default::default());
+            }
+            local_settings::merge(&mut merged, &v);
+            next.voice = Some(merged);
+        }
+        let restart = ["role", "hotkey", "voice"]
+            .iter()
+            .any(|k| obj.contains_key(*k));
+        self.commit(next, restart)
+    }
+
+    /// the write lock; a poisoned one is still a lock
+    fn writing(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.write.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// the local settings as saved, or empty
+    /// (an error when the file is there but invalid: it is never written over)
+    pub(crate) fn saved(&self) -> Result<LocalSettings, String> {
+        match local_settings::load(&local_settings::local_path(&self.main)) {
+            local_settings::Local::Absent => Ok(LocalSettings::default()),
+            local_settings::Local::Valid(s) => Ok(s),
+            local_settings::Local::Invalid(e) => Err(local_settings::invalid_message(&e)),
+        }
+    }
+
+    /// saves `next` after checking the result still loads; the `Ok` text says
+    /// whether the running app needs a restart
+    pub(crate) fn commit(&self, next: LocalSettings, restart: bool) -> Response {
+        if let Err(e) = local_settings::validate(&next) {
+            return err(format!("invalid settings: {e}"));
+        }
+        match config::load_with_local(&self.main, Some(next.clone())) {
+            Ok(cfg) if cfg.local.is_some() => {
+                let path = local_settings::local_path(&self.main);
+                if let Err(e) = local_settings::save(&path, &next) {
+                    return err(format!("cannot save {}: {e}", path.display()));
+                }
+                self.publish(&cfg);
+                Response::Ok {
+                    message: if restart {
+                        "restart required"
+                    } else {
+                        "applied"
+                    }
+                    .into(),
+                }
+            }
+            Ok(_) => err("those settings do not fit this configuration"),
+            Err(e) => err(format!("{e:#}")),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn main_path(&self) -> &std::path::Path {
+        &self.main
+    }
+}
+
+/// one question through the whole chain (agent, ai plugin, provider)
+async fn ai_test(voice: &crate::voice::VoiceHandle) -> Response {
+    use voice::AgentReply;
+    let ask = voice.say("Reply with OK".into(), false);
+    match tokio::time::timeout(std::time::Duration::from_secs(60), ask).await {
+        Err(_) => err("the agent did not answer within 60 seconds"),
+        Ok(AgentReply::Answer(text)) => Response::Ok { message: text },
+        Ok(AgentReply::Failed(why)) => err(why),
+        Ok(_) => err("the agent asked for confirmation instead of answering"),
+    }
+}
+
+pub fn kernel_version() -> String {
+    use clap::CommandFactory;
+    vynkor::cli::Cli::command()
+        .get_version()
+        .unwrap_or("unknown")
+        .to_string()
+}
+
+/// no secrets: keys are never in the config
+pub fn settings_json(cfg: &LoadedConfig) -> Value {
+    let v = &cfg.desktop.voice;
+    json!({
+        "role": match cfg.desktop.role {
+            config::AppRole::Host => "host",
+            config::AppRole::Client => "client",
+        },
+        "hotkey": cfg.desktop.hotkey.trigger(),
+        "voice": {
+            "stt_provider": match v.stt.provider {
+                config::VoiceProvider::Sherpa => "sherpa",
+                config::VoiceProvider::Openai => "openai",
+            },
+            "tts_provider": match v.tts.provider {
+                config::VoiceProvider::Sherpa => "sherpa",
+                config::VoiceProvider::Openai => "openai",
+            },
+            "tts_server": v.tts.base_url.as_deref().unwrap_or_default(),
+            "tts_ready": v.tts.provider == config::VoiceProvider::Sherpa
+                || v.tts.server().is_some(),
+            "language": v.stt.language,
+            "vad": v.vad,
+        },
+        "onboarding": config::onboarding_step(cfg),
+        "first_run": config::first_run(cfg),
+        "versions": {
+            "app": env!("CARGO_PKG_VERSION"),
+            "kernel": kernel_version(),
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup(main: Option<&str>, local: Option<&str>) -> (tempfile::TempDir, Setup) {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("config.yaml");
+        if let Some(m) = main {
+            std::fs::write(&p, m).unwrap();
+        }
+        if let Some(l) = local {
+            std::fs::write(local_settings::local_path(&p), l).unwrap();
+        }
+        let s = Setup::new(&config::load(&p).unwrap());
+        (d, s)
+    }
+
+    fn ok(r: Response) -> String {
+        match r {
+            Response::Ok { message } => message,
+            other => panic!("not ok: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn vynkor_ai_needs_a_sign_in_and_the_step_stays() {
+        let data = tempfile::tempdir().unwrap();
+        let config = json!({ "data_dir": data.path() }).to_string();
+        let (_d, s) = setup(Some(&config), Some("onboarding: ai\n"));
+        let r = s
+            .account(&ipc_local::Request::AccountUseAi { wizard: true })
+            .await;
+        let Response::Error { message } = r else {
+            panic!("{r:?}")
+        };
+        assert!(message.contains("Sign in"), "{message}");
+        assert_eq!(s.saved().unwrap().onboarding.as_deref(), Some("ai"));
+        let Response::Account { data } = s.account(&ipc_local::Request::AccountGet).await else {
+            panic!()
+        };
+        assert_eq!(data["signed_in"], false);
+    }
+
+    #[test]
+    fn settings_get_has_no_secrets_and_the_versions() {
+        let (_d, s) = setup(None, Some("role: client\nbridge: {host_url: 'https://h:1', token: SECRETTOKEN, secret: SECRETSEC}\n"));
+        let Response::Settings { data } = s.settings_get() else {
+            panic!()
+        };
+        assert_eq!(data["role"], "client");
+        assert_eq!(data["voice"]["language"], "ru");
+        assert!(data["versions"]["app"].is_string());
+        let text = data.to_string();
+        assert!(!text.contains("SECRET"), "{text}");
+    }
+
+    #[test]
+    fn settings_set_role_needs_restart_and_persists() {
+        let (_d, s) = setup(Some("port: 9999\n"), None);
+        let m = ok(s.settings_set(&json!({"role": "client"})));
+        assert_eq!(m, "restart required");
+        let Response::Settings { data } = s.settings_get() else {
+            panic!()
+        };
+        assert_eq!(data["role"], "client");
+        // the main file is untouched
+        let main = std::fs::read_to_string(s.main_path()).unwrap();
+        assert_eq!(main, "port: 9999\n");
+    }
+
+    #[test]
+    fn settings_set_voice_merges_and_hotkey_applies_on_restart() {
+        let (_d, s) = setup(None, Some("voice:\n  vad: false\n"));
+        ok(s.settings_set(&json!({"voice": {"stt": {"language": "en"}}})));
+        ok(s.settings_set(&json!({"hotkey": {"trigger": "CTRL+F9"}})));
+        let Response::Settings { data } = s.settings_get() else {
+            panic!()
+        };
+        assert_eq!(data["voice"]["language"], "en");
+        assert_eq!(data["voice"]["vad"], false);
+        assert_eq!(data["hotkey"], "CTRL+F9");
+    }
+
+    #[test]
+    fn settings_tell_when_speech_has_no_server() {
+        let (_d, s) = setup(None, None);
+        let voice = |patch: Value| {
+            ok(s.settings_set(&json!({"voice": {"tts": patch}})));
+            let Response::Settings { data } = s.settings_get() else {
+                panic!()
+            };
+            data["voice"].clone()
+        };
+        assert_eq!(voice(json!({"provider": "openai"}))["tts_ready"], false);
+        let v = voice(json!({"base_url": "http://127.0.0.1:8000/v1"}));
+        assert_eq!(v["tts_ready"], true);
+        assert_eq!(v["tts_server"], "http://127.0.0.1:8000/v1");
+        assert_eq!(voice(json!({"base_url": ""}))["tts_ready"], false);
+        assert_eq!(voice(json!({"provider": "sherpa"}))["tts_ready"], true);
+    }
+
+    #[test]
+    fn onboarding_step_applies_without_restart_and_is_published() {
+        let (_d, s) = setup(None, None);
+        let rx = s.state_watch();
+        assert_eq!(rx.borrow().onboarding, "role");
+        assert!(rx.borrow().first_run);
+        ok(s.settings_set(&json!({"role": "host"})));
+        let m = ok(s.settings_set(&json!({"onboarding": "ai"})));
+        assert_eq!(m, "applied");
+        assert_eq!(rx.borrow().onboarding, "ai");
+        assert!(!rx.borrow().first_run);
+        ok(s.settings_set(&json!({"onboarding": "done"})));
+        assert_eq!(rx.borrow().onboarding, "done");
+    }
+
+    #[test]
+    fn settings_set_refuses_bad_patches_and_writes_nothing() {
+        let (_d, s) = setup(None, None);
+        for bad in [
+            json!({"role": "robot"}),
+            json!({"onboarding": "nope"}),
+            json!({"bridge": {"host_url": "x"}}),
+            json!({"voice": {"stt": {"provider": "whisper"}}}),
+            json!("not an object"),
+        ] {
+            assert!(
+                matches!(s.settings_set(&bad), Response::Error { .. }),
+                "{bad}"
+            );
+        }
+        assert!(!local_settings::local_path(s.main_path()).exists());
+    }
+
+    #[test]
+    fn invalid_local_file_is_not_overwritten() {
+        let bad = "rol: client\n";
+        let (_d, s) = setup(Some("port: 9999\n"), Some(bad));
+        let path = local_settings::local_path(s.main_path());
+        for r in [
+            s.settings_set(&json!({"role": "client"})),
+            s.settings_set(&json!({"onboarding": "done"})),
+        ] {
+            let Response::Error { message } = r else {
+                panic!("wrote over an invalid file")
+            };
+            assert!(
+                message.contains("desktop.local.yaml is invalid"),
+                "{message}"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(path).unwrap(), bad);
+    }
+
+    #[test]
+    fn invalid_local_file_is_reported() {
+        let (_d, s) = setup(Some("port: 9999\n"), Some("rol: client\n"));
+        let rx = s.state_watch();
+        let err = rx.borrow().local_error.clone().expect("reported");
+        assert!(err.contains("desktop.local.yaml is invalid"), "{err}");
+        assert!(err.contains("fix or delete it"), "{err}");
+        // the window sees it in the diagnosis, even when the link is fine
+        let state = crate::status::diagnose(
+            config::AppRole::Host,
+            &vynkor::bridge::BridgeStatus::Disabled,
+            "",
+            &crate::status::LocalFacts {
+                tailscale_up: false,
+            },
+        );
+        let ev = crate::ui_events::state_event(
+            &state,
+            &crate::voice::VoiceStatus::Unavailable("x".into()),
+            "",
+            &rx.borrow(),
+        );
+        let ipc_local::Event::State { diagnosis, .. } = ev else {
+            panic!()
+        };
+        assert!(
+            diagnosis.contains("desktop.local.yaml is invalid"),
+            "{diagnosis}"
+        );
+    }
+
+    #[test]
+    fn concurrent_settings_set_keeps_both_fields() {
+        for _ in 0..40 {
+            let (_d, s) = setup(Some("port: 9999\n"), None);
+            std::thread::scope(|sc| {
+                sc.spawn(|| ok(s.settings_set(&json!({"role": "client"}))));
+                sc.spawn(|| ok(s.settings_set(&json!({"hotkey": {"trigger": "CTRL+F9"}}))));
+            });
+            let Response::Settings { data } = s.settings_get() else {
+                panic!()
+            };
+            assert_eq!(data["role"], "client");
+            assert_eq!(data["hotkey"], "CTRL+F9");
+        }
+    }
+}

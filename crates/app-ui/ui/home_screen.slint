@@ -1,0 +1,291 @@
+import { Button } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Look } from "look.slint";
+import { CookieOrb, SphereOrb } from "orb.slint";
+import { Blocks, BlockCard, BrokenBlockCard } from "blocks.slint";
+
+component CardTitle inherits Text {
+    font-family: Look.font-display;
+    font-weight: 500;
+    font-size: Look.text-body + 1px;
+    color: Theme.on-surface;
+}
+
+component SuggestRow inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    callback clicked();
+    height: 44px;
+    border-radius: 22px;
+    background: ta.has-hover ? Theme.surface-container-high : Theme.surface;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+        Image {
+            source: root.icon;
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+            colorize: Theme.primary;
+        }
+        Text {
+            text: root.text;
+            font-size: Look.text-small + 1px;
+            font-weight: 500;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+}
+
+// «Try asking»: tapping one starts a chat with it
+component SuggestCard inherits Rectangle {
+    callback ask(string);
+    border-radius: Look.r-card;
+    background: Theme.surface-container-low;
+    height: box.preferred-height;
+    box := VerticalLayout {
+        padding: 18px;
+        spacing: 8px;
+        CardTitle { text: @tr("Try asking"); }
+        Rectangle { height: 2px; }
+        for s[i] in [@tr("What's on today?"), @tr("Remind me to call mom at 7 pm"), @tr("Any important mail?")]: SuggestRow {
+            text: s;
+            icon: [@image-url("icons/calendar_month.svg"), @image-url("icons/schedule.svg"), @image-url("icons/mail.svg")][i];
+            clicked => { root.ask(s); }
+        }
+    }
+}
+
+// the last answer, on the warm accent
+component ReplyCard inherits Rectangle {
+    in property <string> text;
+    border-radius: Look.r-card + 4px;
+    background: Theme.tertiary-container;
+    height: box.preferred-height;
+    box := VerticalLayout {
+        padding: 20px;
+        padding-left: 22px;
+        padding-right: 22px;
+        spacing: 6px;
+        Text {
+            text: @tr("Last answer");
+            font-size: Look.text-small;
+            color: Theme.on-tertiary-container;
+            opacity: 0.8;
+        }
+        Text {
+            text: root.text;
+            font-size: Look.text-body;
+            color: Theme.on-tertiary-container;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: Look.text-body * 1.45 * 5;
+        }
+    }
+}
+
+component RowCard inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> alert;
+    callback clicked();
+    border-radius: Look.r-card;
+    border-width: 1px;
+    border-color: root.alert ? Theme.error : Theme.outline-variant;
+    background: ta.has-hover ? Theme.surface-container-low : transparent;
+    height: box.preferred-height;
+    box := HorizontalLayout {
+        padding: 16px;
+        padding-left: 18px;
+        spacing: 14px;
+        Rectangle {
+            width: 44px;
+            height: 44px;
+            border-radius: 14px;
+            background: root.alert ? Theme.error : Theme.secondary-container;
+            Image {
+                source: root.icon;
+                width: 22px;
+                height: 22px;
+                colorize: root.alert ? Theme.on-error : Theme.on-secondary-container;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-size: Look.text-body;
+                font-weight: 600;
+                color: Theme.on-surface;
+                overflow: elide;
+            }
+            Text {
+                text: root.subtitle;
+                font-size: Look.text-small;
+                color: root.alert ? Theme.error : Theme.on-surface-variant;
+                wrap: word-wrap;
+            }
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+}
+
+component Today inherits VerticalLayout {
+    in property <[string]> cards;
+    in property <string> last-reply;
+    in property <string> last-chat-title;
+    in property <string> status;
+    callback ask(string);
+    callback open-last-chat();
+    callback open-devices();
+    spacing: 12px;
+    alignment: start;
+    Text {
+        text: @tr("Today");
+        font-family: Look.font-display;
+        font-weight: 500;
+        font-size: Look.text-heading;
+        color: Theme.on-surface;
+    }
+    for c[i] in root.cards: VerticalLayout {
+        if i < Blocks.slots.length && Blocks.slots[i].id != "" && Blocks.slots[i].broken == "": BlockCard {
+            factory: Blocks.slots[i].factory;
+            card: Blocks.slots[i].card;
+        }
+        if i < Blocks.slots.length && Blocks.slots[i].id != "" && Blocks.slots[i].broken != "": BrokenBlockCard {
+            slot: Blocks.slots[i];
+        }
+        if c == "suggest": SuggestCard {
+            ask(t) => { root.ask(t); }
+        }
+        if c == "reply": ReplyCard {
+            text: root.last-reply;
+        }
+        if c == "last_chat": RowCard {
+            icon: @image-url("icons/chat.svg");
+            title: root.last-chat-title;
+            subtitle: @tr("Continue the conversation");
+            clicked => { root.open-last-chat(); }
+        }
+        if c == "link": RowCard {
+            icon: @image-url("icons/wifi_off.svg");
+            title: @tr("Not connected");
+            // the greeting already says what the link is doing
+            subtitle: @tr("Open Devices to check the connection");
+            alert: true;
+            clicked => { root.open-devices(); }
+        }
+    }
+}
+
+export component HomeScreen inherits Rectangle {
+    in property <string> greeting;
+    in property <string> status;
+    in property <string> orb-path;
+    in property <float> circle-radius: 0.5;
+    in property <float> circle-wave: 0;
+    in property <bool> listening;
+    in property <bool> connected: true;
+    in property <string> last-reply;
+    in property <string> last-chat-title;
+    in property <[string]> cards;
+    callback orb-clicked();
+    callback cancel-capture();
+    callback ask(string);
+    callback open-last-chat();
+    callback open-devices();
+
+    // a sheet too narrow for two columns falls back to the centred layout
+    property <bool> split: Look.home-layout == "split" && root.width >= 760px;
+    property <bool> show-today: root.split && Look.today != "hidden" && root.cards.length > 0;
+    property <length> today-w: min(420px, root.width * 0.4);
+
+    orb-col := Rectangle {
+        x: root.show-today && Look.today == "left" ? root.today-w + 40px : 0;
+        width: root.show-today ? root.width - root.today-w - 40px : root.width;
+        height: root.height;
+
+        VerticalLayout {
+            padding: 44px;
+            padding-left: 52px;
+            spacing: 8px;
+            alignment: start;
+            Text {
+                text: root.greeting;
+                font-family: Look.font-display;
+                font-weight: 500;
+                font-size: Look.text-display;
+                color: Theme.on-surface;
+                horizontal-alignment: root.split ? left : center;
+            }
+            Text {
+                text: root.status;
+                font-size: Look.text-body;
+                color: root.connected ? Theme.on-surface-variant : Theme.error;
+                horizontal-alignment: root.split ? left : center;
+            }
+            if root.connected && root.listening: HorizontalLayout {
+                alignment: root.split ? start : center;
+                Button {
+                    text: @tr("Cancel recording");
+                    clicked => { root.cancel-capture(); }
+                }
+            }
+        }
+
+        property <length> orb-side: min(440px, self.width - 64px, self.height - 220px);
+        if Look.orb == "cookie": CookieOrb {
+            width: orb-col.orb-side;
+            height: self.width;
+            x: (parent.width - self.width) / 2;
+            y: 150px + (parent.height - 150px - self.height) / 2 - 20px;
+            path: root.orb-path;
+            listening: root.listening;
+            connected: root.connected;
+            clicked => { root.orb-clicked(); }
+        }
+        if Look.orb == "sphere": SphereOrb {
+            width: orb-col.orb-side;
+            height: self.width;
+            x: (parent.width - self.width) / 2;
+            y: 150px + (parent.height - 150px - self.height) / 2 - 20px;
+            level: root.circle-radius;
+            wave: root.circle-wave;
+            listening: root.listening;
+            connected: root.connected;
+            clicked => { root.orb-clicked(); }
+        }
+    }
+
+    // «Today» scrolls when its cards are taller than the screen
+    if root.show-today: Flickable {
+        x: Look.today == "left" ? 28px : root.width - root.today-w - 28px;
+        y: 28px;
+        width: root.today-w;
+        height: root.height - 56px;
+        content-width: self.width;
+        content-height: max(self.height, today.preferred-height + 28px);
+        today := Today {
+            width: parent.width;
+            cards: root.cards;
+            last-reply: root.last-reply;
+            last-chat-title: root.last-chat-title;
+            status: root.status;
+            ask(t) => { root.ask(t); }
+            open-last-chat => { root.open-last-chat(); }
+            open-devices => { root.open-devices(); }
+        }
+    }
+}

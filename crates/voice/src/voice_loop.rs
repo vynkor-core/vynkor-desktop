@@ -1,0 +1,720 @@
+//! the turn state machine: push-to-talk -> stt -> agent -> tts -> speaker.
+//! One loop task owns the state; each turn runs as its own task and reports
+//! back by id, so a barged-in turn can never touch the state again.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
+use tracing::{info, warn};
+
+use crate::audio::{AudioIo, CaptureHandle};
+use crate::pcm::STT_RATE;
+use crate::provider::{SttProvider, TtsProvider};
+use crate::vad::{has_speech, VadConfig};
+
+#[async_trait::async_trait]
+pub trait Agent: Send + Sync {
+    async fn turn(&self, text: &str) -> AgentReply;
+    /// a turn typed through ctl rather than spoken; same conversation, other source
+    async fn typed_turn(&self, text: &str) -> AgentReply {
+        self.turn(text).await
+    }
+    async fn resume(&self, goal_id: &str, approve: bool) -> AgentReply;
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum AgentReply {
+    Answer(String),
+    NeedsConfirmation {
+        goal_id: String,
+        tool: String,
+    },
+    Declined,
+    /// stopped by the user (`goal_cancel`); nothing to say
+    Cancelled,
+    Failed(String),
+}
+
+pub enum VoiceCmd {
+    PttStart,
+    PttStop,
+    PttCancel,
+    /// a typed turn (ctl); `speak` also reads the answer out
+    Say {
+        text: String,
+        speak: bool,
+        reply: oneshot::Sender<AgentReply>,
+    },
+    PendingApproval(oneshot::Sender<Option<AgentReply>>),
+    /// Voice UI supplies the exact step it displayed. CLI can answer the current one.
+    Confirm {
+        expected: Option<String>,
+        approve: bool,
+        reply: oneshot::Sender<AgentReply>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VoicePhase {
+    Idle,
+    Listening,
+    Thinking,
+    Speaking,
+    AwaitingConfirmation,
+}
+
+pub trait Notifier: Send + Sync {
+    fn notify(&self, title: &str, body: &str);
+}
+
+#[derive(Debug, Clone)]
+pub struct VoiceLoopConfig {
+    /// stt language; also picks the language of the spoken prompts
+    pub language: String,
+    /// shorter captures are treated as an accidental tap
+    pub min_audio: Duration,
+    /// skip stt when the capture holds no speech (silence, noise, a stray click)
+    pub vad: bool,
+    /// minimum voiced time for the capture to count as speech
+    pub vad_min_speech: Duration,
+    /// models are dropped after this long without a turn
+    pub idle_unload: Duration,
+}
+
+impl Default for VoiceLoopConfig {
+    fn default() -> Self {
+        VoiceLoopConfig {
+            language: "ru".into(),
+            min_audio: Duration::from_millis(300),
+            vad: true,
+            vad_min_speech: VadConfig::default().min_speech,
+            idle_unload: Duration::from_secs(300),
+        }
+    }
+}
+
+pub const ERROR_TITLE: &str = "Vynkor: error";
+pub const UNHEARD: &str = "Didn't catch that";
+/// at most one "didn't catch that" popup per this window
+const UNHEARD_EVERY: Duration = Duration::from_secs(60);
+const PLAYBACK_POLL: Duration = Duration::from_millis(50);
+
+pub struct VoiceLoop;
+
+impl VoiceLoop {
+    pub fn spawn(
+        audio: Arc<dyn AudioIo>,
+        stt: Arc<dyn SttProvider>,
+        tts: Arc<dyn TtsProvider>,
+        agent: Arc<dyn Agent>,
+        notifier: Arc<dyn Notifier>,
+        cfg: VoiceLoopConfig,
+    ) -> (mpsc::Sender<VoiceCmd>, watch::Receiver<VoicePhase>) {
+        let (tx, rx) = mpsc::channel(16);
+        let (phase_tx, phase_rx) = watch::channel(VoicePhase::Idle);
+        let (ev_tx, ev_rx) = mpsc::unbounded_channel();
+        let deps = Arc::new(Deps {
+            phrases: Phrases::for_language(&cfg.language),
+            audio,
+            stt,
+            tts,
+            agent,
+            notifier,
+            cfg,
+        });
+        let state = State {
+            deps,
+            phase: phase_tx,
+            capture: None,
+            turn: None,
+            next_id: 0,
+            pending: None,
+            last_unheard: None,
+            unload_at: None,
+            ev_tx,
+        };
+        tokio::spawn(state.run(rx, ev_rx));
+        (tx, phase_rx)
+    }
+}
+
+struct Deps {
+    audio: Arc<dyn AudioIo>,
+    stt: Arc<dyn SttProvider>,
+    tts: Arc<dyn TtsProvider>,
+    agent: Arc<dyn Agent>,
+    notifier: Arc<dyn Notifier>,
+    cfg: VoiceLoopConfig,
+    phrases: Phrases,
+}
+
+/// a confirmation the agent is waiting for
+#[derive(Debug, Clone)]
+struct Pending {
+    goal_id: String,
+    tool: String,
+    /// the prompt was already repeated once after an unclear answer
+    reprompted: bool,
+}
+
+struct Capture {
+    handle: CaptureHandle,
+    samples: Vec<f32>,
+}
+
+enum Input {
+    Audio(Capture),
+    Text(String),
+    Confirm(bool),
+    /// speak a failure that happened before any turn (no mic)
+    Announce(String),
+}
+
+struct Turn {
+    id: u64,
+    task: JoinHandle<()>,
+    /// set under the lock together with stop_playback, so a sentence
+    /// synthesized after a barge-in is never queued
+    cancelled: Arc<Mutex<bool>>,
+}
+
+enum Ev {
+    Phase(u64, VoicePhase),
+    Pending(Option<Pending>),
+    Unheard(u64),
+    Done(u64),
+}
+
+struct State {
+    deps: Arc<Deps>,
+    phase: watch::Sender<VoicePhase>,
+    capture: Option<Capture>,
+    turn: Option<Turn>,
+    next_id: u64,
+    pending: Option<Pending>,
+    last_unheard: Option<Instant>,
+    unload_at: Option<Instant>,
+    ev_tx: mpsc::UnboundedSender<Ev>,
+}
+
+impl State {
+    async fn run(
+        mut self,
+        mut cmds: mpsc::Receiver<VoiceCmd>,
+        mut evs: mpsc::UnboundedReceiver<Ev>,
+    ) {
+        loop {
+            let unload_at = self.unload_at;
+            tokio::select! {
+                cmd = cmds.recv() => match cmd {
+                    Some(c) => self.on_cmd(c),
+                    None => break,
+                },
+                chunk = next_chunk(&mut self.capture) => match chunk {
+                    Some(c) => {
+                        if let Some(cap) = self.capture.as_mut() {
+                            cap.samples.extend(c);
+                        }
+                    }
+                    // the mic went away mid-capture: decode what we have
+                    None => {
+                        warn!("microphone stream ended while listening");
+                        self.stop_listening();
+                    }
+                },
+                Some(ev) = evs.recv() => self.on_ev(ev),
+                _ = sleep_until(unload_at) => {
+                    self.unload_at = None;
+                    if self.turn.is_none() && self.capture.is_none() {
+                        info!("voice models idle, unloading");
+                        self.deps.stt.unload();
+                        self.deps.tts.unload();
+                        release_freed_memory();
+                    }
+                }
+            }
+        }
+        if let Some(t) = self.turn.take() {
+            t.task.abort();
+        }
+    }
+
+    fn set_phase(&self, p: VoicePhase) {
+        self.phase.send_replace(p);
+    }
+
+    fn current(&self) -> VoicePhase {
+        *self.phase.borrow()
+    }
+
+    fn on_cmd(&mut self, cmd: VoiceCmd) {
+        match cmd {
+            VoiceCmd::PttStart => self.start_listening(),
+            VoiceCmd::PttStop => self.stop_listening(),
+            VoiceCmd::PttCancel => {
+                if self.capture.take().is_some() {
+                    self.unload_at = Some(Instant::now() + self.deps.cfg.idle_unload);
+                    self.set_phase(if self.pending.is_some() {
+                        VoicePhase::AwaitingConfirmation
+                    } else {
+                        VoicePhase::Idle
+                    });
+                }
+            }
+            VoiceCmd::Say { text, speak, reply } => {
+                if self.busy() {
+                    let _ = reply.send(AgentReply::Failed(
+                        "busy: another turn is in progress".into(),
+                    ));
+                    return;
+                }
+                self.begin(Input::Text(text), speak, Some(reply));
+            }
+            VoiceCmd::PendingApproval(reply) => {
+                let _ = reply.send(
+                    self.pending
+                        .as_ref()
+                        .map(|p| AgentReply::NeedsConfirmation {
+                            goal_id: p.goal_id.clone(),
+                            tool: p.tool.clone(),
+                        }),
+                );
+            }
+            VoiceCmd::Confirm {
+                expected,
+                approve,
+                reply,
+            } => {
+                if self.busy() {
+                    let _ = reply.send(AgentReply::Failed(
+                        "busy: another turn is in progress".into(),
+                    ));
+                    return;
+                }
+                if self
+                    .pending
+                    .as_ref()
+                    .is_none_or(|p| expected.as_ref().is_some_and(|id| id != &p.goal_id))
+                {
+                    let _ = reply.send(AgentReply::Failed("nothing to confirm".into()));
+                    return;
+                }
+                self.begin(Input::Confirm(approve), true, Some(reply));
+            }
+        }
+    }
+
+    fn busy(&self) -> bool {
+        self.capture.is_some() || self.turn.is_some()
+    }
+
+    fn start_listening(&mut self) {
+        match self.current() {
+            VoicePhase::Listening | VoicePhase::Thinking => return,
+            VoicePhase::Speaking => self.barge_in(),
+            VoicePhase::Idle | VoicePhase::AwaitingConfirmation => {}
+        }
+        if self.turn.is_some() {
+            // a turn that is not speaking yet (a ctl say): one at a time
+            return;
+        }
+        self.unload_at = None;
+        match self.deps.audio.start_capture() {
+            Ok(handle) => {
+                self.capture = Some(Capture {
+                    handle,
+                    samples: Vec::new(),
+                });
+                self.set_phase(VoicePhase::Listening);
+            }
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "microphone unavailable");
+                let msg = self.deps.phrases.mic_unavailable(&format!("{e:#}"));
+                self.deps.notifier.notify(
+                    ERROR_TITLE,
+                    &format!("That didn't work: microphone unavailable ({e:#})"),
+                );
+                self.begin(Input::Announce(msg), true, None);
+            }
+        }
+    }
+
+    fn stop_listening(&mut self) {
+        if let Some(cap) = self.capture.take() {
+            self.begin(Input::Audio(cap), true, None);
+        }
+    }
+
+    /// stops the speaking turn; its pending confirmation (already reported) stays
+    fn barge_in(&mut self) {
+        if let Some(t) = self.turn.take() {
+            let mut c = t.cancelled.lock().unwrap_or_else(|e| e.into_inner());
+            *c = true;
+            self.deps.audio.stop_playback();
+            drop(c);
+            t.task.abort();
+            info!("barge-in: playback stopped");
+        }
+    }
+
+    fn begin(&mut self, input: Input, speak: bool, reply: Option<oneshot::Sender<AgentReply>>) {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.unload_at = None;
+        let cancelled = Arc::new(Mutex::new(false));
+        let ctx = TurnCtx {
+            id,
+            deps: self.deps.clone(),
+            ev: self.ev_tx.clone(),
+            cancelled: cancelled.clone(),
+        };
+        let pending = self.pending.clone();
+        self.set_phase(match input {
+            Input::Announce(_) => VoicePhase::Speaking,
+            _ => VoicePhase::Thinking,
+        });
+        let task = tokio::spawn(async move {
+            ctx.run(input, pending, speak, reply).await;
+            let _ = ctx.ev.send(Ev::Done(ctx.id));
+        });
+        self.turn = Some(Turn {
+            id,
+            task,
+            cancelled,
+        });
+    }
+
+    fn on_ev(&mut self, ev: Ev) {
+        let live = |id: u64, s: &State| s.turn.as_ref().is_some_and(|t| t.id == id);
+        match ev {
+            Ev::Phase(id, p) if live(id, self) => self.set_phase(p),
+            // a barged-in turn may still have asked for a confirmation
+            Ev::Pending(p) => self.pending = p,
+            Ev::Unheard(id) if live(id, self) => {
+                let now = Instant::now();
+                if self
+                    .last_unheard
+                    .is_none_or(|t| now.duration_since(t) >= UNHEARD_EVERY)
+                {
+                    self.last_unheard = Some(now);
+                    self.deps.notifier.notify("Vynkor", UNHEARD);
+                }
+            }
+            Ev::Done(id) if live(id, self) => {
+                self.turn = None;
+                self.unload_at = Some(Instant::now() + self.deps.cfg.idle_unload);
+                self.set_phase(if self.pending.is_some() {
+                    VoicePhase::AwaitingConfirmation
+                } else {
+                    VoicePhase::Idle
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+/// glibc keeps freed model memory in its arenas; hand it back to the os,
+/// or an unloaded model still counts against RSS
+fn release_freed_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        // SAFETY: malloc_trim only returns free heap pages; no pointers are touched
+        unsafe {
+            malloc_trim(0);
+        }
+    }
+}
+
+async fn next_chunk(c: &mut Option<Capture>) -> Option<Vec<f32>> {
+    match c {
+        Some(cap) => cap.handle.chunks.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn sleep_until(at: Option<Instant>) {
+    match at {
+        Some(t) => tokio::time::sleep_until(t).await,
+        None => std::future::pending().await,
+    }
+}
+
+struct TurnCtx {
+    id: u64,
+    deps: Arc<Deps>,
+    ev: mpsc::UnboundedSender<Ev>,
+    cancelled: Arc<Mutex<bool>>,
+}
+
+impl TurnCtx {
+    fn send(&self, ev: Ev) {
+        let _ = self.ev.send(ev);
+    }
+
+    async fn run(
+        &self,
+        input: Input,
+        pending: Option<Pending>,
+        speak: bool,
+        reply: Option<oneshot::Sender<AgentReply>>,
+    ) {
+        let d = &self.deps;
+        let answer = match input {
+            Input::Announce(text) => {
+                self.speak(&text).await;
+                return;
+            }
+            Input::Text(text) => d.agent.typed_turn(&text).await,
+            Input::Confirm(approve) => match &pending {
+                Some(p) => d.agent.resume(&p.goal_id, approve).await,
+                None => AgentReply::Failed("nothing to confirm".into()),
+            },
+            Input::Audio(cap) => {
+                let Some(text) = self.recognize(cap).await else {
+                    return;
+                };
+                match pending {
+                    Some(p) => match yes_no(&text) {
+                        Some(approve) => d.agent.resume(&p.goal_id, approve).await,
+                        None if !p.reprompted => {
+                            info!(heard = %text, "unclear confirmation, asking again");
+                            let prompt = d.phrases.confirm(&p.tool);
+                            self.send(Ev::Pending(Some(Pending {
+                                reprompted: true,
+                                ..p
+                            })));
+                            self.speak(&prompt).await;
+                            return;
+                        }
+                        None => {
+                            info!(heard = %text, "unclear confirmation again, declining");
+                            d.agent.resume(&p.goal_id, false).await
+                        }
+                    },
+                    None => d.agent.turn(&text).await,
+                }
+            }
+        };
+        let (say, next) = match &answer {
+            AgentReply::Answer(t) => (t.clone(), None),
+            AgentReply::NeedsConfirmation { goal_id, tool } => (
+                d.phrases.confirm(tool),
+                Some(Pending {
+                    goal_id: goal_id.clone(),
+                    tool: tool.clone(),
+                    reprompted: false,
+                }),
+            ),
+            AgentReply::Declined => (d.phrases.declined().to_string(), None),
+            AgentReply::Cancelled => (String::new(), None),
+            AgentReply::Failed(m) => {
+                warn!(error = %m, "voice turn failed");
+                d.notifier
+                    .notify(ERROR_TITLE, &format!("That didn't work: {m}"));
+                (d.phrases.failed(m), None)
+            }
+        };
+        self.send(Ev::Pending(next));
+        if let Some(r) = reply {
+            let _ = r.send(answer);
+        }
+        if speak && !say.is_empty() {
+            self.speak(&say).await;
+        }
+    }
+
+    /// None: nothing usable was heard (already reported)
+    async fn recognize(&self, mut cap: Capture) -> Option<String> {
+        let d = &self.deps;
+        cap.handle.stop();
+        while let Some(c) = cap.handle.chunks.recv().await {
+            cap.samples.extend(c);
+        }
+        let heard = Duration::from_secs_f64(cap.samples.len() as f64 / STT_RATE as f64);
+        if heard < d.cfg.min_audio {
+            info!(?heard, "capture too short, skipping the turn");
+            self.send(Ev::Unheard(self.id));
+            return None;
+        }
+        if d.cfg.vad
+            && !has_speech(
+                &cap.samples,
+                STT_RATE,
+                &VadConfig {
+                    min_speech: d.cfg.vad_min_speech,
+                },
+            )
+        {
+            info!("no speech detected, skipping STT");
+            self.send(Ev::Unheard(self.id));
+            return None;
+        }
+        let (stt, lang, samples) = (d.stt.clone(), d.cfg.language.clone(), cap.samples);
+        let text = tokio::task::spawn_blocking(move || {
+            let mut s = stt.start(&lang)?;
+            s.feed(&samples);
+            s.finish()
+        })
+        .await
+        .map_err(anyhow::Error::from)
+        .and_then(|r| r);
+        match text {
+            Ok(t) if t.trim().is_empty() => {
+                info!("nothing recognised");
+                self.send(Ev::Unheard(self.id));
+                None
+            }
+            Ok(t) => {
+                info!(transcript = %t, "heard");
+                Some(t)
+            }
+            Err(e) => {
+                let m = format!("speech recognition failed ({e:#})");
+                warn!(error = %m);
+                d.notifier
+                    .notify(ERROR_TITLE, &format!("That didn't work: {m}"));
+                self.speak(&d.phrases.failed(&m)).await;
+                None
+            }
+        }
+    }
+
+    /// synthesizes sentence by sentence and waits for the speaker to drain
+    async fn speak(&self, text: &str) {
+        if text.trim().is_empty() {
+            return;
+        }
+        self.send(Ev::Phase(self.id, VoicePhase::Speaking));
+        let (tts, audio, cancelled, text) = (
+            self.deps.tts.clone(),
+            self.deps.audio.clone(),
+            self.cancelled.clone(),
+            text.to_string(),
+        );
+        let r = tokio::task::spawn_blocking(move || {
+            tts.synthesize(&text, &mut |pcm| {
+                let c = cancelled.lock().unwrap_or_else(|e| e.into_inner());
+                if *c {
+                    return false;
+                }
+                match audio.play(pcm) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        warn!(error = %format!("{e:#}"), "speaker unavailable");
+                        false
+                    }
+                }
+            })
+        })
+        .await;
+        match r {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                warn!(error = %format!("{e:#}"), "speech synthesis failed");
+                self.deps.notifier.notify(
+                    ERROR_TITLE,
+                    &format!("That didn't work: speech synthesis failed ({e:#})"),
+                );
+            }
+            Err(e) => warn!(error = %e, "speech synthesis task failed"),
+        }
+        while !self.deps.audio.playback_idle() {
+            tokio::time::sleep(PLAYBACK_POLL).await;
+        }
+    }
+}
+
+/// first word, lowercased, punctuation stripped. None: neither yes nor no
+pub fn yes_no(text: &str) -> Option<bool> {
+    let first = text
+        .split_whitespace()
+        .next()?
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    match first.as_str() {
+        "да" | "ага" | "разрешаю" | "yes" => Some(true),
+        "нет" | "не" | "отмена" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+/// spoken prompts follow the stt language: the voice reads that language.
+/// notifications and logs stay English
+struct Phrases {
+    ru: bool,
+}
+
+impl Phrases {
+    fn for_language(lang: &str) -> Self {
+        Phrases {
+            ru: lang.eq_ignore_ascii_case("ru") || lang.to_lowercase().starts_with("ru-"),
+        }
+    }
+
+    fn confirm(&self, tool: &str) -> String {
+        if self.ru {
+            format!("Нужно подтверждение: {tool}. Скажите «да» или «нет».")
+        } else {
+            format!("Confirmation needed: {tool}. Say yes or no.")
+        }
+    }
+
+    fn declined(&self) -> &'static str {
+        if self.ru {
+            "Хорошо, отменено."
+        } else {
+            "Okay, cancelled."
+        }
+    }
+
+    fn failed(&self, m: &str) -> String {
+        if self.ru {
+            format!("Не получилось: {m}")
+        } else {
+            format!("That didn't work: {m}")
+        }
+    }
+
+    fn mic_unavailable(&self, err: &str) -> String {
+        if self.ru {
+            format!("Не получилось: микрофон недоступен ({err})")
+        } else {
+            format!("That didn't work: microphone unavailable ({err})")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yes_no_reads_the_first_word() {
+        assert_eq!(yes_no("Да."), Some(true));
+        assert_eq!(yes_no("ага, давай"), Some(true));
+        assert_eq!(yes_no("Разрешаю"), Some(true));
+        assert_eq!(yes_no("yes please"), Some(true));
+        assert_eq!(yes_no("Нет!"), Some(false));
+        assert_eq!(yes_no("не надо"), Some(false));
+        assert_eq!(yes_no("отмена"), Some(false));
+        assert_eq!(yes_no("NO"), Some(false));
+        assert_eq!(yes_no("может быть"), None);
+        assert_eq!(yes_no("  "), None);
+        // only the first word counts
+        assert_eq!(yes_no("наверное да"), None);
+    }
+
+    #[test]
+    fn prompts_follow_the_language() {
+        assert!(Phrases::for_language("ru").declined().starts_with("Хорошо"));
+        assert!(Phrases::for_language("ru-RU").ru);
+        assert_eq!(Phrases::for_language("en").declined(), "Okay, cancelled.");
+    }
+}

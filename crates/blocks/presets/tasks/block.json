@@ -1,0 +1,17 @@
+{
+  "title": "Tasks",
+  "sources": {
+    "t": { "action": "task_list", "params": { "status": "pending", "limit": 5 }, "every": "5m" }
+  },
+  "fields": {
+    "total": { "from": "t", "path": "/total", "type": "number" },
+    "tasks": {
+      "from": "t", "path": "/tasks", "type": "list",
+      "item": { "title": "/title", "due": { "path": "/due_ms", "time": "relative" } }
+    }
+  },
+  "buttons": {
+    "add": { "say": "Add a task" },
+    "refresh": { "refresh": true }
+  }
+}

@@ -1,0 +1,26 @@
+[package]
+name = "theme"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["portal"]
+# system accent / color scheme through org.freedesktop.portal.Settings
+portal = ["dep:ashpd", "dep:futures-util"]
+
+[dependencies]
+anyhow.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+material-colors = "0.5"
+notify = "8"
+dirs = "7"
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.13", default-features = false, features = ["tokio", "settings"], optional = true }
+futures-util = { version = "0.3", default-features = false, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true

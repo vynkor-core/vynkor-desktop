@@ -1,0 +1,635 @@
+//! paired devices and pairing tickets of this host, straight from the kernel
+//! library: the app embeds the kernel and shares its data dir, and grants are
+//! managed only locally on the host.
+//!
+//! A pairing link and its ticket are secrets: they leave here only in the
+//! reply to `PairStart`, and are never logged. `PairStatus` follows a ticket by
+//! its id (the sha-256 the ticket store keeps), not by the secret.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use ipc_local::{Request, Response};
+use serde_json::json;
+use vynkor::auth::device_store::{DeviceRecord, DeviceStatus, DeviceStore};
+use vynkor::auth::grants::{self, Grant, Grants, Preset};
+use vynkor::auth::pairing::{
+    encode_pair_link, PairRequest, PairingConfig, PairingService, TicketLinkPayload,
+};
+use vynkor::auth::ticket_store::{ticket_id, TicketState};
+use vynkor::utils::config::Config;
+
+/// the answer when this app is a client
+pub const CLIENT_REFUSAL: &str = "devices are managed on the host";
+
+pub struct Devices {
+    store: Arc<DeviceStore>,
+    pairing: PairingService,
+}
+
+impl Devices {
+    /// the stores of the kernel `kcfg` describes; `None` when it has no
+    /// `jwt_secret` (a kernel without auth has no devices either)
+    pub fn open(kcfg: &Config) -> Option<Devices> {
+        let secret = kcfg.jwt_secret.as_ref()?;
+        let store = Arc::new(DeviceStore::new(&kcfg.data_dir, secret));
+        let pairing = PairingService::new(
+            &kcfg.data_dir,
+            Arc::clone(&store),
+            PairingConfig {
+                jwt_secret: secret.clone(),
+                audience: kcfg
+                    .jwt_audience
+                    .clone()
+                    .unwrap_or_else(|| "vynkor".to_string()),
+                port: kcfg.port,
+                tls: kcfg.tls,
+                cert_path: vynkor::utils::config::effective_tls_cert_path(kcfg),
+                device_ttl_secs: 86_400,
+            },
+        );
+        Some(Devices { store, pairing })
+    }
+
+    pub fn from_parts(store: Arc<DeviceStore>, pairing: PairingService) -> Devices {
+        Devices { store, pairing }
+    }
+
+    /// the answer to any `Device*` / `Pair*` request
+    pub fn handle(&self, req: &Request) -> Response {
+        match self.dispatch(req) {
+            Ok(r) => r,
+            Err(message) => Response::Error { message },
+        }
+    }
+
+    fn dispatch(&self, req: &Request) -> Result<Response, String> {
+        match req {
+            Request::DeviceList => self.list(),
+            Request::DeviceGrants {
+                id,
+                preset,
+                add,
+                remove,
+            } => self.set_grants(id, preset.as_deref(), add, remove),
+            Request::DeviceRevoke { id } => {
+                if !self.store.set_revoked(id, true).map_err(err)? {
+                    return Err(not_found(id));
+                }
+                Ok(ok(format!("revoked {id}")))
+            }
+            Request::DeviceRemove { id } => {
+                if !self.store.remove(id).map_err(err)? {
+                    return Err(not_found(id));
+                }
+                Ok(ok(format!("removed {id}")))
+            }
+            Request::PairStart { name, preset } => self.pair_start(name, preset),
+            Request::PairVia {
+                name,
+                preset,
+                relay,
+            } => {
+                let route = relay.then(relay_route).transpose()?;
+                self.mint_ticket(name, preset, route.as_deref())
+            }
+            Request::PairStatus { ticket_id } => self.pair_status(ticket_id),
+            _ => Err("not a device request".into()),
+        }
+    }
+
+    fn list(&self) -> Result<Response, String> {
+        let (records, unreadable) = self.store.list_readable().map_err(err)?;
+        let now = now_secs();
+        Ok(Response::Devices {
+            rows: records.iter().map(|r| row(r, now)).collect(),
+            unreadable: u32::try_from(unreadable).unwrap_or(u32::MAX),
+        })
+    }
+
+    fn set_grants(
+        &self,
+        id: &str,
+        preset: Option<&str>,
+        add: &[String],
+        remove: &[String],
+    ) -> Result<Response, String> {
+        let mut now: Grants = match preset {
+            Some(p) => p.parse::<Preset>()?.grants(),
+            None => self
+                .store
+                .grants(id)
+                .map_err(err)?
+                .ok_or_else(|| not_found(id))?,
+        };
+        for g in add {
+            now.insert(g.parse::<Grant>()?);
+        }
+        for g in remove {
+            now.remove(&g.parse::<Grant>()?);
+        }
+        if !self.store.set_grants(id, &now).map_err(err)? {
+            return Err(not_found(id));
+        }
+        Ok(ok(format!("grants of {id}: {}", grants_label(&now))))
+    }
+
+    fn pair_start(&self, name: &str, preset: &str) -> Result<Response, String> {
+        let relay = std::env::var("VYNKOR_RELAY_URL").ok();
+        let relay = relay.as_deref().filter(|value| !value.is_empty());
+        self.mint_ticket(name, preset, relay)
+    }
+
+    pub(crate) fn mint_ticket(
+        &self,
+        name: &str,
+        preset: &str,
+        relay: Option<&str>,
+    ) -> Result<Response, String> {
+        if let Some(value) = relay {
+            validate_relay_url(value)?;
+        }
+        let view = self
+            .pairing
+            .create_ticket(
+                PairRequest {
+                    ttl_secs: None,
+                    name: Some(name.to_string()),
+                    host: relay.map(str::to_owned),
+                    preset: Some(preset.to_string()),
+                },
+                None,
+            )
+            .map_err(err)?;
+        let ticket_id = ticket_id(&view.ticket);
+        let link = encode_pair_link(&TicketLinkPayload {
+            v: view.v,
+            ws: view.ws.clone(),
+            ticket: view.ticket.clone(),
+            // Pin the connector, never the public Worker or the kernel's LAN certificate.
+            cert_pem: match relay {
+                None => view.cert_pem,
+                Some(route) => relay_certificate(route)?,
+            },
+        })
+        .map_err(err)?;
+        Ok(Response::Pairing {
+            ticket_id,
+            link,
+            expires_at: view.expires_at,
+        })
+    }
+
+    fn pair_status(&self, id: &str) -> Result<Response, String> {
+        let state = match self.pairing.tickets().state(id).map_err(err)? {
+            TicketState::Waiting => "waiting",
+            TicketState::Used => "paired",
+            // a ticket the store no longer knows is long gone
+            TicketState::Expired | TicketState::Unknown => "expired",
+        };
+        Ok(Response::PairState {
+            state: state.into(),
+            device_id: None,
+        })
+    }
+}
+
+fn relay_certificate(route: &str) -> Result<Option<String>, String> {
+    if !route.starts_with("wss://relay.vynkor.win/r/") {
+        return Ok(None);
+    }
+    let home = std::env::var_os("HOME").ok_or("Missing home directory")?;
+    let dir = std::path::PathBuf::from(home).join(".config/vynkor-relay");
+    let pem = std::fs::read_to_string(dir.join("inner.crt"))
+        .map_err(|_| "Private relay certificate missing. Update Vynkor Relay.")?;
+    if !pem.starts_with("-----BEGIN CERTIFICATE-----")
+        || !pem.trim_end().ends_with("-----END CERTIFICATE-----")
+        || pem.contains("PRIVATE KEY")
+        || pem.len() > 2048
+        || !dir.join("inner.key").is_file()
+    {
+        return Err("Invalid private relay certificate".into());
+    }
+    Ok(Some(pem))
+}
+
+/// Only resume an explicitly enabled connector. Never provision a route at startup.
+pub fn resume_relay() {
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(home).join(".config/vynkor-relay");
+    if dir.join("autostart").is_file() && dir.join("host.key").is_file() {
+        if let Err(reason) = relay_route() {
+            tracing::warn!(%reason, "relay startup failed");
+        }
+    }
+}
+
+/// Called on a blocking worker after the user chooses Relay.
+/// The connector owns its private key. Desktop reads only the public route.
+pub(crate) fn relay_route() -> Result<String, String> {
+    use std::process::{Command, Stdio};
+    if let Ok(url) = std::env::var("VYNKOR_RELAY_URL") {
+        if !url.is_empty() {
+            validate_relay_url(&url)?;
+            return Ok(url);
+        }
+    }
+    let missing = "Set up Vynkor Relay on this computer or choose Local network.";
+    let home = std::env::var_os("HOME").ok_or(missing)?;
+    let connector = std::path::PathBuf::from(home).join(".local/bin/vynkor-relay");
+    let result = Command::new(connector)
+        .args(["-mode", "url"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|_| missing)?;
+    if !result.status.success() {
+        return Err(missing.into());
+    }
+    let route = String::from_utf8(result.stdout).map_err(|_| missing)?;
+    let route = route.trim();
+    validate_relay_url(route)?;
+    let active = Command::new("systemctl")
+        .args(["--user", "start", "vynkor-relay.service"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !active {
+        return Err(
+            "Could not start Vynkor Relay. Check the user service or choose Local network.".into(),
+        );
+    }
+    Ok(route.to_owned())
+}
+
+pub(crate) fn validate_relay_url(value: &str) -> Result<(), String> {
+    let invalid = "VYNKOR_RELAY_URL must be a secure Vynkor relay WebSocket URL";
+    let url = url::Url::parse(value).map_err(|_| invalid.to_string())?;
+    let route = url
+        .path()
+        .strip_prefix("/r/")
+        .and_then(|path| path.strip_suffix("/ws"));
+    if url.scheme() != "wss"
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !route.is_some_and(|id| {
+            id.len() == 64
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+    {
+        return Err(invalid.to_string());
+    }
+    Ok(())
+}
+
+fn row(r: &DeviceRecord, now: u64) -> serde_json::Value {
+    let status = match r.status(now) {
+        DeviceStatus::Active => "active",
+        DeviceStatus::Revoked => "revoked",
+        DeviceStatus::Expired => "expired",
+    };
+    json!({
+        "id": r.device_id,
+        "name": r.name,
+        "status": status,
+        "grants": grants::to_strings(&vynkor::auth::device_store::record_grants(r)),
+        "created_at": r.created_at,
+        "expires_at": r.expires_at,
+    })
+}
+
+fn grants_label(g: &BTreeSet<Grant>) -> String {
+    if g.is_empty() {
+        "none".into()
+    } else {
+        grants::to_strings(g).join(", ")
+    }
+}
+
+fn ok(message: String) -> Response {
+    Response::Ok { message }
+}
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+fn not_found(id: &str) -> String {
+    format!("no device {id}")
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SECRET: &str = "devices-test-secret-devices-test-secret";
+
+    #[test]
+    fn relay_requires_a_secure_route_without_credentials_or_parameters() {
+        let id = "ab".repeat(32);
+        let valid = format!("wss://relay.example/r/{id}/ws");
+        assert!(validate_relay_url(&valid).is_ok());
+        for bad in [
+            valid.replace("wss:", "ws:"),
+            valid.replace("relay.", "user:password@relay."),
+            format!("{valid}?token=x"),
+            format!("{valid}#fragment"),
+            valid.replace(&id, "abcd"),
+            valid.replace(&id, &"g".repeat(64)),
+            valid.replace("/ws", "/extra/ws"),
+        ] {
+            assert!(validate_relay_url(&bad).is_err());
+        }
+    }
+
+    #[test]
+    fn relay_qr_round_trips_to_a_single_use_ticket() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = devices(dir.path());
+        let route = format!("wss://relay.example/r/{}/ws", "ab".repeat(32));
+        let Response::Pairing {
+            link,
+            ticket_id: id,
+            ..
+        } = d.mint_ticket("phone", "guest", Some(&route)).unwrap()
+        else {
+            panic!()
+        };
+        let payload = crate::join::parse_link(&link).unwrap();
+        assert_eq!(payload.ws, route);
+        assert!(payload.cert_pem.is_none());
+        assert_eq!(ticket_id(&payload.ticket), id);
+        assert!(d.pairing.consume(&payload.ticket).is_ok());
+        assert!(d.pairing.consume(&payload.ticket).is_err());
+        assert!(
+            matches!(d.pair_status(&id), Ok(Response::PairState { state, .. }) if state == "paired")
+        );
+    }
+
+    fn devices(dir: &std::path::Path) -> Devices {
+        let kcfg = Config {
+            jwt_secret: Some(SECRET.into()),
+            data_dir: dir.to_path_buf(),
+            tls: false,
+            ..Default::default()
+        };
+        Devices::open(&kcfg).unwrap()
+    }
+
+    fn rows(r: Response) -> (Vec<serde_json::Value>, u32) {
+        match r {
+            Response::Devices { rows, unreadable } => (rows, unreadable),
+            other => panic!("not a device list: {other:?}"),
+        }
+    }
+
+    fn pair_one(d: &Devices, name: &str, preset: &str) -> String {
+        let view = d
+            .pairing
+            .create_ticket(
+                PairRequest {
+                    ttl_secs: None,
+                    name: Some(name.into()),
+                    host: Some("127.0.0.1:7777".into()),
+                    preset: Some(preset.into()),
+                },
+                None,
+            )
+            .unwrap();
+        let payload = d.pairing.consume(&view.ticket).unwrap();
+        payload.device_id
+    }
+
+    #[test]
+    fn list_shows_grants_and_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = devices(dir.path());
+        let a = pair_one(&d, "phone", "owner");
+        let b = pair_one(&d, "tablet", "guest");
+        assert!(matches!(
+            d.handle(&Request::DeviceRevoke { id: b.clone() }),
+            Response::Ok { .. }
+        ));
+        let (rows, unreadable) = rows(d.handle(&Request::DeviceList));
+        assert_eq!(unreadable, 0);
+        let find = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap();
+        assert_eq!(find(&a)["name"], "phone");
+        assert_eq!(find(&a)["status"], "active");
+        assert_eq!(find(&a)["grants"].as_array().unwrap().len(), 5);
+        assert_eq!(find(&b)["status"], "revoked");
+        assert!(find(&b)["grants"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn pair_start_then_consume_reports_paired() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = devices(dir.path());
+        // PairStart needs an advertise address; this one has no LAN in CI, so mint
+        // the ticket the way PairStart does and follow it by id
+        let view = d
+            .pairing
+            .create_ticket(
+                PairRequest {
+                    ttl_secs: None,
+                    name: Some("phone".into()),
+                    host: Some("127.0.0.1:7777".into()),
+                    preset: Some("user".into()),
+                },
+                None,
+            )
+            .unwrap();
+        let id = ticket_id(&view.ticket);
+        let state = |d: &Devices| match d.handle(&Request::PairStatus {
+            ticket_id: id.clone(),
+        }) {
+            Response::PairState { state, .. } => state,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(state(&d), "waiting");
+        d.pairing.consume(&view.ticket).unwrap();
+        assert_eq!(state(&d), "paired");
+        let (rows, _) = rows(d.handle(&Request::DeviceList));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["name"], "phone");
+    }
+
+    #[test]
+    fn pair_start_returns_a_link_and_a_ticket_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let kcfg = Config {
+            jwt_secret: Some(SECRET.into()),
+            data_dir: dir.path().to_path_buf(),
+            ..Default::default()
+        };
+        let d = Devices::open(&kcfg).unwrap();
+        match d.handle(&Request::PairStart {
+            name: "phone".into(),
+            preset: "user".into(),
+        }) {
+            Response::Pairing {
+                ticket_id, link, ..
+            } => {
+                assert_eq!(ticket_id.len(), 64);
+                assert!(link.starts_with("vynkor://pair?"));
+            }
+            // no usable LAN address on this machine: the refusal names it
+            Response::Error { message } => assert!(message.contains("LAN"), "{message}"),
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(
+            d.handle(&Request::PairStart {
+                name: "x".into(),
+                preset: "root".into()
+            }),
+            Response::Error { .. }
+        ));
+    }
+
+    #[test]
+    fn expired_ticket_reports_expired() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = devices(dir.path());
+        let long_ago = now_secs() - 1000;
+        let t = d
+            .pairing
+            .tickets()
+            .issue_at(long_ago, 10, None, "ws://h/ws".into())
+            .unwrap();
+        let r = d.handle(&Request::PairStatus {
+            ticket_id: ticket_id(&t.ticket),
+        });
+        assert_eq!(
+            r,
+            Response::PairState {
+                state: "expired".into(),
+                device_id: None
+            }
+        );
+    }
+
+    #[test]
+    fn grants_add_remove_preset() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = devices(dir.path());
+        let id = pair_one(&d, "phone", "user");
+        let grants_of = |d: &Devices| -> Vec<String> {
+            let (rows, _) = rows(d.handle(&Request::DeviceList));
+            rows[0]["grants"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|g| g.as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(grants_of(&d).len(), 3);
+        let set = |preset: Option<&str>, add: &[&str], remove: &[&str]| {
+            d.handle(&Request::DeviceGrants {
+                id: id.clone(),
+                preset: preset.map(Into::into),
+                add: add.iter().map(|s| s.to_string()).collect(),
+                remove: remove.iter().map(|s| s.to_string()).collect(),
+            })
+        };
+        assert!(matches!(
+            set(None, &["devices.manage"], &["plugins.control"]),
+            Response::Ok { .. }
+        ));
+        let g = grants_of(&d);
+        assert!(g.contains(&"devices.manage".to_string()));
+        assert!(!g.contains(&"plugins.control".to_string()));
+        assert!(matches!(set(Some("guest"), &[], &[]), Response::Ok { .. }));
+        assert!(grants_of(&d).is_empty());
+        assert!(matches!(set(Some("owner"), &[], &[]), Response::Ok { .. }));
+        assert_eq!(grants_of(&d).len(), 5);
+        // bad names and unknown devices are refused, nothing changes
+        assert!(matches!(set(None, &["root"], &[]), Response::Error { .. }));
+        assert!(matches!(set(Some("god"), &[], &[]), Response::Error { .. }));
+        assert_eq!(grants_of(&d).len(), 5);
+        assert!(matches!(
+            d.handle(&Request::DeviceGrants {
+                id: "dev-nope".into(),
+                preset: None,
+                add: vec![],
+                remove: vec![]
+            }),
+            Response::Error { .. }
+        ));
+    }
+
+    #[test]
+    fn revoke_works_and_remove_deletes() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = devices(dir.path());
+        let id = pair_one(&d, "phone", "user");
+        // the store is what the kernel checks on every request
+        assert!(d.store.active_secret(&id).unwrap().is_some());
+        assert!(matches!(
+            d.handle(&Request::DeviceRevoke { id: id.clone() }),
+            Response::Ok { .. }
+        ));
+        assert!(d.store.active_secret(&id).is_err());
+        assert!(matches!(
+            d.handle(&Request::DeviceRemove { id: id.clone() }),
+            Response::Ok { .. }
+        ));
+        assert!(matches!(
+            d.handle(&Request::DeviceRemove { id }),
+            Response::Error { .. }
+        ));
+        assert!(rows(d.handle(&Request::DeviceList)).0.is_empty());
+    }
+
+    #[test]
+    fn open_needs_a_secret() {
+        let kcfg = Config {
+            jwt_secret: None,
+            ..Default::default()
+        };
+        assert!(Devices::open(&kcfg).is_none());
+    }
+
+    #[test]
+    fn unreadable_row_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let d = devices(dir.path());
+        pair_one(&d, "phone", "user");
+        // a row sealed with another jwt_secret, spliced into the same file
+        let foreign = Devices::open(&Config {
+            jwt_secret: Some("another-secret-another-secret-another".into()),
+            data_dir: other.path().to_path_buf(),
+            ..Default::default()
+        })
+        .unwrap();
+        pair_one(&foreign, "ghost", "user");
+        let read = |p: &std::path::Path| -> Vec<serde_json::Value> {
+            serde_json::from_str(&std::fs::read_to_string(p.join("devices.json")).unwrap()).unwrap()
+        };
+        let mut all = read(dir.path());
+        all.extend(read(other.path()));
+        std::fs::write(
+            dir.path().join("devices.json"),
+            serde_json::to_string(&all).unwrap(),
+        )
+        .unwrap();
+        let (rows, unreadable) = rows(d.handle(&Request::DeviceList));
+        assert_eq!(unreadable, 1);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["name"], "phone");
+    }
+}

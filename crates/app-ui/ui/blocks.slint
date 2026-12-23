@@ -1,0 +1,96 @@
+import { Theme } from "theme.slint";
+import { Look } from "look.slint";
+import { Btn } from "widgets.slint";
+
+// one free block for a «Today» card; `id` empty: the card is not a block
+export struct BlockSlot {
+    id: string,
+    title: string,
+    // why the block is not shown; empty when it works
+    broken: string,
+    // there is an earlier version to go back to
+    can-restore: bool,
+    factory: component-factory,
+    // the card style from block.json: plain, tonal, accent, outline, none
+    card: string,
+}
+
+// a ready-made block Settings offers
+export struct BlockPreset {
+    name: string,
+    title: string,
+    about: string,
+}
+
+// the free blocks, aligned with the «Today» cards (Rust fills both)
+export global Blocks {
+    in-out property <[BlockSlot]> slots;
+    in-out property <[BlockPreset]> presets;
+    callback remove(string);
+    callback restore(string);
+    callback add(string);
+}
+
+// a block written by the assistant, in a card like the others; `card` picks
+// the fill (the block's Card global gets matching colors)
+export component BlockCard inherits Rectangle {
+    in property <component-factory> factory;
+    in property <string> card: "plain";
+    border-radius: Look.r-card;
+    background: root.card == "tonal" ? Theme.secondary-container
+        : root.card == "accent" ? Theme.primary-container
+        : root.card == "outline" || root.card == "none" ? transparent
+        : Theme.surface-container-low;
+    border-width: root.card == "outline" ? 1px : 0px;
+    border-color: Theme.outline-variant;
+    clip: root.card != "none";
+    height: box.preferred-height;
+    box := VerticalLayout {
+        padding: root.card == "none" ? 0px : 20px;
+        ComponentContainer {
+            component-factory: root.factory;
+        }
+    }
+}
+
+// a block that does not compile or broke
+export component BrokenBlockCard inherits Rectangle {
+    in property <BlockSlot> slot;
+    border-radius: Look.r-card;
+    border-width: 1px;
+    border-color: Theme.outline-variant;
+    height: box.preferred-height;
+    box := VerticalLayout {
+        padding: 18px;
+        spacing: 10px;
+        Text {
+            text: @tr("Block “{}” isn't working", root.slot.title);
+            font-family: Look.font-display;
+            font-weight: 500;
+            font-size: Look.text-body;
+            color: Theme.on-surface;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.slot.broken;
+            font-size: Look.text-small;
+            color: Theme.on-surface-variant;
+            wrap: word-wrap;
+            max-height: 3 * Look.text-small * 1.4;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Btn {
+                text: @tr("Remove");
+                clicked => { Blocks.remove(root.slot.id); }
+            }
+            if root.slot.can-restore: Btn {
+                text: @tr("Bring back the previous one");
+                tonal: true;
+                clicked => { Blocks.restore(root.slot.id); }
+            }
+        }
+    }
+}

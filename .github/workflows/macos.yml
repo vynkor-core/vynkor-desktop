@@ -1,0 +1,39 @@
+name: macOS preview
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
+jobs:
+  preview:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify runner and install protoc
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          brew list protobuf >/dev/null 2>&1 || brew install protobuf
+      - name: Test, build and package natively
+        run: bash packaging/macos/build.sh --test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vynkor-macos-${{ matrix.arch }}
+          path: dist/macos/*.zip
+          if-no-files-found: error

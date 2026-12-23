@@ -1,0 +1,86 @@
+//! Read-only projection of the shared agent journal. No transcripts, arguments,
+//! observations or credentials are returned to the window or stored locally.
+use crate::agent_link::AgentLink;
+use serde_json::{json, Value};
+
+fn project(goal: &Value) -> Vec<Value> {
+    let Some(steps) = goal["steps"].as_array() else {
+        return vec![];
+    };
+    let mut rows = Vec::new();
+    for (i, step) in steps.iter().enumerate().rev() {
+        if step["kind"] != "halt_confirm" {
+            continue;
+        }
+        let Some(tool) = step["detail"]["tool"].as_str().filter(|t| !t.is_empty()) else {
+            continue;
+        };
+        let result = match steps.get(i + 1) {
+            Some(next) if next["detail"]["tool"] == tool => match next["kind"].as_str() {
+                Some("declined") => "declined",
+                Some("tool_ok") => "allowed",
+                Some("tool_error") => "failed",
+                _ => "unknown",
+            },
+            None if goal["status"] == "needs_confirmation" && goal["pending_tool"] == tool => {
+                "pending"
+            }
+            _ => "unknown",
+        };
+        rows.push(
+            json!({"tool":tool.chars().filter(|c| !c.is_control()).take(80).collect::<String>(),
+            "result":result, "updated":goal["updated_at_ms"]}),
+        );
+    }
+    rows
+}
+
+pub async fn recent(link: &AgentLink) -> Result<Value, String> {
+    let list = link.call_action("goal_list", json!({"limit":12})).await?;
+    let list: Value = serde_json::from_slice(&list).map_err(|_| "invalid goal list")?;
+    let mut rows = Vec::new();
+    let mut partial = false;
+    for item in list["goals"]
+        .as_array()
+        .ok_or("missing goals")?
+        .iter()
+        .take(12)
+    {
+        let Some(id) = item["id"].as_str() else {
+            partial = true;
+            continue;
+        };
+        let detail = link
+            .call_action("goal_get", json!({"id":id}))
+            .await
+            .ok()
+            .and_then(|data| serde_json::from_slice::<Value>(&data).ok());
+        if let Some(detail) = detail.filter(|d| d["goal"]["id"] == id) {
+            rows.extend(project(&detail["goal"]));
+        } else {
+            partial = true;
+        }
+    }
+    Ok(json!({"rows":rows,"partial":partial}))
+}
+
+#[test]
+fn approval_is_bound_to_the_next_matching_tool_only() {
+    let mut goal = json!({"status":"needs_confirmation","pending_tool":"send","steps":[
+        {"kind":"halt_confirm","detail":{"tool":"read","params":"secret"}},
+        {"kind":"tool_ok","detail":{"tool":"read"}},
+        {"kind":"halt_confirm","detail":{"tool":"write"}},
+        {"kind":"tool_ok","detail":{"tool":"other"}},
+        {"kind":"halt_confirm","detail":{"tool":"send"}}
+    ]});
+    let rows = project(&goal);
+    assert_eq!(rows[0]["result"], "pending");
+    assert_eq!(rows[1]["result"], "unknown");
+    assert_eq!(rows[2]["result"], "allowed");
+    assert!(!json!(rows).to_string().contains("secret"));
+    goal["steps"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"kind":"declined","detail":{"tool":"send"}}));
+    assert_eq!(project(&goal)[0]["result"], "declined");
+}

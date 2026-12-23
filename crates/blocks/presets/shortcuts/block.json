@@ -1,0 +1,9 @@
+{
+  "title": "Shortcuts",
+  "card": "none",
+  "buttons": {
+    "today": { "say": "What's on today?" },
+    "mail": { "say": "Any important mail?" },
+    "chats": { "open": "chats" }
+  }
+}

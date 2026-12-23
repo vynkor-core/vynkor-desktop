@@ -1,0 +1,3 @@
+[env]
+# blocks: the home cards embed interpreted Slint through ComponentContainer
+SLINT_ENABLE_EXPERIMENTAL_FEATURES = "component-container"

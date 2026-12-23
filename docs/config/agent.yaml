@@ -1,0 +1,192 @@
+# Reference agent drop-in for Vynkor Desktop: ~/.config/vyn/plugins.d/agent.yaml
+#
+# Made by scripts/agent-config.py from the plugins' own manifests. The rule:
+# low and medium risk actions are allowed; high risk only when the plugin asks
+# the user to confirm each call; critical ones and plugins the assistant must
+# not drive are left out (listed at the end, to opt in by hand).
+#
+# Paired phones add their own actions named `<device>.<capability>` (e.g.
+# `my-phone.battery`); append the ones you want, they are not in any manifest.
+#
+# Keep the `binary:` line vynm wrote for you. After editing, restart the agent
+# so it reads the new env: `vynkor-desktop ctl plugins restart agent`.
+
+id: agent
+binary: /home/YOU/.local/lib/vyn/plugins/agent/agent
+restart: on-failure
+max_restarts: 5
+sandbox: false
+env:
+  # What the assistant may call. Default-deny: anything not listed here is
+  # never dispatched, whatever a plugin offers. One plugin per line; the
+  # spaces after commas are ignored.
+  - >-
+    AGENT_PLUGIN_ALLOWED_ACTIONS=look_get,look_change,look_undo,block_guide,block_presets,block_add,block_sources,block_list,block_get,block_put,block_refresh,block_remove,
+    a11y_status,a11y_enable,a11y_apps,a11y_tree,a11y_find,a11y_read,a11y_focus,a11y_do,a11y_set_text,
+    rule_set,rule_get,rule_list,rule_delete,rule_enable,rule_history,rule_test,
+    browser_status,browser_tabs,browser_active_tab,browser_open,browser_navigate,browser_activate,browser_close_tab,browser_page_text,browser_screenshot,
+    event_create,event_get,event_list,event_update,event_delete,event_upcoming,calendar_ics_import,calendar_ics_export,
+    capture_screenshot,capture_record_start,capture_record_stop,capture_ocr,capture_status,
+    chat_sessions_list,chat_session_read,chat_search,chat_review_get,
+    clipboard_write,clipboard_providers,clipboard_clear,
+    connectivity_status,wifi_status,wifi_scan,wifi_known,wifi_connect,wifi_disconnect,wifi_forget,wifi_radio,bt_status,bt_devices,bt_scan,bt_connect,bt_disconnect,bt_pair,bt_forget,bt_power,
+    contact_create,contact_get,contact_list,contact_update,contact_delete,
+    email_send,email_list,email_read,email_move,email_flag,
+    fs_list,fs_read,fs_write,fs_delete,fs_mkdir,fs_rename,fs_move,
+    gh_list_issues,gh_create_issue,gh_list_prs,gh_list_runs,
+    home_devices,home_state,home_set,home_set_confirmed,home_status,
+    input_status,input_type,input_key,input_click,input_move,input_scroll,
+    launch,launch_command,launch_list,launch_providers,
+    library_scan,library_search,library_get,library_random,library_recent,library_stats,
+    media_play,media_pause,media_play_pause,media_next,media_prev,media_stop,media_seek,media_seek_relative,media_volume,media_status,media_list_players,media_shuffle,media_loop,media_raise,media_quit,media_streams,media_stream_volume,media_stream_mute,media_stream_move,
+    metrics_query,metrics_latest,metrics_stats,metrics_status,
+    mqtt_connect,mqtt_disconnect,mqtt_publish,mqtt_subscribe,mqtt_unsubscribe,mqtt_status,mqtt_last_message,mqtt_device_list,mqtt_device_info,mqtt_device_command,mqtt_device_command_confirmed,mqtt_device_telemetry,
+    http_request,network_stats,network_status,
+    note_create,note_get,note_list,note_update,note_delete,note_tags,
+    notify_send,notify_providers,notify_list,notify_mark_read,notify_delete,push_send,
+    phone_status,phone_setup,phone_photo,phone_stream_start,phone_stream_stop,phone_stream_status,
+    rss_add,rss_remove,rss_list,rss_fetch,rss_fetch_all,rss_articles,rss_mark_read,rss_status,
+    schedule_set,schedule_get,schedule_list,schedule_delete,
+    web_search,
+    sound_play,sound_stop,sound_status,sound_devices,
+    sys_info,sys_battery,sys_procs,sys_volume,sys_volume_set,sys_volume_mute,sys_brightness,sys_brightness_set,sys_lock,sys_power_profile,sys_power_profile_set,
+    task_create,task_get,task_list,task_update,task_done,task_delete,tasks_status,
+    telegram_status,tg_list_dialogs,tg_get_history,tg_get_message,tg_search,tg_send_message,tg_edit_message,tg_delete_message,tg_delete_messages,tg_forward_message,tg_forward_messages,tg_add_reaction,tg_pin_message,tg_upload_media,tg_download_media,tg_send_voice,tg_send_sticker,tg_send_animation,tg_get_chat_info,tg_get_user,tg_list_contacts,tg_get_contact,tg_list_unread,tg_get_unread,tg_mark_read,tg_mark_all_read,tg_send_action,tg_set_typing,tg_transcribe_voice,
+    uptime_add,uptime_remove,uptime_list,uptime_check,uptime_history,uptime_status,
+    weather_now,weather_forecast,weather_status,
+    window_list,window_active,window_focus,window_close,window_minimize,window_restore,window_maximize,window_fullscreen,window_move_workspace,window_status
+
+  # --- The model --------------------------------------------------------------
+  # Every call goes through the ai plugin. Pick one block; a key is never
+  # written here, only the name of the env var that holds it (the ai plugin
+  # must list it in AI_PLUGIN_ALLOWED_KEY_ENVS, and the network plugin must
+  # allow the host).
+  #
+  # Local, free, offline (Ollama: `ollama pull qwen3:8b`):
+  - AGENT_PLUGIN_AI_PROVIDER=openai
+  - AGENT_PLUGIN_AI_BASE_URL=http://localhost:11434/v1
+  - AGENT_PLUGIN_AI_MODEL=qwen3:8b
+  - AGENT_PLUGIN_AI_TIMEOUT_MS=120000
+  #
+  # Groq (free tier: about 1000 requests a day, very fast):
+  # - AGENT_PLUGIN_AI_BASE_URL=https://api.groq.com/openai/v1
+  # - AGENT_PLUGIN_AI_MODEL=openai/gpt-oss-120b
+  # - AGENT_PLUGIN_AI_API_KEY_ENV=GROQ_API_KEY
+  #
+  # Google Gemini (free tier; free prompts may be used to train models):
+  # - AGENT_PLUGIN_AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+  # - AGENT_PLUGIN_AI_MODEL=gemini-flash-latest
+  # - AGENT_PLUGIN_AI_API_KEY_ENV=GEMINI_API_KEY
+  #
+  # OpenRouter (any model id ending in :free; 50 requests a day):
+  # - AGENT_PLUGIN_AI_BASE_URL=https://openrouter.ai/api/v1
+  # - AGENT_PLUGIN_AI_MODEL=<a model id ending in :free>
+  # - AGENT_PLUGIN_AI_API_KEY_ENV=OPENROUTER_API_KEY
+  #
+  # Anthropic (paid; best at writing blocks):
+  # - AGENT_PLUGIN_AI_PROVIDER=anthropic
+  # - AGENT_PLUGIN_AI_MODEL=<a Claude model id>
+  # - AGENT_PLUGIN_AI_API_KEY_ENV=ANTHROPIC_API_KEY
+  #
+  # Or a named profile of the ai plugin instead of the lines above:
+  # - AGENT_PLUGIN_AI_AGENT_ID=host-assistant
+  #
+  # block_put sends a whole Slint file; give the answer room:
+  - AGENT_PLUGIN_AI_MAX_TOKENS=4096
+
+  # --- The loop -----------------------------------------------------------------
+  # Writing a block takes a few steps: guide, sources, put, maybe a fix.
+  - AGENT_PLUGIN_MAX_STEPS=10
+  - AGENT_PLUGIN_HISTORY_TURNS=6
+  - AGENT_PLUGIN_SMALL_TALK=on
+  - AGENT_PLUGIN_MEMORY=off
+  - AGENT_PLUGIN_ROUTINES=off
+
+# --- Left out (add to the list above to allow) -------------------------------
+# action                       plugin         risk      why
+# goal_get                     agent          low       the agent itself (goals, memory, tools admin)
+# goal_list                    agent          low       the agent itself (goals, memory, tools admin)
+# tools_list                   agent          low       the agent itself (goals, memory, tools admin)
+# memory_forget                agent          high      the agent itself (goals, memory, tools admin)
+# memory_list                  agent          low       the agent itself (goals, memory, tools admin)
+# routine_list                 agent          low       the agent itself (goals, memory, tools admin)
+# routine_delete               agent          medium    the agent itself (goals, memory, tools admin)
+# routine_mine                 agent          low       the agent itself (goals, memory, tools admin)
+# chat_completion              ai             medium    model calls; the agent reaches it on its own
+# embedding                    ai             medium    model calls; the agent reaches it on its own
+# list_models                  ai             low       model calls; the agent reaches it on its own
+# list_agents                  ai             low       model calls; the agent reaches it on its own
+# refresh_models               ai             medium    model calls; the agent reaches it on its own
+# usage_stats                  ai             low       model calls; the agent reaches it on its own
+# clipboard_read               clipboard      critical  critical risk
+# clipboard_history            clipboard      critical  critical risk
+# cloud_sync_push              cloud-sync     medium    backups
+# cloud_sync_pull              cloud-sync     medium    backups
+# cloud_sync_status            cloud-sync     low       backups
+# daemon_enable                daemon         high      background service control
+# daemon_disable               daemon         medium    background service control
+# daemon_status                daemon         low       background service control
+# daemon_turn                  daemon         medium    background service control
+# daemon_say                   daemon         medium    background service control
+# daemon_ask                   daemon         high      background service control
+# daemon_dictate               daemon         high      background service control
+# db_get                       database       low       storage other plugins use
+# db_set                       database       medium    storage other plugins use
+# db_delete                    database       high      storage other plugins use
+# db_batch_get                 database       low       storage other plugins use
+# db_query                     database       high      storage other plugins use
+# db_incr                      database       medium    storage other plugins use
+# db_keys                      database       low       storage other plugins use
+# db_append                    database       medium    storage other plugins use
+# db_patch                     database       medium    storage other plugins use
+# database_status              database       low       storage other plugins use
+# hotkey_bind                  hotkey         medium    global shortcuts
+# hotkey_unbind                hotkey         low       global shortcuts
+# hotkey_list                  hotkey         low       global shortcuts
+# hotkey_status                hotkey         low       global shortcuts
+# hotkey_inject                hotkey         medium    global shortcuts
+# index_search                 indexer        low       the search index builder
+# index_status                 indexer        low       the search index builder
+# index_rescan                 indexer        medium    the search index builder
+# mic_start                    mic            high      the microphone, driven by the voice pipeline
+# mic_stop                     mic            medium    the microphone, driven by the voice pipeline
+# mic_status                   mic            low       the microphone, driven by the voice pipeline
+# mqtt_ota_update              mqtt           critical  critical risk
+# presence_status              presence       low       device presence
+# presence_check               presence       low       device presence
+# secret_set                   secrets        medium    the key vault
+# secret_get                   secrets        critical  the key vault
+# secret_delete                secrets        high      the key vault
+# secret_list                  secrets        low       the key vault
+# tts_synthesize               speech         medium    the voice pipeline
+# tts_voices                   speech         low       the voice pipeline
+# tts_speak                    speech         medium    the voice pipeline
+# tts_speak_stream             speech         medium    the voice pipeline
+# stt_listen_start             speech         high      the voice pipeline
+# stt_listen_stop              speech         medium    the voice pipeline
+# stt_transcribe               speech         medium    the voice pipeline
+# stt_models                   speech         low       the voice pipeline
+# speech_status                speech         low       the voice pipeline
+# stt_listen_start             stt            high      speech to text, driven by the voice pipeline
+# stt_listen_stop              stt            medium    speech to text, driven by the voice pipeline
+# stt_transcribe               stt            medium    speech to text, driven by the voice pipeline
+# stt_models                   stt            low       speech to text, driven by the voice pipeline
+# sync_get_snapshot            sync           low       device sync
+# sync_get                     sync           low       device sync
+# sync_set                     sync           medium    device sync
+# sync_del                     sync           high      device sync
+# sync_client_get_state        sync-client    low       device sync
+# tgbot_status                 telegram-bot   low       the Telegram bot front end
+# tgbot_send                   telegram-bot   medium    the Telegram bot front end
+# tts_synthesize               tts            medium    text to speech, driven by the voice pipeline
+# tts_voices                   tts            low       text to speech, driven by the voice pipeline
+# tts_speak                    tts            medium    text to speech, driven by the voice pipeline
+# tts_speak_stream             tts            medium    text to speech, driven by the voice pipeline
+# vec_upsert                   vector-db      medium    embeddings other plugins use
+# vec_query                    vector-db      low       embeddings other plugins use
+# vec_get                      vector-db      low       embeddings other plugins use
+# vec_delete                   vector-db      high      embeddings other plugins use
+# vec_list                     vector-db      low       embeddings other plugins use
+# vec_stats                    vector-db      low       embeddings other plugins use
+# vec_embed                    vector-db      low       embeddings other plugins use
+# vec_upsert_batch             vector-db      medium    embeddings other plugins use

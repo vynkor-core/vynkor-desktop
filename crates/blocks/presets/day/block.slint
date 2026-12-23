@@ -1,0 +1,21 @@
+import { Look, Label, Caption, Progress } from "vynkor";
+
+// how much of the day is gone, from the built-in minute counter
+export component Block inherits Rectangle {
+    in property <int> minute;
+    in property <string> weekday;
+    property <int> left: 24 * 60 - root.minute;
+
+    VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout {
+            Label { text: root.weekday; font-weight: 600; }
+            Caption {
+                text: floor(root.left / 60) + " h " + Math.mod(root.left, 60) + " min left";
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+        Progress { value: root.minute / 1440; }
+    }
+}

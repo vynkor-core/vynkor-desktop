@@ -1,0 +1,27 @@
+[package]
+name = "vynkor-voice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "voice"
+
+[dependencies]
+anyhow.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+async-trait = "0.1"
+cpal = "0.18"
+rubato = "5"
+# the kernel already pulls reqwest 0.12 with rustls; same major keeps one copy
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "multipart"] }
+serde_json.workspace = true
+futures-util = { version = "0.3", default-features = false }
+tar = "0.4"
+bzip2 = "0.6"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

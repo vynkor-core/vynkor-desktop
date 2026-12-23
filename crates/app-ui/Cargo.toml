@@ -1,0 +1,39 @@
+[package]
+name = "app-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "app_ui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "vynkor-ui"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# no default features: its system-tray pulls ksni with zbus/async-io, which clashes
+# with the tokio build of ksni in the platform crate
+slint = { version = "1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "renderer-software", "compat-1-2"] }
+tokio.workspace = true
+qrcode = { version = "0.14", default-features = false }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+vynkor-ipc-local = { path = "../ipc-local" }
+theme = { path = "../theme" }
+blocks = { path = "../blocks" }
+slint-interpreter = { version = "=1.19.0", default-features = false, features = ["std", "compat-1-2", "internal"] }
+cpal = "0.18"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[build-dependencies]
+slint-build = "1"
+
+[dev-dependencies]
+tempfile.workspace = true
+png = "0.18"

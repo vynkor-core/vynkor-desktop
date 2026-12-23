@@ -1,0 +1,103 @@
+import { Theme } from "theme.slint";
+import { Look } from "look.slint";
+
+// «Berry»: concentric circles, a scalloped cookie (its path comes from Rust each
+// frame) and the square-rounded mic button. Drawn in a 440×440 box, scaled to fit.
+export component CookieOrb inherits Rectangle {
+    in property <string> path;
+    in property <bool> listening;
+    in property <bool> connected: true;
+    callback clicked();
+    property <float> k: min(self.width, self.height) / 440px;
+
+    Rectangle {
+        width: 352px * root.k;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.surface-container-low;
+    }
+    Rectangle {
+        width: 300px * root.k;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.primary-container;
+        opacity: root.connected ? 1 : 0.5;
+    }
+    Path {
+        width: 440px * root.k;
+        height: self.width;
+        viewbox-width: 440;
+        viewbox-height: 440;
+        commands: root.path;
+        fill: Theme.dark ? Theme.secondary-container : Theme.tertiary-container;
+    }
+    Rectangle {
+        width: 156px * root.k;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.surface;
+        opacity: 0.6;
+    }
+    button := Rectangle {
+        width: 108px * root.k;
+        height: self.width;
+        border-radius: 36px * root.k;
+        background: !root.connected ? Theme.outline : (root.listening ? Theme.tertiary : Theme.primary);
+        drop-shadow-blur: 24px;
+        drop-shadow-color: Theme.primary.with-alpha(0.35);
+        drop-shadow-offset-y: 8px;
+        animate background { duration: Look.anim; }
+        Image {
+            source: root.listening ? @image-url("icons/stop.svg") : @image-url("icons/mic.svg");
+            width: 44px * root.k;
+            height: self.width;
+            colorize: root.listening ? Theme.on-tertiary : Theme.on-primary;
+        }
+        ta := TouchArea {
+            clicked => { root.clicked(); }
+            mouse-cursor: pointer;
+        }
+        states [
+            hover when ta.has-hover: { opacity: 0.92; }
+        ]
+    }
+}
+
+// «Night»: a glowing sphere with rings that follow the voice
+export component SphereOrb inherits Rectangle {
+    // 0..1 from the model, as the old circle
+    in property <float> level: 0.5;
+    in property <float> wave: 0;
+    in property <bool> listening;
+    in property <bool> connected: true;
+    callback clicked();
+    property <length> side: min(self.width, self.height);
+
+    for k in [0, 1, 2]: Rectangle {
+        width: root.side * (0.62 + k * 0.13 + root.wave * 0.06 * (k + 1));
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1.5px;
+        border-color: Theme.primary;
+        opacity: (0.35 - k * 0.1) + 0.3 * root.wave;
+    }
+    Rectangle {
+        width: root.side * (0.44 + 0.16 * root.level);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: @radial-gradient(circle, Theme.primary 0%, Theme.primary-container 55%, Theme.primary-container.with-alpha(0) 100%);
+        opacity: root.connected ? 1 : 0.45;
+    }
+    Image {
+        source: root.listening ? @image-url("icons/stop.svg") : @image-url("icons/mic.svg");
+        width: 40px;
+        height: 40px;
+        colorize: Theme.on-primary;
+    }
+    TouchArea {
+        width: root.side * 0.5;
+        height: self.width;
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+}

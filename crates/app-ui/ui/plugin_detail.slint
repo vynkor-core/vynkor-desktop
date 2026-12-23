@@ -1,0 +1,114 @@
+import { Theme } from "theme.slint";
+import { Look } from "look.slint";
+import { IconBtn } from "widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export global CatalogStyle {
+    public pure function icon(slug: string, category: string) -> image {
+        if (slug == "email") { return @image-url("icons/mail.svg"); }
+        if (slug == "calendar") { return @image-url("icons/calendar_month.svg"); }
+        if (slug == "tasks") { return @image-url("icons/check_circle.svg"); }
+        if (slug == "telegram" || slug == "telegram-bot") { return @image-url("icons/send.svg"); }
+        if (slug == "weather") { return @image-url("icons/cloud.svg"); }
+        if (slug == "rss") { return @image-url("icons/rss_feed.svg"); }
+        if (slug == "browser" || slug == "search" || slug == "indexer") { return @image-url("icons/search.svg"); }
+        if (slug == "scheduler") { return @image-url("icons/schedule.svg"); }
+        if (slug == "ai" || slug == "agent") { return @image-url("icons/bolt.svg"); }
+        if (slug == "chats" || slug == "notes") { return @image-url("icons/chat.svg"); }
+        if (slug == "capture" || slug == "library") { return @image-url("icons/image.svg"); }
+        if (slug == "launcher") { return @image-url("icons/play_arrow.svg"); }
+        if (category == "iot") { return @image-url("icons/lightbulb.svg"); }
+        if (category == "voice") { return @image-url("icons/mic.svg"); }
+        if (category == "audio" || category == "media") { return @image-url("icons/graphic_eq.svg"); }
+        if (category == "desktop" || category == "hardware") { return @image-url("icons/computer.svg"); }
+        if (category == "system") { return @image-url("icons/settings.svg"); }
+        if (category == "integration" || category == "network") { return @image-url("icons/link.svg"); }
+        if (category == "automation" || category == "ai") { return @image-url("icons/bolt.svg"); }
+        if (category == "productivity") { return @image-url("icons/calendar_month.svg"); }
+        if (category == "security") { return @image-url("icons/qr_code_2.svg"); }
+        return @image-url("icons/extension.svg");
+    }
+}
+
+export component DetailSection inherits VerticalLayout {
+    in property <string> title;
+    spacing: 10px;
+    Text {
+        text: root.title;
+        color: Theme.on-surface;
+        font-family: Look.font-display;
+        font-size: Look.text-heading;
+        wrap: word-wrap;
+    }
+    @children
+}
+
+export component DetailText inherits Text {
+    color: Theme.on-surface-variant;
+    font-size: Look.text-body;
+    wrap: word-wrap;
+}
+
+export component PluginDetail inherits Rectangle {
+    in property <string> plugin-id;
+    in property <string> back-label;
+    in property <string> name;
+    in property <string> subtitle;
+    in property <string> description;
+    callback back();
+    background: Theme.surface;
+
+    ScrollView {
+        VerticalLayout {
+            padding: 24px;
+            spacing: 20px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                IconBtn {
+                    icon: @image-url("icons/arrow_back.svg");
+                    accessible-role: button;
+                    accessible-label: root.back-label;
+                    accessible-action-default => { root.back(); }
+                    clicked => { root.back(); }
+                }
+                DetailText { text: root.back-label; vertical-alignment: center; }
+            }
+            VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    Rectangle {
+                        width: 48px;
+                        height: 48px;
+                        border-radius: Look.r-tile;
+                        background: Theme.primary-container;
+                        Image {
+                            source: CatalogStyle.icon(root.plugin-id, "");
+                            width: 24px;
+                            height: 24px;
+                            colorize: Theme.on-primary-container;
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 3px;
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: root.name;
+                            font-family: Look.font-display;
+                            font-size: Look.text-heading + 6px;
+                            color: Theme.on-surface;
+                            wrap: word-wrap;
+                        }
+                        DetailText { text: root.subtitle; }
+                    }
+                }
+                if root.description != "": DetailText { text: root.description; }
+            }
+            Rectangle { height: 1px; background: Theme.outline-variant; }
+            @children
+        }
+    }
+}

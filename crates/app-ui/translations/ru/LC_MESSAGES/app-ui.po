@@ -1,0 +1,1736 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ru\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "AI (category)"
+msgstr "ИИ"
+
+msgid "API key (kept in the secrets vault, never in a file)"
+msgstr "Ключ API (хранится в хранилище секретов, не в файле)"
+
+msgid "About"
+msgstr "О программе"
+
+msgid "Accent"
+msgstr "Акцент"
+
+msgid "Active"
+msgstr "Активно"
+
+msgid "Add"
+msgstr "Добавить"
+
+msgid "All"
+msgstr "Все"
+
+msgid "Allow"
+msgstr "Разрешить"
+
+msgid "Allow and install"
+msgstr "Разрешить и установить"
+
+msgid "Allow “{}”?"
+msgstr "Разрешить «{}»?"
+
+msgid "Animations"
+msgstr "Анимация"
+
+msgid "Answering…"
+msgstr "Отвечает…"
+
+msgid "Any important mail?"
+msgstr "Есть важные письма?"
+
+msgid "Apply"
+msgstr "Применить"
+
+msgid "Ask the assistant, for example “make the text bigger” or “switch to the dock”. What it changes shows up here, and you can undo it."
+msgstr "Попросите ассистента, например «сделай текст крупнее» или «включи док». Его изменения появятся здесь, и их можно отменить."
+
+msgid "Asking the assistant..."
+msgstr "Спрашиваю ассистента..."
+
+msgid "Audio (category)"
+msgstr "Звук"
+
+msgid "Auto"
+msgstr "Авто"
+
+msgid "Automation (category)"
+msgstr "Автоматизация"
+
+msgid "Back"
+msgstr "Назад"
+
+msgid "Berry"
+msgstr "Berry"
+
+msgid "Block “{}” isn't working"
+msgstr "Блок «{}» не работает"
+
+msgid "Blocks live in the Today column, which is hidden now. Set Home to “Orb and Today” above to see them."
+msgstr "Блоки живут в колонке «Сегодня», а она сейчас скрыта. Выберите выше «Главная: кнопка и „Сегодня“», чтобы их увидеть."
+
+msgid "Blocks on home"
+msgstr "Блоки на главной"
+
+msgid "Bring back the previous one"
+msgstr "Вернуть прежний"
+
+msgid "Call other plugins"
+msgstr "Вызывать другие плагины"
+
+msgid "Can only talk"
+msgstr "Только разговор"
+
+msgid "Can only talk to the assistant."
+msgstr "Может только говорить с ассистентом."
+
+msgid "Can view, read logs of and control plugins."
+msgstr "Может видеть плагины, читать их журналы и управлять ими."
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "Cancelled"
+msgstr "Отменено"
+
+msgid "Change the AI"
+msgstr "Сменить ИИ"
+
+msgid "Change your files"
+msgstr "Изменять ваши файлы"
+
+msgid "Changes by the assistant"
+msgstr "Изменения от ассистента"
+
+msgid "Chats"
+msgstr "Чаты"
+
+msgid "Checking..."
+msgstr "Проверяю..."
+
+msgid "Choose a model"
+msgstr "Выберите модель"
+
+msgid "Choose the AI"
+msgstr "Выберите ИИ"
+
+msgid "Close"
+msgstr "Закрыть"
+
+msgid "Cloud"
+msgstr "Облако"
+
+msgid "Colors"
+msgstr "Цвета"
+
+msgid "Compact"
+msgstr "Плотно"
+
+msgid "Connect"
+msgstr "Подключить"
+
+msgid "Connect to a host"
+msgstr "Подключиться к хосту"
+
+msgid "Connected"
+msgstr "Подключено"
+
+msgid "Connected to a host"
+msgstr "Подключено к хосту"
+
+msgid "Connecting..."
+msgstr "Подключаюсь..."
+
+msgid "Connecting…"
+msgstr "Подключаюсь…"
+
+msgid "Connection"
+msgstr "Связь"
+
+msgid "Continue the conversation"
+msgstr "Продолжить разговор"
+
+msgid "Control the browser"
+msgstr "Управлять браузером"
+
+msgid "Control this computer (volume, power, processes)"
+msgstr "Управлять компьютером (громкость, питание, процессы)"
+
+msgid "Cookie"
+msgstr "Печенье"
+
+msgid "Copy link"
+msgstr "Скопировать ссылку"
+
+msgid "Corners"
+msgstr "Углы"
+
+msgid "Could not undo: {}"
+msgstr "Не удалось отменить: {}"
+
+msgid "Couldn't do that"
+msgstr "Не получилось"
+
+msgid "Couldn't reconnect"
+msgstr "Не удалось переподключиться"
+
+msgid "Create link"
+msgstr "Создать QR-код"
+
+msgid "Creating…"
+msgstr "Создаю…"
+
+msgid "Custom URL"
+msgstr "Свой адрес"
+
+msgid "Custom color"
+msgstr "Свой цвет"
+
+msgid "Dark"
+msgstr "Тёмный"
+
+msgid "Data (category)"
+msgstr "Данные"
+
+msgid "Declined"
+msgstr "Отклонено"
+
+msgid "Default"
+msgstr "Обычный"
+
+msgid "Delete"
+msgstr "Удалить"
+
+msgid "Delete chat?"
+msgstr "Удалить чат?"
+
+msgid "Deny"
+msgstr "Запретить"
+
+msgid "Desktop (category)"
+msgstr "Рабочий стол"
+
+msgid "Details"
+msgstr "Подробности"
+
+msgid "Device name, e.g. Phone"
+msgstr "Имя устройства, например Телефон"
+
+msgid "Devices"
+msgstr "Устройства"
+
+msgid "Dock"
+msgstr "Док"
+
+msgid "Done"
+msgstr "Готово"
+
+msgid "Earlier"
+msgstr "Раньше"
+
+msgid "Empty: detect it"
+msgstr "Пусто: определить самому"
+
+msgid "Enter a model name"
+msgstr "Введите название модели"
+
+msgid "Enter the Ollama URL"
+msgstr "Введите адрес Ollama"
+
+msgid "Enter the service URL"
+msgstr "Введите адрес сервиса"
+
+msgid "Enter your API key"
+msgstr "Введите ключ API"
+
+msgid "Everything you say on Home is saved here too."
+msgstr "Всё, что вы говорите на главной, тоже сохраняется здесь."
+
+msgid "Everything, including managing devices."
+msgstr "Всё, включая управление устройствами."
+
+msgid "Expired — create a new link"
+msgstr "Истекла — создайте новую ссылку"
+
+msgid "Failed"
+msgstr "Не удалось"
+
+msgid "Find models"
+msgstr "Найти модели"
+
+msgid "Finish"
+msgstr "Готово"
+
+msgid "Get started"
+msgstr "Начать"
+
+msgid "Good afternoon"
+msgstr "Добрый день"
+
+msgid "Good evening"
+msgstr "Добрый вечер"
+
+msgid "Good morning"
+msgstr "Доброе утро"
+
+msgid "Good night"
+msgstr "Доброй ночи"
+
+msgid "Guest"
+msgstr "Гость"
+
+msgid "Hardware (category)"
+msgstr "Оборудование"
+
+msgid "Hidden"
+msgstr "Скрыта"
+
+msgid "Hide details"
+msgstr "Скрыть подробности"
+
+msgid "Home"
+msgstr "Главная"
+
+msgid "Host"
+msgstr "Хост"
+
+msgid "Host unreachable ({})"
+msgstr "Хост недоступен ({})"
+
+msgid "How Vynkor looks, listens and connects"
+msgstr "Как Vynkor выглядит, слушает и подключается"
+
+msgid "Icons"
+msgstr "Иконки"
+
+msgid "Install"
+msgstr "Установить"
+
+msgid "Install plugins (reserved)"
+msgstr "Ставить плагины (зарезервировано)"
+
+msgid "Install the basics"
+msgstr "Базовый набор"
+
+msgid "Installed"
+msgstr "Установлен"
+
+msgid "Installed (not from the store)"
+msgstr "Установлен (не из магазина)"
+
+msgid "Installed {}, {} available"
+msgstr "Установлен {}, есть {}"
+
+msgid "Installing..."
+msgstr "Ставлю..."
+
+msgid "Integrations (category)"
+msgstr "Интеграции"
+
+msgid "Interface"
+msgstr "Интерфейс"
+
+msgid "It answered: {}"
+msgstr "Ответ: {}"
+
+msgid "It is deleted from the list and locked out. To use it again, pair it again."
+msgstr "Оно исчезнет из списка и потеряет доступ. Чтобы пользоваться им снова, привяжите его заново."
+
+msgid "It is locked out at once, also if it is connected now. You can pair it again later."
+msgstr "Доступ закроется сразу, даже если оно сейчас подключено. Потом его можно привязать снова."
+
+msgid "It runs the assistant and your plugins. Your other devices connect to it."
+msgstr "На нём работают ассистент и ваши плагины. Остальные устройства подключаются к нему."
+
+msgid "It works"
+msgstr "Работает"
+
+msgid "Its files and its entry in plugins.d go, with any settings written there. Its saved data stays."
+msgstr "Удалятся его файлы и запись в plugins.d вместе с настройками в ней. Сохранённые им данные останутся."
+
+msgid "Keep its own data"
+msgstr "Хранить свои данные"
+
+msgid "Kernel"
+msgstr "Ядро"
+
+msgid "Language"
+msgstr "Язык"
+
+msgid "Large"
+msgstr "Крупный"
+
+msgid "Larger"
+msgstr "Крупнее"
+
+msgid "Last answer"
+msgstr "Последний ответ"
+
+msgid "Later"
+msgstr "Позже"
+
+msgid "Layout"
+msgstr "Раскладка"
+
+msgid "Left"
+msgstr "Слева"
+
+msgid "Light"
+msgstr "Светлый"
+
+msgid "Listening, a sent message, an answer, an error"
+msgstr "Слушаю, сообщение отправлено, ответ, ошибка"
+
+msgid "Listening…"
+msgstr "Слушаю…"
+
+msgid "Load more"
+msgstr "Загрузить ещё"
+
+msgid "Loading the store…"
+msgstr "Загружаю магазин…"
+
+msgid "Loading…"
+msgstr "Загрузка…"
+
+msgid "Local (Ollama)"
+msgstr "Локально (Ollama)"
+
+msgid "Look"
+msgstr "Вид"
+
+msgid "Look change undone: {}"
+msgstr "Изменение вида отменено: {}"
+
+msgid "Look changed: {}"
+msgstr "Вид изменён: {}"
+
+msgid "Manage Vynkor itself"
+msgstr "Управлять самим Vynkor"
+
+msgid "Manage devices"
+msgstr "Управлять устройствами"
+
+msgid "Media (category)"
+msgstr "Медиа"
+
+msgid "Menu"
+msgstr "Меню"
+
+msgid "Message"
+msgstr "Сообщение"
+
+msgid "Mode"
+msgstr "Режим"
+
+msgid "Model"
+msgstr "Модель"
+
+msgid "Network (category)"
+msgstr "Сеть"
+
+msgid "New chat"
+msgstr "Новый чат"
+
+msgid "New link"
+msgstr "Новая ссылка"
+
+msgid "New skills for the assistant"
+msgstr "Новые умения для ассистента"
+
+msgid "Night"
+msgstr "Night"
+
+msgid "No answer"
+msgstr "Нет ответа"
+
+msgid "No chats yet"
+msgstr "Чатов пока нет"
+
+msgid "No connection"
+msgstr "Нет связи"
+
+msgid "No devices yet"
+msgstr "Устройств пока нет"
+
+msgid "No log lines yet."
+msgstr "В журнале пока пусто."
+
+msgid "No log lines."
+msgstr "Журнал пуст."
+
+msgid "No plugins here yet. Add some in the Store."
+msgstr "Плагинов пока нет. Добавьте их в магазине."
+
+msgid "No plugins match. Try other words or another category."
+msgstr "Ничего не нашлось. Попробуйте другие слова или категорию."
+
+msgid "Normal"
+msgstr "Обычно"
+
+msgid "Not allowed"
+msgstr "Нет доступа"
+
+msgid "Not connected"
+msgstr "Нет связи"
+
+msgid "Not sent: host not connected"
+msgstr "Не отправлено: нет связи с хостом"
+
+msgid "Not sent: {}"
+msgstr "Не отправлено: {}"
+
+msgid "Nothing found"
+msgstr "Ничего не найдено"
+
+msgid "Offline"
+msgstr "Не в сети"
+
+msgid "Offline copy"
+msgstr "Копия без связи"
+
+msgid "Offline copy: new messages wait for the host"
+msgstr "Копия без связи: новые сообщения ждут хост"
+
+msgid "Ollama URL"
+msgstr "Адрес Ollama"
+
+msgid "Ollama has no models yet: pull one with `ollama pull`"
+msgstr "В Ollama пока нет моделей: скачайте одну через `ollama pull`"
+
+msgid "On the host, open Devices, choose Pair a device and copy the link. It works once and expires in a few minutes."
+msgstr "На хосте откройте «Устройства», нажмите «Привязать устройство» и скопируйте ссылку. Она одноразовая и истекает через несколько минут."
+
+msgid "On this computer"
+msgstr "На этом компьютере"
+
+msgid "Online"
+msgstr "В сети"
+
+msgid "Open Devices to check the connection"
+msgstr "Откройте «Устройства», чтобы проверить связь"
+
+msgid "Open the vynkor app on the phone and scan this code. The link works once and expires in {}."
+msgstr "Откройте приложение vynkor на телефоне и отсканируйте код. Ссылка одноразовая и истечёт через {}."
+
+msgid "OpenAI-compatible"
+msgstr "Совместимый с OpenAI"
+
+msgid "Orb and Today"
+msgstr "Кнопка и «Сегодня»"
+
+msgid "Orb only"
+msgstr "Только кнопка"
+
+msgid "Owner"
+msgstr "Владелец"
+
+msgid "Pair a device"
+msgstr "Привязать устройство"
+
+msgid "Pair your phone to talk to the assistant from anywhere in the house."
+msgstr "Привяжите телефон, чтобы говорить с ассистентом из любой комнаты."
+
+msgid "Paste the pairing link"
+msgstr "Вставьте ссылку для привязки"
+
+msgid "Permissions"
+msgstr "Права"
+
+msgid "Phones and computers that can talk to this assistant"
+msgstr "Телефоны и компьютеры, которые могут говорить с этим ассистентом"
+
+msgid "Pick a chat or start a new one"
+msgstr "Выберите чат или начните новый"
+
+msgid "Play sound"
+msgstr "Воспроизводить звук"
+
+msgid "Plugins"
+msgstr "Плагины"
+
+msgid "Plugins can't be listed"
+msgstr "Не удалось получить список плагинов"
+
+msgid "Preparing voice…"
+msgstr "Готовлю голос…"
+
+msgid "Press Enter to save"
+msgstr "Нажмите Enter, чтобы сохранить"
+
+msgid "Productivity (category)"
+msgstr "Продуктивность"
+
+msgid "Push to talk"
+msgstr "Говорить по кнопке"
+
+msgid "Reach the internet"
+msgstr "Выходить в интернет"
+
+msgid "Read and change the clipboard"
+msgstr "Читать и менять буфер обмена"
+
+msgid "Read plugin logs"
+msgstr "Читать журналы плагинов"
+
+msgid "Read your files"
+msgstr "Читать ваши файлы"
+
+msgid "Read your home folder"
+msgstr "Читать домашнюю папку"
+
+msgid "Reads the answers out"
+msgstr "Читает ответы вслух"
+
+msgid "Ready-made blocks"
+msgstr "Готовые блоки"
+
+msgid "Ready-made looks"
+msgstr "Готовые стили"
+
+msgid "Recognition"
+msgstr "Распознавание"
+
+msgid "Reconnect"
+msgstr "Переподключить"
+
+msgid "Reconnecting…"
+msgstr "Переподключаюсь…"
+
+msgid "Remind me to call mom at 7 pm"
+msgstr "Напомни позвонить маме в 19:00"
+
+msgid "Remove"
+msgstr "Удалить"
+
+msgid "Remove {}?"
+msgstr "Удалить {}?"
+
+msgid "Reset colors"
+msgstr "Сбросить цвета"
+
+msgid "Reset the look"
+msgstr "Сбросить вид"
+
+msgid "Restart"
+msgstr "Перезапустить"
+
+msgid "Restart now"
+msgstr "Перезапустить"
+
+msgid "Restart to apply"
+msgstr "Нужен перезапуск"
+
+msgid "Revoke"
+msgstr "Отозвать"
+
+msgid "Revoke {}?"
+msgstr "Отозвать {}?"
+
+msgid "Revoked"
+msgstr "Отозвано"
+
+msgid "Right"
+msgstr "Справа"
+
+msgid "Role"
+msgstr "Роль"
+
+msgid "Roomy"
+msgstr "Просторно"
+
+msgid "Rounder"
+msgstr "Круглее"
+
+msgid "Run test"
+msgstr "Проверить"
+
+msgid "Run things on a schedule"
+msgstr "Выполнять задачи по расписанию"
+
+msgid "Runs the assistant"
+msgstr "Здесь работает ассистент"
+
+msgid "Runs the assistant and your plugins"
+msgstr "Здесь работают ассистент и ваши плагины"
+
+msgid "Save"
+msgstr "Сохранить"
+
+msgid "Save and test"
+msgstr "Сохранить и проверить"
+
+msgid "Scan with your phone"
+msgstr "Отсканируйте телефоном"
+
+msgid "Screen transitions and the moving orb"
+msgstr "Переходы экранов и движение кнопки"
+
+msgid "SUPER is ⌘, ALT is ⌥, CTRL is ⌃. Turn the shortcut on or off in the menu bar."
+msgstr "SUPER это ⌘, ALT это ⌥, CTRL это ⌃. Включить или выключить сочетание можно в строке меню."
+
+msgid "Search chats"
+msgstr "Поиск по чатам"
+
+msgid "Search plugins"
+msgstr "Поиск плагинов"
+
+msgid "Secrets, memory, network, AI, the agent and chat history: what the assistant needs to work."
+msgstr "Секреты, память, сеть, ИИ, агент и история чатов: то, без чего ассистент не работает."
+
+msgid "Security (category)"
+msgstr "Безопасность"
+
+msgid "See your screen"
+msgstr "Видеть экран"
+
+msgid "Send events to other plugins"
+msgstr "Отправлять события другим плагинам"
+
+msgid "Service URL"
+msgstr "Адрес сервиса"
+
+msgid "Settings"
+msgstr "Настройки"
+
+msgid "Settings were not saved"
+msgstr "Настройки не сохранились"
+
+msgid "Sharper"
+msgstr "Острее"
+
+msgid "Shortcut"
+msgstr "Сочетание клавиш"
+
+msgid "Show notifications"
+msgstr "Показывать уведомления"
+
+msgid "Side"
+msgstr "Сбоку"
+
+msgid "Size and shape"
+msgstr "Размер и форма"
+
+msgid "Skip"
+msgstr "Пропустить"
+
+msgid "Skip for now"
+msgstr "Пока пропустить"
+
+msgid "Skip recognition when nobody is talking"
+msgstr "Не распознавать, когда никто не говорит"
+
+msgid "Small"
+msgstr "Мелкий"
+
+msgid "Small cards in the Today column. Add a ready-made one, or ask the assistant for your own, like “a block with my tasks and the weather”."
+msgstr "Маленькие карточки в колонке «Сегодня». Добавьте готовую или попросите ассистента сделать свою, например «блок с моими задачами и погодой»."
+
+msgid "Smart home (category)"
+msgstr "Умный дом"
+
+msgid "Some changes take effect after Vynkor restarts."
+msgstr "Часть изменений вступит в силу после перезапуска Vynkor."
+
+msgid "Some devices can't be shown"
+msgstr "Некоторые устройства не удаётся показать"
+
+msgid "Some texts change once they are shown again"
+msgstr "Часть надписей сменится, когда появится снова"
+
+msgid "Something went wrong"
+msgstr "Что-то пошло не так"
+
+msgid "Sounds"
+msgstr "Звуки"
+
+msgid "Spacing"
+msgstr "Отступы"
+
+msgid "Speaking…"
+msgstr "Говорю…"
+
+msgid "Speech"
+msgstr "Речь"
+
+msgid "Sphere"
+msgstr "Сфера"
+
+msgid "Start and stop plugins"
+msgstr "Запускать и останавливать плагины"
+
+msgid "Start apps"
+msgstr "Запускать приложения"
+
+msgid "Start one with + or just talk on Home."
+msgstr "Начните новый кнопкой + или просто поговорите на главной."
+
+msgid "Start with the basics"
+msgstr "Начните с основы"
+
+msgid "Step {} of {}"
+msgstr "Шаг {} из {}"
+
+msgid "Stopped"
+msgstr "Остановлено"
+
+msgid "Store"
+msgstr "Магазин"
+
+msgid "Stream audio (microphone or speakers)"
+msgstr "Передавать звук (микрофон или динамики)"
+
+msgid "System"
+msgstr "Системный"
+
+msgid "System (category)"
+msgstr "Система"
+
+msgid "Tap the circle to talk"
+msgstr "Нажмите на кнопку, чтобы говорить"
+
+msgid "Test again"
+msgstr "Проверить ещё раз"
+
+msgid "Testing your assistant"
+msgstr "Проверяем ассистента"
+
+msgid "Text chat"
+msgstr "Текстовый чат"
+
+msgid "Text size"
+msgstr "Размер текста"
+
+msgid "The URL must start with http:// or https://"
+msgstr "Адрес должен начинаться с http:// или https://"
+
+msgid "The assistant and its plugins run here; phones and other computers connect to it."
+msgstr "Ассистент и его плагины работают здесь; телефоны и другие компьютеры подключаются к нему."
+
+msgid "The assistant isn't running"
+msgstr "Ассистент не работает"
+
+msgid "The assistant needs a few plugins: secrets, database, network, AI, vector memory, agent and chat history. They come from the Vynkor plugin store, signed and checked before they are installed. Vynkor restarts once to start them."
+msgstr "Ассистенту нужны несколько плагинов: секреты, база данных, сеть, ИИ, векторная память, агент и история чатов. Они берутся из магазина плагинов Vynkor, подписаны и проверяются перед установкой. Чтобы их запустить, Vynkor один раз перезапустится."
+
+msgid "The background app is not started. Start Vynkor again, then try once more."
+msgstr "Фоновое приложение не запущено. Запустите Vynkor снова и повторите."
+
+msgid "The conversation is removed from the host. This cannot be undone."
+msgstr "Разговор удалится с хоста. Отменить это нельзя."
+
+msgid "The host cannot be reached."
+msgstr "Хост недоступен."
+
+msgid "The link was not created"
+msgstr "Ссылка не создана"
+
+msgid "The store could not be loaded."
+msgstr "Магазин не загрузился."
+
+msgid "The store did not answer"
+msgstr "Магазин не ответил"
+
+msgid "The store is empty."
+msgstr "Магазин пуст."
+
+msgid "The whole palette follows this color"
+msgstr "Вся палитра строится от этого цвета"
+
+msgid "Thinking"
+msgstr "Думаю"
+
+msgid "Thinking…"
+msgstr "Думаю…"
+
+msgid "This computer"
+msgstr "Этот компьютер"
+
+msgid "This computer is paired with the host. Restart Vynkor to connect."
+msgstr "Компьютер привязан к хосту. Перезапустите Vynkor, чтобы подключиться."
+
+msgid "This computer is the host"
+msgstr "Этот компьютер — хост"
+
+msgid "This computer talks to the assistant on a host. Pair it from the Devices screen of the host."
+msgstr "Этот компьютер говорит с ассистентом на хосте. Привяжите его на экране «Устройства» хоста."
+
+msgid "This device has no permission for that. On the host, open Devices and check what it may do."
+msgstr "У этого устройства нет на это прав. На хосте откройте «Устройства» и проверьте, что ему разрешено."
+
+msgid "This device talks to an assistant that runs on another computer"
+msgstr "Это устройство говорит с ассистентом, который работает на другом компьютере"
+
+msgid "This device · {}"
+msgstr "Это устройство · {}"
+
+msgid "This week"
+msgstr "На этой неделе"
+
+msgid "Today"
+msgstr "Сегодня"
+
+msgid "Today column"
+msgstr "Колонка «Сегодня»"
+
+msgid "Try again"
+msgstr "Повторить"
+
+msgid "Try asking"
+msgstr "Спросите"
+
+msgid "Try other words."
+msgstr "Попробуйте другие слова."
+
+msgid "Turns your voice into text"
+msgstr "Превращает голос в текст"
+
+msgid "Type, or talk on Home"
+msgstr "Напишите или поговорите на главной"
+
+msgid "Undo"
+msgstr "Отменить"
+
+msgid "Undone: {}"
+msgstr "Отменено: {}"
+
+msgid "Unpacking voice models…"
+msgstr "Распаковываю голосовые модели…"
+
+msgid "Untitled chat"
+msgstr "Чат без названия"
+
+msgid "Update"
+msgstr "Обновить"
+
+msgid "Use saved keys and passwords"
+msgstr "Пользоваться сохранёнными ключами и паролями"
+
+msgid "Use the AI"
+msgstr "Пользоваться ИИ"
+
+msgid "Use the assistant that already runs on another computer. You will need its pairing link."
+msgstr "Пользоваться ассистентом, который уже работает на другом компьютере. Понадобится его ссылка для привязки."
+
+msgid "User"
+msgstr "Пользователь"
+
+msgid "Uses another computer"
+msgstr "Работает через другой компьютер"
+
+msgid "Utilities (category)"
+msgstr "Утилиты"
+
+msgid "Version"
+msgstr "Версия"
+
+msgid "View plugins"
+msgstr "Видеть плагины"
+
+msgid "Voice"
+msgstr "Голос"
+
+msgid "Voice (category)"
+msgstr "Голос"
+
+msgid "Voice button"
+msgstr "Кнопка голоса"
+
+msgid "Voice conversation"
+msgstr "Голосовой разговор"
+
+msgid "Voice: {}"
+msgstr "Голос: {}"
+
+msgid "Vynkor Desktop"
+msgstr "Vynkor Desktop"
+
+msgid "Vynkor asks the assistant to reply with OK, through the AI you just set up."
+msgstr "Vynkor попросит ассистента ответить «OK» через только что настроенный ИИ."
+
+msgid "Vynkor can't reach the network or the host. Check the connection and try again."
+msgstr "Vynkor не может достучаться до сети или хоста. Проверьте связь и повторите."
+
+msgid "Vynkor couldn't finish that. Try again; if it happens again, the details help find the cause."
+msgstr "Vynkor не смог это закончить. Повторите; если снова не выйдет, подробности помогут найти причину."
+
+msgid "Vynkor isn't running"
+msgstr "Vynkor не запущен"
+
+msgid "Vynkor starts or stops the plugins you changed after a restart."
+msgstr "Изменённые плагины Vynkor запустит или остановит после перезапуска."
+
+msgid "Vynkor's core has stopped. Restart Vynkor to start it again."
+msgstr "Ядро Vynkor остановилось. Перезапустите Vynkor, чтобы запустить его снова."
+
+msgid "Waiting for yes or no"
+msgstr "Жду «да» или «нет»"
+
+msgid "Welcome to Vynkor"
+msgstr "Добро пожаловать в Vynkor"
+
+msgid "What is this computer for?"
+msgstr "Для чего этот компьютер?"
+
+msgid "What it may do"
+msgstr "Права доступа"
+
+msgid "What the assistant can do right now. Turn one off to stop it."
+msgstr "Что ассистент умеет прямо сейчас. Выключите плагин, чтобы остановить его."
+
+msgid "What {} can do"
+msgstr "Что может {}"
+
+msgid "What's on today?"
+msgstr "Что у меня сегодня?"
+
+msgid "Working…"
+msgstr "Работаю…"
+
+msgid "Yesterday"
+msgstr "Вчера"
+
+msgid "Your assistant, on your own computers."
+msgstr "Ваш ассистент на ваших компьютерах."
+
+msgid "Your assistant, running on your own computers. Setting it up takes a minute."
+msgstr "Ваш ассистент работает на ваших компьютерах. Настройка займёт минуту."
+
+msgid "Your desktop may ask you to confirm the key."
+msgstr "Рабочий стол может попросить подтвердить сочетание."
+
+msgid "dock, glowing sphere"
+msgstr "док, светящаяся сфера"
+
+msgid "downloading"
+msgstr "загрузка"
+
+msgid "drawer, light or dark"
+msgstr "боковое меню, светлый или тёмный"
+
+msgid "failed"
+msgstr "сбой"
+
+msgid "just now"
+msgstr "только что"
+
+msgid "model name"
+msgstr "название модели"
+
+msgid "offline"
+msgstr "не в сети"
+
+msgid "online"
+msgstr "в сети"
+
+msgid "running"
+msgstr "работает"
+
+msgid "starting"
+msgstr "запускается"
+
+msgid "starts when needed"
+msgstr "запустится по запросу"
+
+msgid "stopped"
+msgstr "остановлен"
+
+msgid "working…"
+msgstr "работаю…"
+
+msgid "{} d ago"
+msgstr "{} дн назад"
+
+msgid "{} h ago"
+msgstr "{} ч назад"
+
+msgid "{} logs"
+msgstr "Журнал {}"
+
+msgid "{} min ago"
+msgstr "{} мин назад"
+
+msgid "{} needs permission to:"
+msgstr "{} просит разрешение:"
+
+msgid "{}, undoing it also undoes the newer ones"
+msgstr "{}, отмена откатит и более новые"
+
+msgid "{n} entry unreadable"
+msgid_plural "{n} entries unreadable"
+msgstr[0] "{n} запись не читается"
+msgstr[1] "{n} записи не читаются"
+msgstr[2] "{n} записей не читаются"
+
+msgid "{n} plugin"
+msgid_plural "{n} plugins"
+msgstr[0] "{n} плагин"
+msgstr[1] "{n} плагина"
+msgstr[2] "{n} плагинов"
+
+msgid "{n} plugin: new skills for the assistant"
+msgid_plural "{n} plugins: new skills for the assistant"
+msgstr[0] "{n} плагин: новые умения для ассистента"
+msgstr[1] "{n} плагина: новые умения для ассистента"
+msgstr[2] "{n} плагинов: новые умения для ассистента"
+
+msgid "Own key"
+msgstr "Свой ключ"
+
+msgid "Account"
+msgstr "Аккаунт"
+
+msgid "Opening the browser..."
+msgstr "Открываю браузер..."
+
+msgid "Sign in with Google"
+msgstr "Войти через Google"
+
+msgid "Finish in the browser: sign in with Google and confirm this code. The app signs in by itself."
+msgstr "Закончите в браузере: войдите через Google и подтвердите этот код. Приложение войдёт само."
+
+msgid "Open the browser again"
+msgstr "Открыть браузер снова"
+
+msgid "credits"
+msgstr "кредитов"
+
+msgid "Use Vynkor AI and test"
+msgstr "Включить Vynkor AI и проверить"
+
+msgid "Use Vynkor AI for the assistant"
+msgstr "Включить Vynkor AI для ассистента"
+
+msgid "Sign out"
+msgstr "Выйти"
+
+msgid "Vynkor account"
+msgstr "Аккаунт Vynkor"
+
+msgid "Accounts are not available in this build. Set VYNKOR_CLOUD_URL to the address of a Vynkor server and restart."
+msgstr "В этой сборке аккаунтов нет. Укажите в VYNKOR_CLOUD_URL адрес сервера Vynkor и перезапустите."
+
+msgid "The assistant now uses Vynkor AI. Restart Vynkor to apply."
+msgstr "Теперь ассистент работает на Vynkor AI. Перезапустите Vynkor, чтобы применить."
+
+msgid "{} until {}"
+msgstr "{} до {}"
+
+msgid "{} has ended"
+msgstr "{}: срок закончился"
+
+msgid "This period: {}, {} tokens, {} credits"
+msgstr "За период: {}, {} токенов, {} кредитов"
+
+msgid "The Vynkor server is not reachable. Check the internet and try again"
+msgstr "Сервер Vynkor недоступен. Проверьте интернет и попробуйте снова"
+
+msgid "This computer was signed out on the site. Sign in again"
+msgstr "Этот компьютер отключён на сайте. Войдите снова"
+
+msgid "Vynkor accounts are not set up in this build"
+msgstr "В этой сборке аккаунты Vynkor не настроены"
+
+msgid "The Vynkor server gave an unexpected answer"
+msgstr "Сервер Vynkor ответил непонятно"
+
+msgid "The sign-in expired. Start again"
+msgstr "Время входа вышло. Начните заново"
+
+msgid "The sign-in was cancelled on the site"
+msgstr "Вход отменён на сайте"
+
+msgid "Sign in first"
+msgstr "Сначала войдите"
+
+msgid "Sign in to your Vynkor account first"
+msgstr "Сначала войдите в аккаунт Vynkor"
+
+msgid "This Vynkor account is blocked. Write to support."
+msgstr "Этот аккаунт Vynkor заблокирован. Напишите в поддержку."
+
+msgid "The free Vynkor AI credits are used up. Choose a plan or a top-up in Settings → Account."
+msgstr "Бесплатные кредиты Vynkor AI закончились. Выберите тариф или пополнение в Настройки → Аккаунт."
+
+msgid "≈ {n} answer"
+msgid_plural "≈ {n} answers"
+msgstr[0] "≈ {n} ответ"
+msgstr[1] "≈ {n} ответа"
+msgstr[2] "≈ {n} ответов"
+
+msgid "{n} request"
+msgid_plural "{n} requests"
+msgstr[0] "{n} запрос"
+msgstr[1] "{n} запроса"
+msgstr[2] "{n} запросов"
+
+msgid "Vynkor AI answers without your own API key: sign in with Google and the assistant just works. Plans and payment are on the Vynkor site."
+msgstr "Vynkor AI отвечает без своего API-ключа: войдите через Google, и ассистент сразу работает. Тарифы и оплата — на сайте Vynkor."
+
+msgid "Plans and payment"
+msgstr "Тарифы и оплата"
+
+msgid "Buy credits"
+msgstr "Докупить кредиты"
+
+msgid "Plans"
+msgstr "Тарифы"
+
+msgid "Credits are running out: {} left. Buy more on the site."
+msgstr "Кредиты заканчиваются: осталось {}. Докупите на сайте."
+
+msgid "Plans, top-ups, payments and connected devices are managed on the site."
+msgstr "Тарифы, пополнения, платежи и подключённые устройства — на сайте."
+
+msgid "Credits by day. Hover a day to see it."
+msgstr "Кредиты по дням. Наведите на день, чтобы увидеть подробности."
+
+msgid "Usage, last 14 days"
+msgstr "Расход за 14 дней"
+
+msgid "No requests yet. Ask the assistant something with Vynkor AI on, and the requests show up here."
+msgstr "Запросов пока нет. Спросите ассистента что-нибудь с включённым Vynkor AI, и запросы появятся здесь."
+
+msgid "Latest requests"
+msgstr "Последние запросы"
+
+msgid "Cached input is the part of the chat the model has seen already: it costs about 50 times less. One credit is $0.0001 of the model's cost."
+msgstr "Вход из кэша — часть чата, которую модель уже видела: она стоит примерно в 50 раз дешевле. Один кредит — $0.0001 стоимости модели."
+
+msgid "requests"
+msgstr "запросов"
+
+msgid "tokens in"
+msgstr "токенов на входе"
+
+msgid "of them from the cache"
+msgstr "из них из кэша"
+
+msgid "tokens out"
+msgstr "токенов на выходе"
+
+msgid "credits spent"
+msgstr "кредитов потрачено"
+
+msgid "{}: {}, {} credits"
+msgstr "{}: {}, {} кредитов"
+
+msgid "{} in · {} cached · {} out"
+msgstr "вход {} · из кэша {} · выход {}"
+
+msgid "Cloud server"
+msgstr "Облачный сервер"
+
+msgid "Running"
+msgstr "Работает"
+
+msgid "Status unknown"
+msgstr "Состояние неизвестно"
+
+msgid "Status unavailable"
+msgstr "Статус недоступен"
+
+msgid "Ready to create"
+msgstr "Можно создать"
+
+msgid "Your plan does not include a server"
+msgstr "В тариф не входит сервер"
+
+msgid "{} MB RAM · {}% CPU · {} MB disk"
+msgstr "{} МБ ОЗУ · {}% ЦП · {} МБ на диске"
+
+msgid "Manage on website"
+msgstr "Управлять на сайте"
+
+msgid "Connect this desktop"
+msgstr "Подключить компьютер"
+
+msgid "Server saved. Restart Vynkor to connect."
+msgstr "Сервер сохранён. Перезапустите Vynkor для подключения."
+
+msgid "Create and copy a one-time link on the server page. Connecting switches this desktop to client mode after restart."
+msgstr "Создайте и скопируйте одноразовую ссылку на странице сервера. После перезапуска приложение перейдёт в режим клиента."
+
+msgid "The app gave an unexpected answer"
+msgstr "Приложение вернуло неожиданный ответ"
+
+msgid "Back to plugins"
+msgstr "К списку плагинов"
+
+msgid "Capabilities"
+msgstr "Возможности"
+
+msgid "Declared permissions"
+msgstr "Запрашиваемые права"
+
+msgid "No permissions listed in the catalog."
+msgstr "В каталоге нет списка прав."
+
+msgid "No permissions reported."
+msgstr "Нет данных о правах."
+
+msgid "Plugin operation failed"
+msgstr "Не удалось выполнить действие"
+
+msgid "Recent logs"
+msgstr "Последние записи журнала"
+
+msgid "Refresh logs and usage"
+msgstr "Обновить журнал и статистику"
+
+msgid "Start"
+msgstr "Запустить"
+
+msgid "Status"
+msgstr "Состояние"
+
+msgid "Stop"
+msgstr "Остановить"
+
+msgid "The kernel does not report per-plugin call counts."
+msgstr "Ядро не передаёт счётчики обращений по плагинам."
+
+msgid "The kernel has no usage samples for this plugin."
+msgstr "Ядро пока не передало статистику для этого плагина."
+
+msgid "Topics"
+msgstr "Темы"
+
+msgid "Usage"
+msgstr "Использование"
+
+msgid "Versions"
+msgstr "Версии"
+
+msgid "Plugin catalog"
+msgstr "Каталог плагинов"
+
+msgid "Find tools for your assistant, from weather and calendars to smart home and automation."
+msgstr "Инструменты для ассистента: погода, календари, умный дом и автоматизация."
+
+msgid "Clear search"
+msgstr "Очистить поиск"
+
+msgid "Refresh catalog"
+msgstr "Обновить каталог"
+
+msgid "Beta"
+msgstr "Бета"
+
+msgid "Replaced"
+msgstr "Заменён"
+
+msgid "Version {}"
+msgstr "Версия {}"
+
+msgid "Home (plugin name)"
+msgstr "Умный дом"
+
+msgid "Lights, plugs, covers and locks on ESPHome, Tasmota and Zigbee"
+msgstr "Свет, розетки, шторы и замки на ESPHome, Tasmota и Zigbee"
+
+msgid "Presence (plugin name)"
+msgstr "Кто дома"
+
+msgid "Knows who came home by their phone on the Wi-Fi"
+msgstr "Узнаёт, кто пришёл домой, по телефону в Wi-Fi"
+
+msgid "Talks to MQTT devices: sensors, relays, firmware updates"
+msgstr "Говорит с MQTT-устройствами: датчики, реле, обновления прошивки"
+
+msgid "Email (plugin name)"
+msgstr "Почта"
+
+msgid "Reads your inbox and sends mail"
+msgstr "Читает входящие и отправляет письма"
+
+msgid "Calendar (plugin name)"
+msgstr "Календарь"
+
+msgid "Events, reminders, repeats; imports .ics"
+msgstr "События, напоминания, повторы; импорт .ics"
+
+msgid "Tasks (plugin name)"
+msgstr "Задачи"
+
+msgid "To-do lists with due dates and tags"
+msgstr "Списки дел со сроками и тегами"
+
+msgid "Notes (plugin name)"
+msgstr "Заметки"
+
+msgid "Quick notes you can search later"
+msgstr "Быстрые заметки с поиском"
+
+msgid "Contacts (plugin name)"
+msgstr "Контакты"
+
+msgid "Names, phones and emails the assistant can use"
+msgstr "Имена, телефоны и почты, которыми пользуется ассистент"
+
+msgid "Your Telegram account: read, search and send messages"
+msgstr "Ваш аккаунт Telegram: читать, искать и отправлять сообщения"
+
+msgid "Telegram Bot (plugin name)"
+msgstr "Telegram-бот"
+
+msgid "Talk to your assistant from Telegram, by text or voice"
+msgstr "Пишите или говорите ассистенту прямо из Telegram"
+
+msgid "Media (plugin name)"
+msgstr "Плеер"
+
+msgid "Play, pause, skip and volume in any player"
+msgstr "Пуск, пауза, следующий трек и громкость в любом плеере"
+
+msgid "Library (plugin name)"
+msgstr "Медиатека"
+
+msgid "Finds your music, photos and videos"
+msgstr "Находит вашу музыку, фото и видео"
+
+msgid "Capture (plugin name)"
+msgstr "Снимок экрана"
+
+msgid "Screenshots, screen recording, text from images"
+msgstr "Скриншоты, запись экрана, текст с картинок"
+
+msgid "System (plugin name)"
+msgstr "Система"
+
+msgid "Battery, volume, brightness, lock and power"
+msgstr "Батарея, громкость, яркость, блокировка и питание"
+
+msgid "Launcher (plugin name)"
+msgstr "Запуск приложений"
+
+msgid "Opens apps and Steam games by name"
+msgstr "Открывает приложения и игры Steam по названию"
+
+msgid "Windows (plugin name)"
+msgstr "Окна"
+
+msgid "Focus, move, maximize and close windows"
+msgstr "Переключает, двигает, разворачивает и закрывает окна"
+
+msgid "Files (plugin name)"
+msgstr "Файлы"
+
+msgid "Reads and tidies files in folders you allow"
+msgstr "Читает и раскладывает файлы в папках, которые вы разрешили"
+
+msgid "Clipboard (plugin name)"
+msgstr "Буфер обмена"
+
+msgid "Copy, paste and clipboard history"
+msgstr "Копировать, вставить и история буфера"
+
+msgid "Browser (plugin name)"
+msgstr "Браузер"
+
+msgid "Opens and reads tabs in your own browser"
+msgstr "Открывает и читает вкладки в вашем браузере"
+
+msgid "Wi-Fi and Bluetooth (plugin name)"
+msgstr "Wi-Fi и Bluetooth"
+
+msgid "Connect networks and pair headphones"
+msgstr "Подключает сети и наушники"
+
+msgid "Hotkeys (plugin name)"
+msgstr "Горячие клавиши"
+
+msgid "A key to start talking, and your own shortcuts"
+msgstr "Клавиша, чтобы заговорить, и свои сочетания"
+
+msgid "Keyboard and mouse (plugin name)"
+msgstr "Клавиатура и мышь"
+
+msgid "Types and clicks for you, each step confirmed"
+msgstr "Печатает и кликает за вас, каждый шаг с подтверждением"
+
+msgid "App control (plugin name)"
+msgstr "Управление приложениями"
+
+msgid "Presses buttons and fills fields in other apps"
+msgstr "Нажимает кнопки и заполняет поля в других приложениях"
+
+msgid "Notifications (plugin name)"
+msgstr "Уведомления"
+
+msgid "Desktop alerts, spoken alerts and pushes to your phone"
+msgstr "Уведомления на экране, голосом и пуши на телефон"
+
+msgid "Backup (plugin name)"
+msgstr "Резервная копия"
+
+msgid "Encrypted backups to WebDAV or S3"
+msgstr "Зашифрованные копии в WebDAV или S3"
+
+msgid "Automations (plugin name)"
+msgstr "Автоматизации"
+
+msgid "When this happens, do that"
+msgstr "Когда случилось одно — сделать другое"
+
+msgid "Scheduler (plugin name)"
+msgstr "Расписание"
+
+msgid "Timers and repeating jobs"
+msgstr "Таймеры и повторяющиеся дела"
+
+msgid "Weather (plugin name)"
+msgstr "Погода"
+
+msgid "Weather now and for the week, no key needed"
+msgstr "Погода сейчас и на неделю, без ключей"
+
+msgid "News feeds (plugin name)"
+msgstr "Новостные ленты"
+
+msgid "Follows RSS feeds and tells you what is new"
+msgstr "Следит за RSS и рассказывает, что нового"
+
+msgid "Web search (plugin name)"
+msgstr "Поиск в интернете"
+
+msgid "Searches the web through Brave or Tavily"
+msgstr "Ищет в интернете через Brave или Tavily"
+
+msgid "Uptime (plugin name)"
+msgstr "Проверка сайтов"
+
+msgid "Checks your sites and warns when one is down"
+msgstr "Проверяет сайты и предупреждает, если упал"
+
+msgid "Metrics (plugin name)"
+msgstr "Нагрузка"
+
+msgid "CPU, memory, disk and battery over time"
+msgstr "Процессор, память, диск и батарея во времени"
+
+msgid "Issues, pull requests and CI runs"
+msgstr "Задачи, pull request и сборки"
+
+msgid "AI (plugin name)"
+msgstr "ИИ"
+
+msgid "Connects any model: Vynkor AI, your key or a local one"
+msgstr "Подключает любую модель: Vynkor AI, ваш ключ или локальную"
+
+msgid "Agent (plugin name)"
+msgstr "Агент"
+
+msgid "Does tasks of several steps using other plugins"
+msgstr "Делает задачи в несколько шагов с помощью других плагинов"
+
+msgid "Speech (plugin name)"
+msgstr "Голос"
+
+msgid "Hears you and speaks back, on your computer or in the cloud"
+msgstr "Слышит вас и отвечает голосом, на компьютере или в облаке"
+
+msgid "Document search (plugin name)"
+msgstr "Поиск по документам"
+
+msgid "Finds things in your notes, documents and PDFs by meaning"
+msgstr "Находит нужное в заметках, документах и PDF по смыслу"
+
+msgid "Chats (plugin name)"
+msgstr "Чаты"
+
+msgid "Conversation history shared by all your devices"
+msgstr "История разговоров, общая для всех устройств"
+
+msgid "Voice service (plugin name)"
+msgstr "Голосовая служба"
+
+msgid "An always-on voice assistant without a window"
+msgstr "Ассистент, который всегда слушает, без окна"
+
+msgid "Secrets (plugin name)"
+msgstr "Секреты"
+
+msgid "Keeps passwords and API keys encrypted"
+msgstr "Хранит пароли и ключи зашифрованными"
+
+msgid "Database (plugin name)"
+msgstr "База данных"
+
+msgid "Storage for other plugins"
+msgstr "Хранилище для других плагинов"
+
+msgid "Vector DB (plugin name)"
+msgstr "Векторная база"
+
+msgid "Search by meaning for other plugins"
+msgstr "Поиск по смыслу для других плагинов"
+
+msgid "Sync (plugin name)"
+msgstr "Синхронизация"
+
+msgid "Keeps settings the same on every device"
+msgstr "Держит настройки одинаковыми на всех устройствах"
+
+msgid "Sync Client (plugin name)"
+msgstr "Клиент синхронизации"
+
+msgid "The device side of sync"
+msgstr "Сторона устройства для синхронизации"
+
+msgid "Network (plugin name)"
+msgstr "Сеть"
+
+msgid "Safe internet access for other plugins"
+msgstr "Безопасный выход в интернет для других плагинов"
+
+msgid "Microphone (plugin name)"
+msgstr "Микрофон"
+
+msgid "Records sound for other plugins"
+msgstr "Записывает звук для других плагинов"
+
+msgid "Sound (plugin name)"
+msgstr "Звук"
+
+msgid "Plays sound for other plugins"
+msgstr "Воспроизводит звук для других плагинов"
+
+msgid "STT (old) (plugin name)"
+msgstr "Распознавание (старое)"
+
+msgid "Replaced by Speech"
+msgstr "Заменён плагином «Голос»"
+
+msgid "TTS (old) (plugin name)"
+msgstr "Озвучка (старая)"
+
+msgid "Agent request"
+msgstr "Запрос агента"
+
+msgid "You asked: {}"
+msgstr "Ваш запрос — {}"
+
+msgid "Requested action: {}"
+msgstr "Действие агента — {}"
+
+msgid "Allow once"
+msgstr "Разрешить один раз"
+
+msgid "Create a note"
+msgstr "Создать заметку"
+
+msgid "Edit a note"
+msgstr "Изменить заметку"
+
+msgid "Delete a note"
+msgstr "Удалить заметку"
+
+msgid "Create a task"
+msgstr "Создать задачу"
+
+msgid "Edit a task"
+msgstr "Изменить задачу"
+
+msgid "Complete a task"
+msgstr "Завершить задачу"
+
+msgid "Delete a task"
+msgstr "Удалить задачу"
+
+msgid "Incomplete agent request"
+msgstr "Агент прислал неполный запрос"
+
+msgid "Local network"
+msgstr "Локальная сеть"
+
+msgid "On demand"
+msgstr "По запросу"
+
+msgid "Needs attention"
+msgstr "Неактивные"
+
+msgid "No plugins match this filter."
+msgstr "В этой группе пока нет плагинов."
+
+msgid "Scan with your phone camera or continue in the browser. Confirm the same code to link this computer."
+msgstr "Сканируйте QR-код камерой телефона или продолжите в браузере. Сверьте код и подтвердите привязку компьютера."
+
+msgid "Starts the configured relay. Keep this PC online. Cloudflare terminates TLS."
+msgstr "Запустится настроенный Relay. Оставьте ПК включённым. Cloudflare расшифровывает трафик при передаче."
+
+msgid "Connect the phone and this computer to the same network."
+msgstr "Подключите телефон и компьютер к одной сети."
+
+msgid "Set up Vynkor Relay on this computer or choose Local network."
+msgstr "Настройте Vynkor Relay на этом ПК или выберите локальную сеть."
+
+msgid "Could not start Vynkor Relay. Check the user service or choose Local network."
+msgstr "Не удалось запустить Vynkor Relay. Проверьте службу или выберите локальную сеть."
+
+msgid "Invalid Vynkor verification link"
+msgstr "Некорректная ссылка для входа в Vynkor"
+
+msgid "Could not reach Desktop"
+msgstr "Нет связи с Vynkor Desktop"
+
+msgid "Link account"
+msgstr "Привязать аккаунт"
+
+msgid "Link this computer to Vynkor Cloud in your browser or scan a QR code with your phone."
+msgstr "Привяжите компьютер к Vynkor Cloud через браузер или отсканируйте QR-код телефоном."
+
+msgid "Scan in Vynkor on your phone. One use only. Expires in {}."
+msgstr "Отсканируйте в приложении Vynkor. Одноразовый код действует ещё {}."
+
+msgid "Agent approvals"
+msgstr "Запросы агента"
+
+msgid "Allowed"
+msgstr "Разрешено"
+
+msgid "Awaiting approval"
+msgstr "Ожидает решения"
+
+msgid "Allowed, action failed"
+msgstr "Разрешено, ошибка действия"
+
+msgid "Decision unknown"
+msgstr "Решение неизвестно"
+
+msgid "Approval history unavailable"
+msgstr "История запросов недоступна"
+
+msgid "Some requests could not be loaded"
+msgstr "Часть запросов не загрузилась"
+
+msgid "No approvals in the last 12 tasks"
+msgstr "В последних 12 задачах запросов нет"
+
+msgid "Last 12 tasks on this host"
+msgstr "Последние 12 задач этого сервера"
+
+msgid "Approvals"
+msgstr "Запросы"
+
+msgid "Cancel recording"
+msgstr "Отменить запись"
+
+msgid "Runtime status unavailable"
+msgstr "Состояние плагина недоступно"
+
+msgid "Installed · Check Settings → Plugins"
+msgstr "Установлен · Проверьте «Настройки → Плагины»"
+
+msgid "This scenario needs {}. Install from the Store or check Settings → Plugins."
+msgstr "Для сценария нужны {}. Установите их из каталога или проверьте «Настройки → Плагины»."
+
+msgid "Voice server"
+msgstr "Сервер голоса"
+
+msgid "Answers are not read out: enter the address of your own server. OpenAI itself is not supported, it shuts down its speech models on January 6, 2027."
+msgstr "Ответы не озвучиваются: укажите адрес своего сервера. Сам OpenAI не поддерживается: 6 января 2027 года он отключает модели озвучки."

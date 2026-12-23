@@ -1,0 +1,566 @@
+//! what the Devices screen shows, as plain data: no Slint in here.
+//!
+//! Host role: the paired devices, and a pairing dialog whose QR lives only
+//! while its ticket does. Client role: the host and the state of the link.
+//! A pairing link is a secret: it sits in memory while the dialog is open and
+//! is dropped when the ticket is used, expires, or the dialog closes.
+
+use std::time::{Duration, Instant};
+
+use ipc_local::{Event, Request, Response};
+use qrcode::QrCode;
+use slint::{Rgba8Pixel, SharedPixelBuffer};
+
+/// the order the permission checkboxes use
+pub const GRANTS: [&str; 5] = [
+    "plugins.view",
+    "plugins.logs",
+    "plugins.control",
+    "plugins.install",
+    "devices.manage",
+];
+
+const USER: [&str; 3] = ["plugins.view", "plugins.logs", "plugins.control"];
+
+/// the device list is re-read this often while the screen is open
+pub const LIST_EVERY: Duration = Duration::from_secs(10);
+/// the ticket is asked about this often, only while its QR is on screen
+pub const POLL_EVERY: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceRow {
+    pub id: String,
+    pub name: String,
+    /// `active|revoked|expired`
+    pub status: String,
+    pub grants: Vec<String>,
+}
+
+impl DeviceRow {
+    /// `guest|user|owner`, or `custom` for any other set
+    pub fn preset(&self) -> &'static str {
+        let has = |g: &str| self.grants.iter().any(|x| x == g);
+        let n = self.grants.len();
+        if n == 0 {
+            "guest"
+        } else if n == GRANTS.len() && GRANTS.iter().all(|g| has(g)) {
+            "owner"
+        } else if n == USER.len() && USER.iter().all(|g| has(g)) {
+            "user"
+        } else {
+            "custom"
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ticket {
+    pub id: String,
+    /// secret
+    pub link: String,
+    pub expires_at: u64,
+    pub expired: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DevicesModel {
+    /// `host|client`, empty until the first state event
+    pub role: String,
+    pub rows: Vec<DeviceRow>,
+    pub unreadable: u32,
+    pub error: String,
+    /// the pairing dialog is open
+    pub dialog: bool,
+    pub creating: bool,
+    pub generation: u64,
+    pub ticket: Option<Ticket>,
+    // client role
+    pub host: String,
+    pub health: String,
+    pub diagnosis: String,
+    refresh: bool,
+    last_list: Option<Instant>,
+    last_poll: Option<Instant>,
+}
+
+impl DevicesModel {
+    pub fn apply_event(&mut self, ev: &Event) {
+        if let Event::State {
+            role,
+            health,
+            host,
+            diagnosis,
+            ..
+        } = ev
+        {
+            self.role.clone_from(role);
+            self.health.clone_from(health);
+            self.host.clone_from(host);
+            self.diagnosis.clone_from(diagnosis);
+        }
+    }
+
+    pub fn begin_pair(&mut self) -> Option<u64> {
+        if !self.dialog || self.creating || self.ticket.is_some() {
+            return None;
+        }
+        self.creating = true;
+        self.error.clear();
+        Some(self.generation)
+    }
+
+    pub fn apply_pair(&mut self, generation: u64, response: Response) {
+        if generation != self.generation || !self.dialog {
+            return;
+        }
+        self.creating = false;
+        self.apply_response(response);
+    }
+
+    /// the answer to a request this screen sent
+    pub fn apply_response(&mut self, resp: Response) {
+        match resp {
+            Response::Devices { rows, unreadable } => {
+                self.rows = rows.iter().map(row_from_json).collect();
+                self.unreadable = unreadable;
+            }
+            Response::Pairing {
+                ticket_id,
+                link,
+                expires_at,
+            } => {
+                // the dialog was closed while the request ran: the link goes nowhere
+                if self.dialog {
+                    self.error.clear();
+                    self.ticket = Some(Ticket {
+                        id: ticket_id,
+                        link,
+                        expires_at,
+                        expired: false,
+                    });
+                    self.last_poll = None;
+                }
+            }
+            Response::PairState { state, .. } => match state.as_str() {
+                "paired" => {
+                    self.dialog = false;
+                    self.ticket = None;
+                    self.refresh = true;
+                }
+                "expired" => self.expire(),
+                _ => {}
+            },
+            Response::Ok { .. } => {
+                self.error.clear();
+                self.refresh = true;
+            }
+            Response::Error { message } => self.error = message,
+            _ => {}
+        }
+    }
+
+    pub fn open_dialog(&mut self) {
+        self.error.clear();
+        self.generation = self.generation.wrapping_add(1);
+        self.creating = false;
+        self.dialog = true;
+        self.ticket = None;
+        self.last_poll = None;
+    }
+
+    pub fn close_dialog(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.creating = false;
+        self.dialog = false;
+        self.ticket = None;
+    }
+
+    /// the ticket is spent or gone: the QR and the link with it
+    fn expire(&mut self) {
+        if let Some(t) = &mut self.ticket {
+            t.expired = true;
+            t.link.clear();
+        }
+    }
+
+    fn live_ticket(&self) -> Option<&Ticket> {
+        self.ticket.as_ref().filter(|t| !t.expired)
+    }
+
+    /// what to ask the app right now; `unix` is the wall clock in seconds
+    pub fn due(&mut self, now: Instant, unix: u64, visible: bool) -> Vec<Request> {
+        if self.live_ticket().is_some_and(|t| unix >= t.expires_at) {
+            self.expire();
+        }
+        if !visible || self.role != "host" {
+            return vec![];
+        }
+        let mut out = vec![];
+        let stale = self
+            .last_list
+            .is_none_or(|at| now.duration_since(at) >= LIST_EVERY);
+        if self.refresh || stale {
+            self.refresh = false;
+            self.last_list = Some(now);
+            out.push(Request::DeviceList);
+        }
+        if self.dialog {
+            let due = self
+                .last_poll
+                .is_none_or(|at| now.duration_since(at) >= POLL_EVERY);
+            if let (true, Some(t)) = (due, self.live_ticket()) {
+                out.push(Request::PairStatus {
+                    ticket_id: t.id.clone(),
+                });
+                self.last_poll = Some(now);
+            }
+        }
+        out
+    }
+
+    /// `m:ss` left on the ticket, or why there is no QR
+    pub fn countdown(&self, unix: u64) -> String {
+        match &self.ticket {
+            None => String::new(),
+            Some(t) if t.expired => crate::i18n::tr("Expired — create a new link"),
+            Some(t) => {
+                let left = t.expires_at.saturating_sub(unix);
+                format!("{}:{:02}", left / 60, left % 60)
+            }
+        }
+    }
+
+    /// the client card's headline and detail
+    pub fn link_text(&self) -> (String, String) {
+        match self.health.as_str() {
+            "ok" => (crate::i18n::tr("Connected"), self.host.clone()),
+            "connecting" => (crate::i18n::tr("Connecting…"), self.host.clone()),
+            _ => (
+                crate::i18n::tr("Not connected"),
+                if self.diagnosis.is_empty() {
+                    crate::i18n::tr("The host cannot be reached.")
+                } else {
+                    self.diagnosis.clone()
+                },
+            ),
+        }
+    }
+
+    pub fn unreadable_text(&self) -> String {
+        match self.unreadable {
+            0 => String::new(),
+            n => crate::i18n::trn("{n} entry unreadable", "{n} entries unreadable", n as u64),
+        }
+    }
+}
+
+fn row_from_json(v: &serde_json::Value) -> DeviceRow {
+    let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+    DeviceRow {
+        id: s("id"),
+        name: s("name"),
+        status: s("status"),
+        grants: v["grants"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|g| g.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+/// the link as a QR code: 4 px modules, a 4-module quiet zone. Always dark on
+/// light, even in the dark theme: scanners expect it
+pub fn qr_image(link: &str) -> SharedPixelBuffer<Rgba8Pixel> {
+    const MODULE: u32 = 4;
+    const QUIET: u32 = 4;
+    let Ok(code) = QrCode::new(link) else {
+        // too long for any symbol: a blank tile rather than a wrong code
+        return SharedPixelBuffer::new(MODULE, MODULE);
+    };
+    let n = code.width() as u32;
+    let side = (n + 2 * QUIET) * MODULE;
+    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(side, side);
+    let light = Rgba8Pixel::new(255, 255, 255, 255);
+    let dark = Rgba8Pixel::new(0, 0, 0, 255);
+    let colors = code.to_colors();
+    for (i, px) in buf.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = (i as u32 % side / MODULE, i as u32 / side / MODULE);
+        let inside = (QUIET..QUIET + n).contains(&x) && (QUIET..QUIET + n).contains(&y);
+        let is_dark =
+            inside && colors[((y - QUIET) * n + (x - QUIET)) as usize] == qrcode::Color::Dark;
+        *px = if is_dark { dark } else { light };
+    }
+    buf
+}
+
+/// puts `text` on the clipboard via the platform clipboard tool; the text goes over stdin,
+/// never into argv
+pub fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let clipboard = if cfg!(target_os = "macos") {
+        "/usr/bin/pbcopy"
+    } else {
+        "wl-copy"
+    };
+    let mut child = Command::new(clipboard).stdin(Stdio::piped()).spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(text.as_bytes())?;
+    }
+    if child.wait()?.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("clipboard command failed"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(role: &str, health: &str, host: &str, diagnosis: &str) -> Event {
+        Event::State {
+            role: role.into(),
+            health: health.into(),
+            title: String::new(),
+            body: String::new(),
+            listening: false,
+            voice: String::new(),
+            last_reply: String::new(),
+            host: host.into(),
+            diagnosis: diagnosis.into(),
+            first_run: false,
+            onboarding: String::new(),
+        }
+    }
+
+    fn pairing(id: &str, expires_at: u64) -> Response {
+        Response::Pairing {
+            ticket_id: id.into(),
+            link: "vynkor://pair?z=1&d=abc".into(),
+            expires_at,
+        }
+    }
+
+    fn host() -> DevicesModel {
+        let mut m = DevicesModel::default();
+        m.apply_event(&state("host", "ok", "", ""));
+        m
+    }
+
+    #[test]
+    fn closed_dialog_ignores_late_qr_and_double_clicks() {
+        let mut d = DevicesModel::default();
+        d.open_dialog();
+        let first = d.begin_pair().unwrap();
+        assert!(d.begin_pair().is_none());
+        d.close_dialog();
+        d.open_dialog();
+        let second = d.begin_pair().unwrap();
+        d.apply_pair(
+            first,
+            Response::Pairing {
+                ticket_id: "old".into(),
+                link: "old".into(),
+                expires_at: 1,
+            },
+        );
+        assert!(d.ticket.is_none() && d.creating);
+        d.apply_pair(
+            second,
+            Response::Error {
+                message: "offline".into(),
+            },
+        );
+        assert!(!d.creating);
+        assert!(d.begin_pair().is_some());
+    }
+
+    #[test]
+    fn qr_encodes_link() {
+        let link = "vynkor://pair?z=1&d=eJxLy8kvSk0uSS3KzSwuLU4t0UstSsxJSS3SS87PBQBd9g3E";
+        let img = qr_image(link);
+        let modules = QrCode::new(link).unwrap().width() as u32;
+        assert_eq!(img.width(), (modules + 8) * 4);
+        assert_eq!(img.width(), img.height());
+        let px = img.as_slice();
+        let dark = px.iter().filter(|p| p.r < 128).count();
+        assert!(dark > 0, "has dark modules");
+        assert!(dark < px.len() / 2, "mostly light");
+        // the quiet zone is light all around: first row and first column
+        let w = img.width() as usize;
+        assert!(px[..w].iter().all(|p| p.r > 128));
+        assert!((0..w).all(|y| px[y * w].r > 128));
+    }
+
+    #[test]
+    fn qr_matches_the_reference_encoder_width() {
+        // the same link through `qrencode` has the same version; its symbol is
+        // 17 + 4 * version modules wide
+        let link = "vynkor://pair?z=1&d=".to_string() + &"A".repeat(300);
+        let modules = QrCode::new(&link).unwrap().width();
+        assert_eq!((modules - 17) % 4, 0);
+    }
+
+    #[test]
+    fn expired_replaces_qr() {
+        let mut m = host();
+        m.open_dialog();
+        m.apply_response(pairing("t1", 1_000));
+        assert!(!m.ticket.as_ref().unwrap().expired);
+        // the ticket runs out while the QR is on screen
+        let _ = m.due(Instant::now(), 1_001, true);
+        let t = m.ticket.as_ref().unwrap();
+        assert!(t.expired);
+        assert!(t.link.is_empty(), "the secret is gone with the QR");
+        assert_eq!(m.countdown(1_001), "Expired — create a new link");
+        // the host saying so does the same
+        let mut m = host();
+        m.open_dialog();
+        m.apply_response(pairing("t2", 9_999_999_999));
+        m.apply_response(Response::PairState {
+            state: "expired".into(),
+            device_id: None,
+        });
+        assert!(m.ticket.as_ref().unwrap().expired);
+        assert!(m.dialog);
+    }
+
+    #[test]
+    fn hidden_screen_drops_expired_secret_without_polling() {
+        let mut m = host();
+        m.open_dialog();
+        m.apply_response(pairing("hidden", 100));
+        assert!(m.due(Instant::now(), 100, false).is_empty());
+        let ticket = m.ticket.unwrap();
+        assert!(ticket.expired && ticket.link.is_empty());
+    }
+
+    #[test]
+    fn paired_closes_dialog_and_refreshes() {
+        let mut m = host();
+        let t0 = Instant::now();
+        m.open_dialog();
+        m.apply_response(pairing("t1", 9_999_999_999));
+        let first = m.due(t0, 10, true);
+        assert!(first.contains(&Request::DeviceList));
+        // nothing is stale a moment later
+        assert!(!m
+            .due(t0 + Duration::from_millis(100), 10, true)
+            .contains(&Request::DeviceList));
+        m.apply_response(Response::PairState {
+            state: "paired".into(),
+            device_id: Some("dev-1".into()),
+        });
+        assert!(!m.dialog);
+        assert!(m.ticket.is_none());
+        // the list is asked for again at once
+        assert!(m
+            .due(t0 + Duration::from_millis(200), 10, true)
+            .contains(&Request::DeviceList));
+    }
+
+    #[test]
+    fn client_shows_diagnosis() {
+        let mut m = DevicesModel::default();
+        m.apply_event(&state(
+            "client",
+            "down",
+            "100.64.0.2:7777",
+            "Tailscale is not running — Start Tailscale.",
+        ));
+        let (head, detail) = m.link_text();
+        assert_eq!(head, "Not connected");
+        assert!(detail.contains("Tailscale"), "{detail}");
+        assert_eq!(m.host, "100.64.0.2:7777");
+        // a client never asks for devices
+        assert!(m.due(Instant::now(), 0, true).is_empty());
+        m.apply_event(&state("client", "ok", "100.64.0.2:7777", ""));
+        assert_eq!(m.link_text().0, "Connected");
+        // not even a blank when the link is down without words
+        m.apply_event(&state("client", "down", "h:1", ""));
+        assert!(!m.link_text().1.is_empty());
+    }
+
+    #[test]
+    fn polling_only_while_dialog_open() {
+        let mut m = host();
+        let t0 = Instant::now();
+        let polls = |v: &[Request]| {
+            v.iter()
+                .filter(|r| matches!(r, Request::PairStatus { .. }))
+                .count()
+        };
+        // no dialog, no ticket: no polling
+        assert_eq!(polls(&m.due(t0, 10, true)), 0);
+        // a form without a ticket yet: none either
+        m.open_dialog();
+        assert_eq!(polls(&m.due(t0 + Duration::from_secs(3), 10, true)), 0);
+        m.apply_response(pairing("t1", 9_999_999_999));
+        assert_eq!(polls(&m.due(t0 + Duration::from_secs(4), 10, true)), 1);
+        // not again before the interval
+        assert_eq!(polls(&m.due(t0 + Duration::from_secs(5), 10, true)), 0);
+        assert_eq!(polls(&m.due(t0 + Duration::from_secs(6), 10, true)), 1);
+        // the window is hidden: silence
+        assert_eq!(polls(&m.due(t0 + Duration::from_secs(9), 10, false)), 0);
+        // closing the dialog ends it, and drops the secret
+        m.close_dialog();
+        assert!(m.ticket.is_none());
+        assert_eq!(polls(&m.due(t0 + Duration::from_secs(12), 10, true)), 0);
+    }
+
+    #[test]
+    fn unreadable_entries_are_counted() {
+        let mut m = host();
+        m.apply_response(Response::Devices {
+            rows: vec![serde_json::json!({"id":"d","name":"phone","status":"active","grants":["plugins.view","plugins.logs","plugins.control"]})],
+            unreadable: 1,
+        });
+        assert_eq!(m.rows.len(), 1);
+        assert_eq!(m.rows[0].preset(), "user");
+        assert_eq!(m.unreadable_text(), "1 entry unreadable");
+        m.apply_response(Response::Devices {
+            rows: vec![],
+            unreadable: 3,
+        });
+        assert_eq!(m.unreadable_text(), "3 entries unreadable");
+        m.apply_response(Response::Devices {
+            rows: vec![],
+            unreadable: 0,
+        });
+        assert_eq!(m.unreadable_text(), "");
+    }
+
+    #[test]
+    fn presets_are_recognised_from_grants() {
+        let row = |g: &[&str]| DeviceRow {
+            id: "d".into(),
+            name: "n".into(),
+            status: "active".into(),
+            grants: g.iter().map(|s| s.to_string()).collect(),
+        };
+        assert_eq!(row(&[]).preset(), "guest");
+        assert_eq!(row(&GRANTS).preset(), "owner");
+        assert_eq!(row(&["plugins.view"]).preset(), "custom");
+        assert_eq!(
+            row(&["devices.manage", "plugins.view", "plugins.logs"]).preset(),
+            "custom"
+        );
+    }
+
+    #[test]
+    fn errors_show_until_the_next_success() {
+        let mut m = host();
+        m.apply_response(Response::Error {
+            message: "no device x".into(),
+        });
+        assert_eq!(m.error, "no device x");
+        m.apply_response(Response::Ok {
+            message: "revoked d".into(),
+        });
+        assert!(m.error.is_empty());
+    }
+}

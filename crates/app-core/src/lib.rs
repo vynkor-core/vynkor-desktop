@@ -1,0 +1,30 @@
+//! app-core as a library: the binary and the integration tests share it.
+
+pub mod account;
+pub mod agent_link;
+pub mod ai_setup;
+mod approval_history;
+pub mod block_actions;
+pub mod block_poll;
+pub mod config;
+pub mod ctl;
+pub mod devices;
+pub mod history;
+pub mod join;
+pub mod kernel;
+pub mod local_settings;
+pub mod look_actions;
+pub mod look_cmd;
+#[cfg(target_os = "macos")]
+pub mod mac_device;
+pub mod plugins_api;
+pub mod ptt;
+pub mod setup;
+#[cfg(test)]
+mod setup_tests;
+pub mod status;
+pub mod store;
+pub mod theme_cmd;
+pub mod ui_events;
+pub mod ui_proc;
+pub mod voice;

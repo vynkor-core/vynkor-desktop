@@ -1,0 +1,19 @@
+{
+  "title": "Morning briefing",
+  "sources": {
+    "weather": { "action": "weather_now", "every": "15m" },
+    "calendar": { "action": "event_upcoming", "params": { "limit": 3, "horizon_days": 1 }, "every": "5m" },
+    "tasks": { "action": "task_list", "params": { "status": "pending", "limit": 3 }, "every": "5m" }
+  },
+  "fields": {
+    "weather-summary": { "from": "weather", "path": "/summary", "type": "text" },
+    "events": {
+      "from": "calendar", "path": "/events", "type": "list",
+      "item": { "title": "/title", "at": { "path": "/start_ms", "time": "%H:%M" } }
+    },
+    "tasks": {
+      "from": "tasks", "path": "/tasks", "type": "list",
+      "item": { "title": "/title" }
+    }
+  }
+}

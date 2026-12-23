@@ -1,0 +1,1419 @@
+//! vynkor-ui: the app window. Started by app-core (`vynkor-desktop open`).
+
+use std::cell::RefCell;
+use std::io;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use anyhow::Context;
+use app_ui::chats::{self, ChatsModel, Outcome};
+use app_ui::devices::{self, DevicesModel, GRANTS};
+use app_ui::link::{self, run_link};
+use app_ui::look_notice::{self, Snackbar};
+use app_ui::model::{MainModel, UiMsg};
+use app_ui::plugins;
+use app_ui::sound::{self, Cue};
+use app_ui::HIDDEN_EXIT;
+use clap::Parser;
+use ipc_local::{Event, Request, Response};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+
+mod blocks_glue;
+mod glue;
+mod store_glue;
+
+use app_ui::ui::*;
+
+const SCREENS: [&str; 6] = ["home", "chats", "plugins", "store", "devices", "settings"];
+const TICK: Duration = Duration::from_millis(16);
+/// the chat list is re-read this often while the chats screen is open
+const CHAT_REFRESH: Duration = Duration::from_secs(10);
+const LIST_PAGE: u32 = 50;
+/// a turn can take the agent minutes (it answers when done)
+const CHAT_REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
+
+#[derive(Parser)]
+#[command(name = "vynkor-ui", version)]
+struct Args {
+    /// app-core's ctl socket; default as for vynkor-desktop
+    #[arg(long)]
+    socket: Option<PathBuf>,
+}
+
+fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+    let socket = link::socket_or_default(Args::parse().socket)?;
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()?;
+    let (tx, rx) = tokio::sync::mpsc::channel(64);
+    rt.spawn(run_link(socket.clone(), tx));
+    // slint's timer is on the ui thread; a std channel is enough to cross over
+    let (msg_tx, msg_rx) = mpsc::channel::<UiMsg>();
+    rt.spawn(async move {
+        let mut rx = rx;
+        while let Some(m) = rx.recv().await {
+            if msg_tx.send(m).is_err() {
+                return;
+            }
+        }
+    });
+
+    // Rust-made texts read the language from the start; Slint's once the window exists
+    let ui_language = app_ui::i18n::read_pref(&app_ui::i18n::pref_path());
+    app_ui::i18n::set(app_ui::i18n::resolve(&ui_language, |k| {
+        std::env::var(k).ok()
+    }));
+    let window = AppWindow::new().context("creating the window")?;
+    slint::set_xdg_app_id("io.github.vynkor_core.Vynkor")
+        .context("setting the desktop application id")?;
+    app_ui::i18n::apply(app_ui::i18n::current());
+    window
+        .global::<SettingsState>()
+        .set_mac(cfg!(target_os = "macos"));
+    window
+        .global::<SettingsState>()
+        .set_ui_language(ui_language.as_str().into());
+    app_ui::ui::wire_humanize(&window);
+    window.set_device_name(device_name().into());
+    let mut palette_rx = rt.block_on(start_theme_watch())?;
+    let mut look_rx = rt.block_on(async { theme::watch_look(theme::config_look_path()) })?;
+    // the task holds the latest pair, so a change of either repaints with both
+    let mut pair = (palette_rx.borrow().clone(), look_rx.borrow().clone());
+    apply_appearance(&window, &pair);
+    rt.spawn({
+        let weak = window.as_weak();
+        async move {
+            loop {
+                tokio::select! {
+                    r = palette_rx.changed() => match r {
+                        Ok(()) => pair.0 = palette_rx.borrow_and_update().clone(),
+                        Err(_) => return,
+                    },
+                    r = look_rx.changed() => match r {
+                        Ok(()) => pair.1 = look_rx.borrow_and_update().clone(),
+                        Err(_) => return,
+                    },
+                }
+                let p = pair.clone();
+                if weak
+                    .upgrade_in_event_loop(move |w| apply_appearance(&w, &p))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }
+    });
+    if let Some(i) = saved_screen(&rt, &socket) {
+        window.set_screen(i);
+    }
+    let model = Rc::new(RefCell::new(MainModel::default()));
+    let started = Instant::now();
+    let hidden_since: Rc<RefCell<Option<Instant>>> = Rc::default();
+
+    window.on_circle_clicked({
+        let (model, handle, socket) = (model.clone(), rt.handle().clone(), socket.clone());
+        move || {
+            let start = !model.borrow().listening;
+            let socket = socket.clone();
+            handle.spawn(async move {
+                match link::request(&socket, &Request::Ptt { start }).await {
+                    Ok(Response::Error { message }) => tracing::warn!(%message, "ptt refused"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!(error = %e, "ptt failed"),
+                }
+            });
+        }
+    });
+
+    window.on_voice_cancel({
+        let (handle, socket) = (rt.handle().clone(), socket.clone());
+        move || {
+            let socket = socket.clone();
+            handle.spawn(async move {
+                match link::request(&socket, &Request::PttCancel).await {
+                    Ok(Response::Error { message }) => {
+                        tracing::warn!(%message, "voice cancellation refused")
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!(error = %e, "voice cancellation failed"),
+                }
+            });
+        }
+    });
+
+    let dev = Rc::new(RefCell::new(DevicesModel::default()));
+    let (dev_tx, dev_rx) = mpsc::channel::<Response>();
+    let (pair_tx, pair_rx) = mpsc::channel();
+    wire_devices(&window, &dev, rt.handle(), &socket, &dev_tx, &pair_tx);
+    let qr_cache: Rc<RefCell<Option<(String, slint::Image)>>> = Rc::default();
+    let plugins_glue = Rc::new(PluginsGlue::new(
+        &window,
+        rt.handle().clone(),
+        socket.clone(),
+    ));
+    let setup_glue = glue::SetupGlue::new(&window, rt.handle().clone(), socket.clone());
+    let store_glue = store_glue::StoreGlue::new(&window, rt.handle().clone(), socket.clone());
+    let blocks_glue = blocks_glue::BlocksGlue::new(&window, rt.handle().clone(), socket.clone());
+    let (chat_tx, chat_rx) = mpsc::channel::<ChatMsg>();
+    let chats = Rc::new(ChatsCtl {
+        model: RefCell::default(),
+        handle: rt.handle().clone(),
+        socket: socket.clone(),
+        tx: chat_tx,
+        wanted_query: RefCell::default(),
+        bubbles: Rc::new(VecModel::default()),
+    });
+    window.set_chat_bubbles(ModelRc::from(chats.bubbles.clone()));
+    wire_chats(&window, &chats);
+
+    let snack = Rc::new(RefCell::new(Snackbar::default()));
+    wire_look_changes(&window, &snack);
+    show_look_changes(&window);
+
+    let (approval_tx, approval_rx) = mpsc::channel();
+    window.on_voice_decision({
+        let (handle, socket, weak) = (rt.handle().clone(), socket.clone(), window.as_weak());
+        move |goal, approve| {
+            let Some(w) = weak.upgrade() else { return };
+            if goal.is_empty() || goal != w.get_voice_goal() { return; }
+            w.set_voice_goal("".into());
+            let socket = socket.clone();
+            handle.spawn(async move {
+                let req = Request::VoiceDecision { goal_id: goal.to_string(), approve };
+                if !matches!(link::request(&socket, &req).await, Ok(Response::Turn { outcome, .. }) if outcome != "failed") {
+                    tracing::warn!("voice decision was not accepted");
+                }
+            });
+        }
+    });
+    let mut approval_check = Instant::now();
+    let tick = Timer::default();
+    let mut prev_screen = -1;
+    let mut last_list = Instant::now();
+    let mut was_connected = false;
+    tick.start(TimerMode::Repeated, TICK, {
+        let weak = window.as_weak();
+        let handle = rt.handle().clone();
+        move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut show = false;
+            while let Ok(msg) = chat_rx.try_recv() {
+                chats.handle_msg(&w, msg);
+            }
+            let screen = w.get_screen();
+            let connected_now = model.borrow().connected;
+            // home shows the last chat too, so the list loads there as well
+            if (screen == 0 || screen == 1)
+                && (prev_screen != screen
+                    || (connected_now && !was_connected)
+                    || (screen == 1 && last_list.elapsed() >= CHAT_REFRESH))
+            {
+                chats.refresh_list(false);
+                last_list = Instant::now();
+            }
+            if screen == 5 && prev_screen != screen {
+                show_look_changes(&w);
+            }
+            prev_screen = screen;
+            was_connected = connected_now;
+            let mut m = model.borrow_mut();
+            while let Ok(msg) = msg_rx.try_recv() {
+                show |= matches!(msg, UiMsg::Event(Event::Show));
+                if let UiMsg::Event(ev) = &msg {
+                    dev.borrow_mut().apply_event(ev);
+                    setup_glue.apply_event(ev);
+                    blocks_glue.apply_event(ev);
+                    if snack.borrow_mut().on_event(ev, Instant::now()) {
+                        sound::play(Cue::Done);
+                        show_look_changes(&w);
+                    }
+                }
+                if let UiMsg::Event(Event::State { role, .. }) = &msg {
+                    plugins_glue.set_client_role(role == "client");
+                }
+                m.apply(msg);
+            }
+            let waiting = m.connected && m.voice == "awaiting_confirmation";
+            if !waiting {
+                w.set_voice_goal("".into());
+                approval_check = Instant::now();
+            }
+            while let Ok(resp) = approval_rx.try_recv() {
+                if let Response::Turn {
+                    outcome,
+                    text,
+                    goal_id: Some(id),
+                    ..
+                } = resp
+                {
+                    if waiting
+                        && outcome == "needs_confirmation"
+                        && !id.trim().is_empty()
+                        && !text.trim().is_empty()
+                    {
+                        w.set_voice_tool(chats::approval_label(&text).into());
+                        w.set_voice_goal(id.into());
+                    }
+                }
+            }
+            if waiting && w.get_voice_goal().is_empty() && Instant::now() >= approval_check {
+                send(&handle, &socket, Request::VoiceApproval, &approval_tx);
+                approval_check = Instant::now() + Duration::from_secs(2);
+            }
+            if show {
+                let _ = w.show();
+            }
+            snack.borrow_mut().tick(Instant::now());
+            show_snack(&w, &snack.borrow());
+            let visible = w.window().is_visible();
+            {
+                let mut h = hidden_since.borrow_mut();
+                match (visible, *h) {
+                    (true, _) => *h = None,
+                    (false, None) => *h = Some(Instant::now()),
+                    (false, Some(at)) if at.elapsed() >= HIDDEN_EXIT => {
+                        save_state(&handle, &socket, w.get_screen());
+                        let _ = slint::quit_event_loop();
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            if !visible {
+                return;
+            }
+            let t = started.elapsed().as_secs_f32();
+            let c = m.circle(t);
+            w.set_circle_radius(c.radius);
+            w.set_circle_wave(c.wave);
+            w.set_status(m.status_text().into());
+            w.set_last_reply(m.last_reply.as_str().into());
+            w.set_connected(m.connected);
+            let listening = m.connected && m.listening;
+            if listening != w.get_listening() {
+                sound::play(if listening {
+                    Cue::ListenOn
+                } else {
+                    Cue::ListenOff
+                });
+            }
+            w.set_listening(listening);
+            show_home(&w, &m, c, t);
+            {
+                use slint::Model;
+                let cards: Vec<SharedString> = w.get_today_cards().iter().collect();
+                blocks_glue.poll(&w, &cards);
+            }
+            w.set_role_host(dev.borrow().role != "client");
+            let mut d = dev.borrow_mut();
+            while let Ok((generation, resp)) = pair_rx.try_recv() {
+                if generation == d.generation
+                    && matches!(&resp, Response::PairState { state, .. } if state == "paired")
+                {
+                    sound::play(Cue::Done);
+                }
+                d.apply_pair(generation, resp);
+            }
+            while let Ok(resp) = dev_rx.try_recv() {
+                match &resp {
+                    Response::PairState { state, .. } if state == "paired" => {
+                        sound::play(Cue::Done)
+                    }
+                    Response::Error { .. } => sound::play(Cue::Error),
+                    _ => {}
+                }
+                d.apply_response(resp);
+            }
+            let unix = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |t| t.as_secs());
+            for req in d.due(Instant::now(), unix, w.get_screen() == 4) {
+                if matches!(req, Request::PairStatus { .. }) {
+                    send_pair(&handle, &socket, req, d.generation, &pair_tx);
+                } else {
+                    send(&handle, &socket, req, &dev_tx);
+                }
+            }
+            show_devices(&w, &d, unix, &qr_cache);
+            plugins_glue.poll(&w);
+            store_glue.poll(&w, w.get_screen() == 3);
+            setup_glue.poll(&w, w.get_screen());
+        }
+    });
+
+    window.show()?;
+    // closing the window hides it; only the unload timer ends the process
+    slint::run_event_loop_until_quit()?;
+    Ok(())
+}
+
+/// the snackbar's text stays while it fades out
+fn show_snack(w: &AppWindow, s: &Snackbar) {
+    match s.current() {
+        Some(c) => {
+            if w.get_snack_text().as_str() != c.text {
+                w.set_snack_text(c.text.as_str().into());
+            }
+            w.set_snack_undo(c.undo.is_some());
+            w.set_snack_shown(true);
+        }
+        None => w.set_snack_shown(false),
+    }
+}
+
+/// «Undo» on the snackbar and on the rows of «Changes by the assistant»
+fn wire_look_changes(window: &AppWindow, snack: &Rc<RefCell<Snackbar>>) {
+    window.on_snack_act({
+        let (snack, weak) = (snack.clone(), window.as_weak());
+        move || {
+            let files = theme::look_change::Files::config();
+            match snack.borrow_mut().undo(&files, Instant::now()) {
+                Ok(()) => sound::play(Cue::Done),
+                Err(e) => {
+                    tracing::warn!(error = %e, "look change not undone");
+                    sound::play(Cue::Error);
+                }
+            }
+            if let Some(w) = weak.upgrade() {
+                show_look_changes(&w);
+            }
+        }
+    });
+    window.on_snack_close({
+        let snack = snack.clone();
+        move || snack.borrow_mut().dismiss()
+    });
+    window.global::<SettingsState>().on_look_undo({
+        let weak = window.as_weak();
+        move |id| {
+            let files = theme::look_change::Files::config();
+            if let Err(e) = look_notice::undo_row(&files, &id) {
+                tracing::warn!(error = %e, "look change not undone");
+                sound::play(Cue::Error);
+            }
+            if let Some(w) = weak.upgrade() {
+                show_look_changes(&w);
+            }
+        }
+    });
+}
+
+/// re-read the history for Settings
+fn show_look_changes(w: &AppWindow) {
+    let unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |t| t.as_secs());
+    let rows: Vec<LookChange> = look_notice::rows(&theme::look_change::Files::config(), unix, 8)
+        .into_iter()
+        .map(|r| LookChange {
+            id: r.id.into(),
+            summary: r.summary.into(),
+            when: r.when.into(),
+        })
+        .collect();
+    w.global::<SettingsState>()
+        .set_look_changes(ModelRc::new(VecModel::from(rows)));
+}
+
+/// the home screen's computed parts: orb, greeting, which «Today» cards show
+fn show_home(w: &AppWindow, m: &MainModel, c: app_ui::model::CircleView, t: f32) {
+    use slint::Model;
+    let look = w.global::<Look>();
+    if w.get_screen() == 0 && look.get_orb() == "cookie" {
+        let animate = look.get_anim() > 0;
+        w.set_orb_path(app_ui::home::orb_frame(c, t, animate).into());
+    }
+    let hour = chrono::Timelike::hour(&chrono::Local::now());
+    w.set_greeting(app_ui::home::greeting(hour).into());
+    let last = w.get_chat_rows().row_data(0);
+    w.set_last_chat_id(last.as_ref().map(|r| r.id.clone()).unwrap_or_default());
+    w.set_last_chat_title(last.as_ref().map(|r| r.title.clone()).unwrap_or_default());
+    let order: Vec<String> = look.get_cards().iter().map(|s| s.to_string()).collect();
+    let cards = app_ui::home::today_cards(
+        &order,
+        m.connected,
+        !m.last_reply.is_empty(),
+        last.is_some(),
+    );
+    let cards: Vec<SharedString> = cards.into_iter().map(SharedString::from).collect();
+    if w.get_today_cards().iter().ne(cards.iter().cloned()) {
+        w.set_today_cards(ModelRc::new(VecModel::from(cards)));
+    }
+}
+
+/// this computer's name for the device card
+fn device_name() -> String {
+    std::fs::read_to_string("/etc/hostname")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .unwrap_or_else(|| app_ui::i18n::tr("This computer"))
+}
+
+/// one request on the runtime; the answer (or the failure) comes back on `tx`
+fn send(
+    handle: &tokio::runtime::Handle,
+    socket: &std::path::Path,
+    req: Request,
+    tx: &mpsc::Sender<Response>,
+) {
+    let (socket, tx) = (socket.to_path_buf(), tx.clone());
+    handle.spawn(async move {
+        let resp = link::request(&socket, &req)
+            .await
+            .unwrap_or_else(|e| Response::Error {
+                message: format!("cannot reach the app: {e}"),
+            });
+        let _ = tx.send(resp);
+    });
+}
+
+fn send_pair(
+    handle: &tokio::runtime::Handle,
+    socket: &std::path::Path,
+    req: Request,
+    generation: u64,
+    tx: &mpsc::Sender<(u64, Response)>,
+) {
+    let (socket, tx) = (socket.to_path_buf(), tx.clone());
+    handle.spawn(async move {
+        let resp = link::request(&socket, &req)
+            .await
+            .unwrap_or_else(|_| Response::Error {
+                message: "Could not reach Desktop".into(),
+            });
+        let _ = tx.send((generation, resp));
+    });
+}
+
+fn wire_devices(
+    window: &AppWindow,
+    dev: &Rc<RefCell<DevicesModel>>,
+    handle: &tokio::runtime::Handle,
+    socket: &std::path::Path,
+    tx: &mpsc::Sender<Response>,
+    pair_tx: &mpsc::Sender<(u64, Response)>,
+) {
+    let st = window.global::<DevicesState>();
+    st.on_pair_open_clicked({
+        let dev = dev.clone();
+        move || dev.borrow_mut().open_dialog()
+    });
+    st.on_pair_close({
+        let dev = dev.clone();
+        move || dev.borrow_mut().close_dialog()
+    });
+    st.on_pair_create({
+        let (handle, socket, tx, dev) = (
+            handle.clone(),
+            socket.to_path_buf(),
+            pair_tx.clone(),
+            dev.clone(),
+        );
+        move |name, preset, relay| {
+            let Some(generation) = dev.borrow_mut().begin_pair() else {
+                return;
+            };
+            let req = Request::PairVia {
+                relay,
+                name: name.trim().to_string(),
+                preset: preset.to_string(),
+            };
+            send_pair(&handle, &socket, req, generation, &tx);
+        }
+    });
+    st.on_copy_link({
+        let dev = dev.clone();
+        move || {
+            let link = dev.borrow().ticket.as_ref().map(|t| t.link.clone());
+            if let Some(link) = link.filter(|l| !l.is_empty()) {
+                // off the ui thread; the link goes over stdin, nothing is logged
+                std::thread::spawn(move || {
+                    if let Err(e) = devices::copy_to_clipboard(&link) {
+                        tracing::warn!(error = %e, "copying the link failed");
+                    }
+                });
+            }
+        }
+    });
+    let simple = |make: fn(String) -> Request| {
+        let (handle, socket, tx) = (handle.clone(), socket.to_path_buf(), tx.clone());
+        move |id: slint::SharedString| send(&handle, &socket, make(id.to_string()), &tx)
+    };
+    st.on_revoke(simple(|id| Request::DeviceRevoke { id }));
+    st.on_remove(simple(|id| Request::DeviceRemove { id }));
+    st.on_save_perms({
+        let (handle, socket, tx) = (handle.clone(), socket.to_path_buf(), tx.clone());
+        move |id, _preset, g0, g1, g2, g3, g4| {
+            // an exact set: start from nothing, add what is ticked
+            let add = [g0, g1, g2, g3, g4]
+                .iter()
+                .zip(GRANTS)
+                .filter(|(on, _)| **on)
+                .map(|(_, g)| g.to_string())
+                .collect();
+            let req = Request::DeviceGrants {
+                id: id.to_string(),
+                preset: Some("guest".into()),
+                add,
+                remove: vec![],
+            };
+            send(&handle, &socket, req, &tx);
+        }
+    });
+    st.on_reconnect({
+        let (handle, socket, tx) = (handle.clone(), socket.to_path_buf(), tx.clone());
+        move || send(&handle, &socket, Request::Reconnect, &tx)
+    });
+}
+
+/// the model onto the Slint global
+fn show_devices(
+    w: &AppWindow,
+    d: &DevicesModel,
+    unix: u64,
+    qr_cache: &RefCell<Option<(String, slint::Image)>>,
+) {
+    use slint::{ModelRc, SharedString, VecModel};
+    let st = w.global::<DevicesState>();
+    st.set_is_host(d.role != "client");
+    st.set_error(app_ui::i18n::tr(&d.error).into());
+    st.set_unreadable(d.unreadable_text().into());
+    let rows: Vec<DeviceItem> = d
+        .rows
+        .iter()
+        .map(|r| DeviceItem {
+            id: r.id.as_str().into(),
+            name: r.name.as_str().into(),
+            status: r.status.as_str().into(),
+            preset: r.preset().into(),
+            grants: ModelRc::new(VecModel::from(
+                r.grants
+                    .iter()
+                    .map(|g| SharedString::from(g.as_str()))
+                    .collect::<Vec<_>>(),
+            )),
+            perms: ModelRc::new(VecModel::from(
+                GRANTS
+                    .iter()
+                    .map(|g| r.grants.iter().any(|x| x == g))
+                    .collect::<Vec<_>>(),
+            )),
+        })
+        .collect();
+    st.set_rows(ModelRc::new(VecModel::from(rows)));
+    let (head, detail) = d.link_text();
+    st.set_client_head(head.into());
+    st.set_client_detail(detail.into());
+    st.set_client_host(d.host.as_str().into());
+    st.set_client_ok(d.health == "ok");
+    st.set_pair_open(d.dialog);
+    let stage = match &d.ticket {
+        None => 0,
+        Some(t) if t.expired => 2,
+        Some(_) => 1,
+    };
+    st.set_pair_stage(stage);
+    st.set_pair_busy(d.creating);
+    st.set_countdown(d.countdown(unix).into());
+    // the image is rebuilt only for a new ticket, and dropped with it
+    let mut cache = qr_cache.borrow_mut();
+    match d.ticket.as_ref().filter(|t| !t.expired) {
+        Some(t) => {
+            if cache.as_ref().map(|(id, _)| id.as_str()) != Some(t.id.as_str()) {
+                let img = slint::Image::from_rgba8(devices::qr_image(&t.link));
+                *cache = Some((t.id.clone(), img));
+            }
+            if let Some((_, img)) = cache.as_ref() {
+                st.set_qr(img.clone());
+            }
+        }
+        None => {
+            if cache.take().is_some() {
+                st.set_qr(slint::Image::default());
+            }
+        }
+    }
+}
+
+/// the live palette: `theme.json` (or `$VYNKOR_THEME_FILE`), else the portal, else built in
+async fn start_theme_watch() -> anyhow::Result<tokio::sync::watch::Receiver<theme::Palette>> {
+    let sys = theme::system_appearance().await;
+    theme::watch(theme::config_theme_path(), sys)
+}
+
+fn saved_screen(rt: &tokio::runtime::Runtime, socket: &std::path::Path) -> Option<i32> {
+    let resp = rt.block_on(async {
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            link::request(socket, &Request::UiStateGet),
+        )
+        .await
+    });
+    let Ok(Ok(Response::UiState { state })) = resp else {
+        return None;
+    };
+    let name = state.get("screen")?.as_str()?;
+    SCREENS.iter().position(|s| *s == name).map(|i| i as i32)
+}
+
+fn save_state(handle: &tokio::runtime::Handle, socket: &std::path::Path, screen: i32) {
+    let name = SCREENS.get(screen as usize).copied().unwrap_or("home");
+    let req = Request::UiStateSet {
+        state: serde_json::json!({ "screen": name }),
+    };
+    let _ = handle.block_on(async {
+        tokio::time::timeout(Duration::from_secs(1), link::request(socket, &req)).await
+    });
+}
+
+/// the Plugins screen: requests run on the runtime, replies come back over a
+/// std channel and are applied on the ui thread by `poll`
+struct PluginsGlue {
+    model: Rc<RefCell<plugins::PluginsModel>>,
+    handle: tokio::runtime::Handle,
+    socket: PathBuf,
+    tx: mpsc::Sender<PluginsMsg>,
+    rx: mpsc::Receiver<PluginsMsg>,
+    /// the plugin whose logs are open
+    logs_for: Rc<RefCell<Option<(String, String)>>>,
+    detail_request: Rc<std::cell::Cell<u64>>,
+    filter: std::cell::Cell<i32>,
+    was_open: std::cell::Cell<bool>,
+    dirty: std::cell::Cell<bool>,
+}
+
+enum PluginsMsg {
+    List(String, Result<Vec<plugins::Row>, String>),
+    Control(String, String, Result<(), String>),
+    Detail(
+        u64,
+        Result<Vec<String>, String>,
+        Result<Vec<String>, String>,
+    ),
+}
+
+impl PluginsGlue {
+    fn new(window: &AppWindow, handle: tokio::runtime::Handle, socket: PathBuf) -> PluginsGlue {
+        let (tx, rx) = mpsc::channel();
+        let g = PluginsGlue {
+            model: Rc::new(RefCell::new(plugins::PluginsModel::new(false))),
+            handle,
+            socket,
+            tx,
+            rx,
+            logs_for: Rc::default(),
+            detail_request: Rc::default(),
+            filter: std::cell::Cell::new(0),
+            was_open: std::cell::Cell::new(false),
+            dirty: std::cell::Cell::new(true),
+        };
+        let (model, h, sock, tx) = (
+            g.model.clone(),
+            g.handle.clone(),
+            g.socket.clone(),
+            g.tx.clone(),
+        );
+        window.on_plugins_refresh({
+            let (model, h, sock, tx) = (model.clone(), h.clone(), sock.clone(), tx.clone());
+            move || refresh(&model, &h, &sock, &tx)
+        });
+        window.on_plugin_control({
+            let (model, h, sock, tx) = (model.clone(), h.clone(), sock.clone(), tx.clone());
+            let weak = window.as_weak();
+            move |scope, id, action| {
+                let (scope, id, action) = (scope.to_string(), id.to_string(), action.to_string());
+                // a second click while the request runs does nothing
+                if !model.borrow_mut().begin_control(&scope, &id) {
+                    return;
+                }
+                if let Some(w) = weak.upgrade() {
+                    update_plugin_detail(&w, &model.borrow(), &scope, &id);
+                }
+                let (sock, tx) = (sock.clone(), tx.clone());
+                h.spawn(async move {
+                    let req = plugins::control_request(&scope, &id, &action);
+                    let r = plugins::ok_from(link::request(&sock, &req).await);
+                    let _ = tx.send(PluginsMsg::Control(scope, id, r));
+                });
+            }
+        });
+        let logs_for = g.logs_for.clone();
+        let detail_request = g.detail_request.clone();
+        window.on_plugin_show_logs({
+            let (h, sock, tx, logs_for, weak, detail_request, model) = (
+                h.clone(),
+                sock.clone(),
+                tx.clone(),
+                logs_for.clone(),
+                window.as_weak(),
+                detail_request.clone(),
+                model.clone(),
+            );
+            move |scope, id| {
+                *logs_for.borrow_mut() = Some((scope.to_string(), id.to_string()));
+                if let Some(w) = weak.upgrade() {
+                    w.set_plugin_detail_scope(scope.clone());
+                    w.set_plugin_detail_error("".into());
+                    w.set_plugin_metrics(app_ui::i18n::tr("Loading…").into());
+                    update_plugin_detail(&w, &model.borrow(), &scope, &id);
+                    w.set_plugin_logs_text(app_ui::i18n::tr("Loading…").into());
+                    w.set_plugin_logs_open(true);
+                }
+                fetch_plugin_detail(&h, &sock, &tx, &detail_request, &scope, &id);
+            }
+        });
+        window.on_plugin_refresh_logs({
+            let (h, sock, tx, logs_for) = (h.clone(), sock.clone(), tx.clone(), logs_for.clone());
+            move || {
+                if let Some((scope, id)) = logs_for.borrow().clone() {
+                    fetch_plugin_detail(&h, &sock, &tx, &detail_request, &scope, &id);
+                }
+            }
+        });
+        window.on_plugin_close_logs({
+            let weak = window.as_weak();
+            move || {
+                *logs_for.borrow_mut() = None;
+                if let Some(w) = weak.upgrade() {
+                    w.set_plugin_logs_open(false);
+                }
+            }
+        });
+        g
+    }
+
+    fn set_client_role(&self, client: bool) {
+        self.model.borrow_mut().set_client_role(client);
+        self.dirty.set(true);
+    }
+
+    /// on the ui tick: refresh when the screen is entered, apply replies, redraw
+    fn poll(&self, w: &AppWindow) {
+        let open = w.get_screen() == 2;
+        if !open && self.was_open.get() {
+            *self.logs_for.borrow_mut() = None;
+            w.set_plugin_logs_open(false);
+        }
+        if open && !self.was_open.get() {
+            refresh(&self.model, &self.handle, &self.socket, &self.tx);
+            self.dirty.set(true);
+        }
+        self.was_open.set(open);
+        while let Ok(msg) = self.rx.try_recv() {
+            self.dirty.set(true);
+            match msg {
+                PluginsMsg::List(scope, r) => self.model.borrow_mut().apply_list(&scope, r),
+                PluginsMsg::Control(scope, id, r) => {
+                    if self
+                        .logs_for
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|pair| pair.0 == scope && pair.1 == id)
+                    {
+                        w.set_plugin_detail_error(
+                            r.as_ref().err().map_or("", String::as_str).into(),
+                        );
+                        fetch_plugin_detail(
+                            &self.handle,
+                            &self.socket,
+                            &self.tx,
+                            &self.detail_request,
+                            &scope,
+                            &id,
+                        );
+                    }
+                    let again = self.model.borrow_mut().finish_control(&scope, &id, &r);
+                    if again {
+                        request_list(&self.handle, &self.socket, &self.tx, &scope);
+                    }
+                }
+                PluginsMsg::Detail(ticket, r, metrics) => {
+                    if ticket != self.detail_request.get() || self.logs_for.borrow().is_none() {
+                        continue;
+                    }
+                    w.set_plugin_metrics(
+                        match metrics {
+                            Ok(lines) if lines.is_empty() => {
+                                app_ui::i18n::tr("The kernel has no usage samples for this plugin.")
+                            }
+                            Ok(lines) => lines.join("\n"),
+                            Err(error) => error,
+                        }
+                        .into(),
+                    );
+                    let text = match r {
+                        Ok(lines) if lines.is_empty() => app_ui::i18n::tr("No log lines."),
+                        Ok(lines) => lines.join("\n"),
+                        Err(e) => e,
+                    };
+                    w.set_plugin_logs_text(text.into());
+                }
+            }
+        }
+        if self.filter.replace(w.get_plugin_filter()) != w.get_plugin_filter() {
+            self.dirty.set(true);
+        }
+        if open && self.dirty.replace(false) {
+            let model = self.model.borrow();
+            w.set_plugin_sections(slint::ModelRc::new(slint::VecModel::from(sections(
+                &model,
+                self.filter.get(),
+            ))));
+            if let Some((scope, id)) = self.logs_for.borrow().as_ref() {
+                update_plugin_detail(w, &model, scope, id);
+            }
+        }
+    }
+}
+
+fn refresh(
+    model: &Rc<RefCell<plugins::PluginsModel>>,
+    h: &tokio::runtime::Handle,
+    sock: &std::path::Path,
+    tx: &mpsc::Sender<PluginsMsg>,
+) {
+    let scopes = {
+        let mut m = model.borrow_mut();
+        m.begin_refresh();
+        m.scopes()
+    };
+    for scope in scopes {
+        request_list(h, sock, tx, scope);
+    }
+}
+
+fn request_list(
+    h: &tokio::runtime::Handle,
+    sock: &std::path::Path,
+    tx: &mpsc::Sender<PluginsMsg>,
+    scope: &str,
+) {
+    let (sock, tx, scope) = (sock.to_path_buf(), tx.clone(), scope.to_string());
+    h.spawn(async move {
+        let r = plugins::rows_from(link::request(&sock, &plugins::list_request(&scope)).await);
+        let _ = tx.send(PluginsMsg::List(scope, r));
+    });
+}
+
+fn fetch_plugin_detail(
+    h: &tokio::runtime::Handle,
+    sock: &std::path::Path,
+    tx: &mpsc::Sender<PluginsMsg>,
+    generation: &std::cell::Cell<u64>,
+    scope: &str,
+    id: &str,
+) {
+    let ticket = generation.get().wrapping_add(1);
+    generation.set(ticket);
+    let (sock, tx) = (sock.to_path_buf(), tx.clone());
+    let logs = plugins::logs_request(scope, id);
+    let metrics = Request::PluginMetrics {
+        scope: scope.into(),
+        id: id.into(),
+    };
+    h.spawn(async move {
+        let (logs, metrics) =
+            tokio::join!(link::request(&sock, &logs), link::request(&sock, &metrics));
+        let _ = tx.send(PluginsMsg::Detail(
+            ticket,
+            plugins::lines_from(logs),
+            plugins::lines_from(metrics),
+        ));
+    });
+}
+
+fn plugin_row(r: &plugins::Row, busy: bool) -> PluginRowData {
+    let fallback = if r.name.is_empty() { &r.id } else { &r.name };
+    let (name, description) = app_ui::store::plugin_copy(&r.id, fallback, &r.description);
+    PluginRowData {
+        id: r.id.as_str().into(),
+        name: name.into(),
+        state: plugins::chip_label(&r.state).into(),
+        kind: plugins::chip_kind(&r.state),
+        device: r.device.as_str().into(),
+        description: description.into(),
+        version: r.version.as_str().into(),
+        actions: r.actions.join("\n\n").into(),
+        permissions: r.permissions.join("\n").into(),
+        busy,
+    }
+}
+
+fn update_plugin_detail(w: &AppWindow, model: &plugins::PluginsModel, scope: &str, id: &str) {
+    let detail = model
+        .sections
+        .iter()
+        .find(|section| section.scope == scope)
+        .and_then(|section| {
+            let plugins::SectionState::Rows(rows) = &section.state else {
+                return None;
+            };
+            rows.iter()
+                .find(|row| row.id == id)
+                .map(|row| plugin_row(row, section.busy.contains(id)))
+        });
+    w.set_plugin_detail(detail.unwrap_or_else(|| PluginRowData {
+        name: id.into(),
+        state: app_ui::i18n::tr("Status unavailable").into(),
+        kind: 1,
+        ..PluginRowData::default()
+    }));
+}
+
+fn sections(m: &plugins::PluginsModel, filter: i32) -> Vec<PluginSectionData> {
+    use plugins::SectionState;
+    m.sections
+        .iter()
+        .map(|s| {
+            let (status, message, rows) = match &s.state {
+                SectionState::Loading => (0, String::new(), vec![]),
+                SectionState::Message(t) => (2, t.clone(), vec![]),
+                SectionState::Rows(rows) => (
+                    1,
+                    String::new(),
+                    rows.iter()
+                        .filter(|r| plugins::matches_filter(&r.state, filter))
+                        .map(|r| plugin_row(r, s.busy.contains(&r.id)))
+                        .collect(),
+                ),
+            };
+            PluginSectionData {
+                scope: s.scope.into(),
+                title: s.title.as_str().into(),
+                status,
+                message: message.into(),
+                rows: slint::ModelRc::new(slint::VecModel::from(rows)),
+            }
+        })
+        .collect()
+}
+
+/// what a request to app-core came back with, for the ui thread
+enum ChatMsg {
+    Approvals(io::Result<Response>),
+    List {
+        resp: io::Result<Response>,
+        append: bool,
+    },
+    Show {
+        id: String,
+        resp: io::Result<Response>,
+    },
+    Search {
+        query: String,
+        resp: io::Result<Response>,
+    },
+    Deleted {
+        id: String,
+        resp: io::Result<Response>,
+    },
+    Sent {
+        session: Option<String>,
+        text: String,
+        resp: io::Result<Response>,
+    },
+    /// the Stop button's answer; the turn itself ends through its `Sent`
+    Cancelled {
+        resp: io::Result<Response>,
+    },
+}
+
+struct ChatsCtl {
+    model: RefCell<ChatsModel>,
+    handle: tokio::runtime::Handle,
+    socket: PathBuf,
+    tx: mpsc::Sender<ChatMsg>,
+    /// the search the user last asked for; an older answer is dropped
+    wanted_query: RefCell<String>,
+    /// the open chat's bubbles, kept across renders so shown bubbles stay put
+    bubbles: Rc<VecModel<BubbleData>>,
+}
+
+impl ChatsCtl {
+    fn ask(
+        &self,
+        req: Request,
+        wrap: impl FnOnce(io::Result<Response>) -> ChatMsg + Send + 'static,
+    ) {
+        let (socket, tx) = (self.socket.clone(), self.tx.clone());
+        self.handle.spawn(async move {
+            let resp = tokio::time::timeout(CHAT_REQUEST_TIMEOUT, link::request(&socket, &req))
+                .await
+                .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()));
+            let _ = tx.send(wrap(resp));
+        });
+    }
+
+    fn refresh_list(&self, append: bool) {
+        let before = {
+            let m = self.model.borrow();
+            if !m.query.is_empty() {
+                return;
+            }
+            if append {
+                m.next_before.clone()
+            } else {
+                None
+            }
+        };
+        let req = Request::HistoryList {
+            limit: LIST_PAGE,
+            kind: None,
+            before,
+        };
+        self.ask(req, move |resp| ChatMsg::List { resp, append });
+    }
+
+    fn show(&self, id: &str) {
+        let id = id.to_string();
+        let req = Request::HistoryShow {
+            id: id.clone(),
+            last: 100,
+        };
+        self.ask(req, move |resp| ChatMsg::Show { id, resp });
+    }
+
+    fn handle_msg(&self, w: &AppWindow, msg: ChatMsg) {
+        let history = |resp: &io::Result<Response>| match resp {
+            Ok(Response::History { offline, data }) => Some((*offline, data.clone())),
+            Ok(Response::Error { message }) => {
+                tracing::warn!(%message, "chats request refused");
+                None
+            }
+            Ok(_) => None,
+            Err(e) => {
+                tracing::warn!(error = %e, "chats request failed");
+                None
+            }
+        };
+        match msg {
+            ChatMsg::Approvals(resp) => {
+                use app_ui::i18n::tr;
+                w.set_approval_loading(false);
+                let Some((_, data)) = history(&resp) else {
+                    w.set_approval_note(tr("Approval history unavailable").into());
+                    return;
+                };
+                let rows: Vec<SharedString> = data["rows"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|r| {
+                        let label = tr(match r["result"].as_str() {
+                            Some("allowed") => "Allowed",
+                            Some("declined") => "Declined",
+                            Some("pending") => "Awaiting approval",
+                            Some("failed") => "Allowed, action failed",
+                            _ => "Decision unknown",
+                        });
+                        let time = chats::short_time(
+                            r["updated"].as_i64().unwrap_or_default() / 1000,
+                            chrono::Local::now().timestamp(),
+                        );
+                        format!(
+                            "{} · {}\n{}",
+                            label,
+                            time,
+                            chats::approval_label(r["tool"].as_str().unwrap_or_default())
+                        )
+                        .into()
+                    })
+                    .collect();
+                w.set_approval_note(
+                    tr(if data["partial"] == true {
+                        "Some requests could not be loaded"
+                    } else if rows.is_empty() {
+                        "No approvals in the last 12 tasks"
+                    } else {
+                        "Last 12 tasks on this host"
+                    })
+                    .into(),
+                );
+                w.set_approval_rows(ModelRc::new(VecModel::from(rows)));
+            }
+            ChatMsg::List { resp, append } => {
+                let mut m = self.model.borrow_mut();
+                match history(&resp) {
+                    Some((offline, data)) if m.query.is_empty() => {
+                        m.apply_list(&data, offline, append)
+                    }
+                    Some(_) => {}
+                    None => m.offline = true,
+                }
+            }
+            ChatMsg::Show { id, resp } => {
+                let mut m = self.model.borrow_mut();
+                if m.open.as_deref() == Some(id.as_str()) {
+                    match history(&resp) {
+                        Some((offline, data)) => m.apply_show(&data, offline),
+                        None => m.offline = true,
+                    }
+                }
+            }
+            ChatMsg::Search { query, resp } => {
+                if *self.wanted_query.borrow() == query {
+                    if let Some((offline, data)) = history(&resp) {
+                        self.model.borrow_mut().apply_search(&query, &data, offline);
+                    }
+                }
+            }
+            ChatMsg::Deleted { id, resp } => {
+                if history(&resp).is_some() {
+                    self.model.borrow_mut().apply_delete(&id);
+                    self.refresh_list(false);
+                }
+            }
+            ChatMsg::Cancelled { resp } => match resp {
+                Ok(Response::Error { message }) => {
+                    tracing::warn!(error = %message, "chat cancel failed")
+                }
+                Err(e) => tracing::warn!(error = %e, "chat cancel failed"),
+                Ok(_) => {}
+            },
+            ChatMsg::Sent {
+                session,
+                text,
+                resp,
+            } => {
+                let new_session = match &resp {
+                    Ok(Response::Turn { session_id, .. }) => session_id.clone(),
+                    _ => None,
+                };
+                let outcome = match &resp {
+                    Ok(r) => Outcome::from_response(r),
+                    Err(_) => Outcome::Failed("app is not running".into()),
+                };
+                match &outcome {
+                    Outcome::Answer(_) | Outcome::NeedsConfirmation { .. } => {
+                        sound::play(Cue::Reply)
+                    }
+                    Outcome::Failed(_) => sound::play(Cue::Error),
+                    Outcome::Declined | Outcome::Cancelled => {}
+                }
+                let target = new_session.clone().or(session.clone());
+                let reload = {
+                    let mut m = self.model.borrow_mut();
+                    m.finish_send(session, &text, outcome, new_session);
+                    if !m.draft.is_empty() {
+                        w.set_chat_draft(std::mem::take(&mut m.draft).into());
+                    }
+                    target.filter(|t| m.open.as_deref() == Some(t.as_str()))
+                };
+                if let Some(id) = reload {
+                    self.show(&id);
+                }
+                self.refresh_list(false);
+            }
+        }
+        self.render(w);
+    }
+
+    fn render(&self, w: &AppWindow) {
+        let m = self.model.borrow();
+        let (goal, tool, prompt) = m.approval(&w.get_approval_goal()).unwrap_or_default();
+        w.set_approval_tool(chats::approval_label(tool).into());
+        w.set_approval_prompt(prompt.into());
+        w.set_approval_goal(goal.into());
+        let now = chrono::Local::now().timestamp();
+        let mut prev_group = String::new();
+        let rows: Vec<ChatRowData> = m
+            .list
+            .iter()
+            .map(|r| {
+                let group = chats::day_group(r.last_at, now);
+                let heading = if group == prev_group {
+                    String::new()
+                } else {
+                    group.clone()
+                };
+                prev_group = group;
+                ChatRowData {
+                    id: r.id.as_str().into(),
+                    title: r.title.as_str().into(),
+                    subtitle: chats::kind_label(r).into(),
+                    voice: r.kind == "voice",
+                    // no headings in search results: they are ranked, not dated
+                    group: if m.query.is_empty() {
+                        heading
+                    } else {
+                        String::new()
+                    }
+                    .into(),
+                    time: chats::short_time(r.last_at, now).into(),
+                }
+            })
+            .collect();
+        let bubbles: Vec<BubbleData> = m
+            .bubbles()
+            .into_iter()
+            .map(|b| match b.role {
+                chats::Role::User => bubble(0, b.text, ""),
+                chats::Role::Agent => bubble(1, b.text, ""),
+                chats::Role::Pending => bubble(2, b.text, ""),
+                chats::Role::Confirm { goal_id, tool } => bubble(3, tool, &goal_id),
+                chats::Role::Error => bubble(4, b.text, ""),
+            })
+            .collect();
+        w.set_chat_rows(ModelRc::new(VecModel::from(rows)));
+        // a row of another kind is a new bubble: it animates in
+        sync_model(&self.bubbles, bubbles, |a, b| {
+            a.role == b.role && a.goal_id == b.goal_id
+        });
+        w.set_chat_open_id(m.open.clone().unwrap_or_default().into());
+        let title = if m.open_title.is_empty() {
+            m.open
+                .as_ref()
+                .and_then(|id| m.list.iter().find(|r| &r.id == id))
+                .map(|r| r.title.clone())
+                .unwrap_or_default()
+        } else {
+            m.open_title.clone()
+        };
+        w.set_chat_open_title(title.into());
+        w.set_chat_has_chat(m.open.is_some() || m.composing_new);
+        w.set_chat_turn_running(m.turn_running());
+        w.set_chat_offline(m.offline);
+        w.set_chat_can_load_more(m.next_before.is_some());
+        w.set_chat_search_active(!m.query.is_empty());
+    }
+}
+
+fn bubble(role: i32, text: String, goal_id: &str) -> BubbleData {
+    BubbleData {
+        role,
+        text: text.into(),
+        goal_id: goal_id.into(),
+    }
+}
+
+fn wire_chats(window: &AppWindow, chats: &Rc<ChatsCtl>) {
+    window.on_approval_history({
+        let (c, weak) = (chats.clone(), window.as_weak());
+        move || {
+            let Some(w) = weak.upgrade() else { return };
+            if w.get_approval_loading() {
+                return;
+            }
+            w.set_approval_loading(true);
+            w.set_approval_rows(ModelRc::default());
+            c.ask(Request::ApprovalHistory, ChatMsg::Approvals);
+        }
+    });
+    window.on_chat_open({
+        let (c, weak) = (chats.clone(), window.as_weak());
+        move |id| {
+            let Some(w) = weak.upgrade() else { return };
+            c.model.borrow_mut().open_chat(&id);
+            c.show(&id);
+            c.render(&w);
+        }
+    });
+    window.on_chat_new({
+        let (c, weak) = (chats.clone(), window.as_weak());
+        move || {
+            let Some(w) = weak.upgrade() else { return };
+            c.model.borrow_mut().new_chat();
+            c.render(&w);
+        }
+    });
+    window.on_chat_search({
+        let (c, weak) = (chats.clone(), window.as_weak());
+        move |q| {
+            let Some(w) = weak.upgrade() else { return };
+            let q = q.trim().to_string();
+            *c.wanted_query.borrow_mut() = q.clone();
+            if q.is_empty() {
+                c.model.borrow_mut().clear_search();
+                c.refresh_list(false);
+                c.render(&w);
+            } else {
+                let req = Request::HistorySearch {
+                    query: q.clone(),
+                    limit: 20,
+                };
+                c.ask(req, move |resp| ChatMsg::Search { query: q, resp });
+            }
+        }
+    });
+    window.on_chat_load_more({
+        let c = chats.clone();
+        move || c.refresh_list(true)
+    });
+    window.on_chat_send({
+        let (c, weak) = (chats.clone(), window.as_weak());
+        move |text: SharedString| {
+            let Some(w) = weak.upgrade() else { return };
+            let text = text.trim().to_string();
+            if text.is_empty() {
+                return;
+            }
+            let session = {
+                let mut m = c.model.borrow_mut();
+                let session = m.open.clone();
+                m.begin_send(session.clone(), &text);
+                session
+            };
+            sound::play(Cue::Sent);
+            w.set_chat_draft("".into());
+            let req = Request::ChatSend {
+                session_id: session.clone(),
+                text: text.clone(),
+            };
+            c.ask(req, move |resp| ChatMsg::Sent {
+                session,
+                text,
+                resp,
+            });
+            c.render(&w);
+        }
+    });
+    window.on_chat_cancel({
+        let c = chats.clone();
+        move || {
+            // the pending ChatSend answers `cancelled` and clears the bubble
+            c.ask(Request::ChatCancel, |resp| ChatMsg::Cancelled { resp });
+        }
+    });
+    window.on_chat_resume({
+        let (c, weak) = (chats.clone(), window.as_weak());
+        move |goal_id, approve| {
+            let Some(w) = weak.upgrade() else { return };
+            let Some(session) = c.model.borrow_mut().take_approval(&goal_id) else {
+                return;
+            };
+            let req = Request::Resume {
+                goal_id: goal_id.to_string(),
+                approve,
+            };
+            c.ask(req, move |resp| ChatMsg::Sent {
+                session,
+                text: String::new(),
+                resp,
+            });
+            c.render(&w);
+        }
+    });
+    window.on_chat_delete({
+        let c = chats.clone();
+        move || {
+            let Some(id) = c.model.borrow().open.clone() else {
+                return;
+            };
+            let req = Request::HistoryDelete { id: id.clone() };
+            c.ask(req, move |resp| ChatMsg::Deleted { id, resp });
+        }
+    });
+}

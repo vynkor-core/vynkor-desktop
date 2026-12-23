@@ -1,0 +1,572 @@
+//! Keeps free blocks fed: calls each block's source actions as often as its
+//! spec says (one call for sources shared between blocks), backs off when a
+//! plugin fails, and turns the answers into the block's inputs. Also runs the
+//! one kind of block button that needs the kernel: an allowed plugin action.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use blocks::{BlockSpec, Button, FieldValue};
+use serde_json::{json, Map, Value};
+use theme::look_change::Files;
+
+const BACKOFF_FIRST: Duration = Duration::from_secs(60);
+const BACKOFF_MAX: Duration = Duration::from_secs(30 * 60);
+/// a plugin that has not answered by then counts as failed
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(20);
+/// a forced refresh calls a source at most this often
+const FORCE_GAP: Duration = Duration::from_secs(30);
+
+/// one plugin call a block source needs
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourceCall {
+    pub action: String,
+    pub params: Value,
+}
+
+impl SourceCall {
+    fn key(&self) -> (String, String) {
+        (self.action.clone(), self.params.to_string())
+    }
+}
+
+#[derive(Default)]
+struct SourceState {
+    every: Duration,
+    /// when to call next; `None` while a call is out
+    next: Option<Instant>,
+    fails: u32,
+    /// when the last call went out
+    last_call: Option<Instant>,
+    good: Option<Value>,
+    error: Option<String>,
+    answered: bool,
+}
+
+/// what a block shows right now
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlockInputs {
+    pub values: Value,
+    pub error: String,
+    pub loading: bool,
+}
+
+#[derive(Default)]
+pub struct Poller {
+    sources: HashMap<(String, String), SourceState>,
+}
+
+impl Poller {
+    /// the calls to make now; each is out until `record`ed. Sources no block
+    /// uses any more are forgotten.
+    pub fn due(&mut self, now: Instant, blocks: &[blocks::Block]) -> Vec<SourceCall> {
+        let mut wanted: HashMap<(String, String), (SourceCall, Duration)> = HashMap::new();
+        for b in blocks {
+            for s in b.spec.sources.values() {
+                let call = SourceCall {
+                    action: s.action.clone(),
+                    params: s.params.clone(),
+                };
+                wanted
+                    .entry(call.key())
+                    .and_modify(|(_, every)| *every = (*every).min(s.every))
+                    .or_insert((call, s.every));
+            }
+        }
+        self.sources.retain(|k, _| wanted.contains_key(k));
+        let mut out = Vec::new();
+        for (key, (call, every)) in wanted {
+            let st = self.sources.entry(key).or_insert_with(|| SourceState {
+                next: Some(now),
+                ..SourceState::default()
+            });
+            st.every = every;
+            if st.next.is_some_and(|n| n <= now) {
+                st.next = None;
+                st.last_call = Some(now);
+                out.push(call);
+            }
+        }
+        out
+    }
+
+    /// make the sources of `spec` (all when `None`) due now, skipping their
+    /// wait and backoff; a source called less than 30 s ago or still out is
+    /// left alone. Gives how many were made due.
+    pub fn force(&mut self, now: Instant, spec: Option<&BlockSpec>) -> usize {
+        let keys: Option<Vec<(String, String)>> = spec.map(|s| {
+            s.sources
+                .values()
+                .map(|src| {
+                    SourceCall {
+                        action: src.action.clone(),
+                        params: src.params.clone(),
+                    }
+                    .key()
+                })
+                .collect()
+        });
+        let mut n = 0;
+        for (key, st) in &mut self.sources {
+            if keys.as_ref().is_some_and(|k| !k.contains(key)) || st.next.is_none() {
+                continue;
+            }
+            if st
+                .last_call
+                .is_some_and(|l| now.duration_since(l) < FORCE_GAP)
+            {
+                continue;
+            }
+            st.next = Some(now);
+            n += 1;
+        }
+        n
+    }
+
+    /// the answer to a call from `due`
+    pub fn record(&mut self, call: &SourceCall, now: Instant, answer: Result<Value, String>) {
+        let Some(st) = self.sources.get_mut(&call.key()) else {
+            return;
+        };
+        let answer = answer.and_then(|v| {
+            let len = v.to_string().len();
+            if len > blocks::MAX_ANSWER {
+                Err(format!("answer too long ({len} bytes)"))
+            } else {
+                Ok(v)
+            }
+        });
+        st.answered = true;
+        match answer {
+            Ok(v) => {
+                st.good = Some(v);
+                st.error = None;
+                st.fails = 0;
+                st.next = Some(now + st.every);
+            }
+            Err(e) => {
+                st.error = Some(e);
+                st.fails += 1;
+                let backoff = BACKOFF_FIRST
+                    .saturating_mul(1 << (st.fails - 1).min(10))
+                    .min(BACKOFF_MAX);
+                st.next = Some(now + backoff);
+            }
+        }
+    }
+
+    /// the last good answer seen from `action`, for `block_sources`
+    pub fn sample(&self, action: &str) -> Option<Value> {
+        self.sources
+            .iter()
+            .filter(|((a, _), _)| a == action)
+            .find_map(|(_, st)| st.good.clone())
+    }
+
+    /// the block's inputs from the answers so far
+    pub fn values(&self, spec: &BlockSpec) -> BlockInputs {
+        let empty = json!({});
+        let mut values = Map::new();
+        let mut errors = Vec::new();
+        let mut loading = false;
+        for src in spec.sources.values() {
+            let call = SourceCall {
+                action: src.action.clone(),
+                params: src.params.clone(),
+            };
+            match self.sources.get(&call.key()) {
+                Some(st) if st.answered => {
+                    if let Some(e) = &st.error {
+                        errors.push(format!("{}: {e}", src.action));
+                    }
+                }
+                _ => loading = true,
+            }
+        }
+        for (name, field) in &spec.fields {
+            let src = &spec.sources[&field.from];
+            let call = SourceCall {
+                action: src.action.clone(),
+                params: src.params.clone(),
+            };
+            let answer = self
+                .sources
+                .get(&call.key())
+                .and_then(|st| st.good.as_ref())
+                .unwrap_or(&empty);
+            let v: FieldValue = blocks::extract(&field.kind, answer, &field.path);
+            values.insert(name.clone(), v.to_json());
+        }
+        BlockInputs {
+            values: Value::Object(values),
+            error: errors.join("; "),
+            loading,
+        }
+    }
+}
+
+/// `fut`, or an error when it takes longer than [`CALL_TIMEOUT`]
+pub async fn within<T>(
+    fut: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    match tokio::time::timeout(CALL_TIMEOUT, fut).await {
+        Ok(r) => r,
+        Err(_) => Err(format!("did not answer in {} s", CALL_TIMEOUT.as_secs())),
+    }
+}
+
+/// asks the poller to fetch now: from the assistant, a block's refresh
+/// button, the CLI or SIGUSR1
+#[derive(Clone)]
+pub struct Refresher {
+    pub poller: std::sync::Arc<std::sync::Mutex<Poller>>,
+    pub wake: std::sync::Arc<tokio::sync::Notify>,
+    pub files: Files,
+}
+
+impl Refresher {
+    pub fn new(files: Files) -> Refresher {
+        Refresher {
+            poller: Default::default(),
+            wake: Default::default(),
+            files,
+        }
+    }
+
+    /// refresh block `id`, or every block; gives how many sources go out
+    pub fn refresh(&self, id: Option<&str>) -> Result<usize, String> {
+        let spec = match id {
+            Some(id) => Some(blocks::store::get(&self.files, id)?.spec),
+            None => None,
+        };
+        let n = self
+            .poller
+            .lock()
+            .map_err(|_| "the poller is broken".to_string())?
+            .force(Instant::now(), spec.as_ref());
+        self.wake.notify_one();
+        Ok(n)
+    }
+}
+
+/// the plugin action behind block `id`'s button, if it is one a block may run
+pub fn press_action(files: &Files, id: &str, button: &str) -> Result<String, String> {
+    let b = blocks::store::get(files, id)?;
+    match b.spec.buttons.get(button) {
+        Some(Button::Action(a)) if blocks::BUTTON_ACTIONS.contains(&a.as_str()) => Ok(a.clone()),
+        Some(Button::Action(a)) => Err(format!("{a} is not allowed for a block button")),
+        Some(_) => Err(format!("button {button:?} is handled by the window")),
+        None => Err(format!("block {id:?} has no button {button:?}")),
+    }
+}
+
+/// run block `id`'s action button through the kernel
+pub async fn press(
+    link: &crate::agent_link::AgentLink,
+    files: &Files,
+    id: &str,
+    button: &str,
+) -> Result<(), String> {
+    let action = press_action(files, id, button)?;
+    within(link.call_action(&action, json!({})))
+        .await
+        .map(|_| ())
+}
+
+/// one round: call what is due, then the inputs of every block
+pub async fn tick(
+    poller: &std::sync::Mutex<Poller>,
+    link: &crate::agent_link::AgentLink,
+    files: &Files,
+) -> Vec<(String, BlockInputs)> {
+    let blocks: Vec<blocks::Block> = blocks::store::list(files)
+        .into_iter()
+        .filter_map(Result::ok)
+        .collect();
+    let calls = match poller.lock() {
+        Ok(mut p) => p.due(Instant::now(), &blocks),
+        Err(_) => return Vec::new(),
+    };
+    for call in calls {
+        let answer = within(link.call_action(&call.action, call.params.clone()))
+            .await
+            .and_then(|data| {
+                if data.len() > blocks::MAX_ANSWER {
+                    return Err(format!("answer too long ({} bytes)", data.len()));
+                }
+                serde_json::from_slice::<Value>(&data)
+                    .map_err(|e| format!("unreadable answer: {e}"))
+            });
+        if let Err(e) = &answer {
+            tracing::debug!(action = %call.action, error = %e, "block source failed");
+        }
+        if let Ok(mut p) = poller.lock() {
+            p.record(&call, Instant::now(), answer);
+        }
+    }
+    let Ok(p) = poller.lock() else {
+        return Vec::new();
+    };
+    blocks
+        .iter()
+        .map(|b| (b.id.clone(), p.values(&b.spec)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+    use theme::look_change::Files;
+
+    fn block(id: &str, spec: &str) -> blocks::Block {
+        blocks::Block {
+            id: id.into(),
+            spec: blocks::parse_spec(spec).unwrap(),
+            slint: String::new(),
+        }
+    }
+
+    fn weather(id: &str) -> blocks::Block {
+        block(
+            id,
+            r#"{"title":"W","sources":{"w":{"action":"weather_now","every":"15m"}},
+            "fields":{"temp":{"from":"w","path":"/current/t","type":"number"},
+                      "place":{"from":"w","path":"/name","type":"text"}}}"#,
+        )
+    }
+
+    fn battery(id: &str) -> blocks::Block {
+        block(
+            id,
+            r#"{"title":"B","sources":{"b":{"action":"sys_battery","every":"1m"}},
+            "fields":{"level":{"from":"b","path":"/percent","type":"number"}}}"#,
+        )
+    }
+
+    const MIN: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn force_calls_again_but_not_more_than_every_30s() {
+        let mut p = Poller::default();
+        let t0 = Instant::now();
+        let blocks = [weather("a"), battery("b")];
+        for c in p.due(t0, &blocks) {
+            p.record(&c, t0, Ok(json!({})));
+        }
+        assert!(
+            p.due(t0 + Duration::from_secs(5), &blocks).is_empty(),
+            "nothing due yet"
+        );
+        // too soon after the last call: nothing
+        assert_eq!(
+            p.force(t0 + Duration::from_secs(10), Some(&blocks[0].spec)),
+            0
+        );
+        assert!(p.due(t0 + Duration::from_secs(10), &blocks).is_empty());
+        // later: only the asked block's source
+        let t1 = t0 + Duration::from_secs(40);
+        assert_eq!(p.force(t1, Some(&blocks[0].spec)), 1);
+        let calls = p.due(t1, &blocks);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].action, "weather_now");
+        p.record(&calls[0], t1, Ok(json!({})));
+        // all blocks; a call already out is left alone
+        let t2 = t1 + Duration::from_secs(40);
+        assert_eq!(p.force(t2, None), 2);
+        assert_eq!(p.due(t2, &blocks).len(), 2);
+        assert_eq!(
+            p.force(t2 + Duration::from_secs(60), None),
+            0,
+            "both still out"
+        );
+    }
+
+    #[test]
+    fn force_skips_backoff() {
+        let mut p = Poller::default();
+        let t0 = Instant::now();
+        let blocks = [battery("b")];
+        for c in p.due(t0, &blocks) {
+            p.record(&c, t0, Err("down".into()));
+        }
+        assert!(p.due(t0 + Duration::from_secs(35), &blocks).is_empty());
+        assert_eq!(p.force(t0 + Duration::from_secs(35), None), 1);
+        assert_eq!(p.due(t0 + Duration::from_secs(35), &blocks).len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_hanging_call_times_out() {
+        let r: Result<(), String> = within(std::future::pending()).await;
+        assert!(r.unwrap_err().contains("did not answer"), "timeout");
+        let ok: Result<u8, String> = within(async { Ok(3) }).await;
+        assert_eq!(ok, Ok(3));
+    }
+
+    #[test]
+    fn first_tick_polls_everything() {
+        let mut p = Poller::default();
+        let now = Instant::now();
+        let mut calls = p.due(now, &[weather("a"), battery("b")]);
+        calls.sort_by(|x, y| x.action.cmp(&y.action));
+        let names: Vec<_> = calls.iter().map(|c| c.action.as_str()).collect();
+        assert_eq!(names, ["sys_battery", "weather_now"]);
+        assert!(
+            p.due(now, &[weather("a"), battery("b")]).is_empty(),
+            "not twice before an answer"
+        );
+    }
+
+    #[test]
+    fn respects_every() {
+        let mut p = Poller::default();
+        let t0 = Instant::now();
+        let blocks = [battery("b")];
+        for c in p.due(t0, &blocks) {
+            p.record(&c, t0, Ok(json!({"percent": 80})));
+        }
+        assert!(p.due(t0 + Duration::from_secs(59), &blocks).is_empty());
+        assert_eq!(p.due(t0 + MIN, &blocks).len(), 1);
+    }
+
+    #[test]
+    fn shared_source_called_once() {
+        let mut p = Poller::default();
+        let calls = p.due(Instant::now(), &[weather("a"), weather("b")]);
+        assert_eq!(calls.len(), 1);
+    }
+
+    #[test]
+    fn different_params_are_different_calls() {
+        let mut p = Poller::default();
+        let other = block(
+            "c",
+            r#"{"title":"W","sources":{"w":{"action":"weather_now","params":{"lat":1,"lon":2},"every":"15m"}}}"#,
+        );
+        assert_eq!(p.due(Instant::now(), &[weather("a"), other]).len(), 2);
+    }
+
+    #[test]
+    fn error_backs_off_and_caps_at_30m() {
+        let mut p = Poller::default();
+        let blocks = [battery("b")];
+        let mut t = Instant::now();
+        let mut waits = Vec::new();
+        let mut calls = p.due(t, &blocks);
+        for _ in 0..8 {
+            assert_eq!(calls.len(), 1);
+            p.record(&calls[0], t, Err("plugin not running".into()));
+            let mut wait = Duration::ZERO;
+            loop {
+                wait += MIN;
+                calls = p.due(t + wait, &blocks);
+                if !calls.is_empty() {
+                    break;
+                }
+            }
+            waits.push(wait.as_secs() / 60);
+            t += wait;
+        }
+        assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30, 30]);
+        p.record(&calls[0], t, Ok(json!({})));
+        assert_eq!(
+            p.due(t + MIN, &blocks).len(),
+            1,
+            "back to every 1m after an answer"
+        );
+    }
+
+    #[test]
+    fn answer_over_64kb_is_error() {
+        let mut p = Poller::default();
+        let t = Instant::now();
+        let b = battery("b");
+        let c = p.due(t, std::slice::from_ref(&b)).remove(0);
+        p.record(&c, t, Ok(json!({"x": "a".repeat(blocks::MAX_ANSWER)})));
+        let v = p.values(&b.spec);
+        assert!(v.error.contains("too long"), "{}", v.error);
+        assert_eq!(v.values["level"], json!(0.0));
+    }
+
+    #[test]
+    fn values_map_fields_loading_and_error() {
+        let mut p = Poller::default();
+        let t = Instant::now();
+        let w = weather("a");
+        let v = p.values(&w.spec);
+        assert!(v.loading);
+        assert_eq!(v.values["temp"], json!(0.0));
+        assert_eq!(v.values["place"], json!(""));
+        let c = p.due(t, std::slice::from_ref(&w)).remove(0);
+        p.record(
+            &c,
+            t,
+            Ok(json!({"current": {"t": 4.5}, "name": "Tashkent"})),
+        );
+        let v = p.values(&w.spec);
+        assert!(!v.loading);
+        assert_eq!(v.error, "");
+        assert_eq!(v.values, json!({"temp": 4.5, "place": "Tashkent"}));
+        // a later failure keeps the last good values and says what failed
+        let c = p
+            .due(t + Duration::from_secs(900), std::slice::from_ref(&w))
+            .remove(0);
+        p.record(&c, t, Err("timeout".into()));
+        let v = p.values(&w.spec);
+        assert_eq!(v.values["temp"], json!(4.5));
+        assert!(
+            v.error.contains("weather_now") && v.error.contains("timeout"),
+            "{}",
+            v.error
+        );
+    }
+
+    #[test]
+    fn sample_is_last_good_answer() {
+        let mut p = Poller::default();
+        let t = Instant::now();
+        let b = battery("b");
+        assert!(p.sample("sys_battery").is_none());
+        let c = p.due(t, std::slice::from_ref(&b)).remove(0);
+        p.record(&c, t, Ok(json!({"percent": 70})));
+        assert_eq!(p.sample("sys_battery"), Some(json!({"percent": 70})));
+    }
+
+    #[test]
+    fn removed_blocks_are_forgotten() {
+        let mut p = Poller::default();
+        let t = Instant::now();
+        p.due(t, &[battery("b")]);
+        p.due(t, &[]);
+        assert_eq!(
+            p.due(t, &[battery("b")]).len(),
+            1,
+            "polled again when it comes back"
+        );
+    }
+
+    #[test]
+    fn press_runs_only_allowed_actions() {
+        let d = tempfile::tempdir().unwrap();
+        let base = d.path().join("vynkor");
+        let f = Files::new(base.join("look.json"), base.join("theme.json"));
+        let code = r#"export component Block inherits Rectangle { callback press(string); }"#;
+        let spec = r#"{"title":"M","buttons":{"pause":{"action":"media_play_pause"},"plan":{"say":"hi"}}}"#;
+        blocks::store::put(&f, "m", code, spec, None, "assistant", "s").unwrap();
+        assert_eq!(press_action(&f, "m", "pause").unwrap(), "media_play_pause");
+        assert!(
+            press_action(&f, "m", "plan").is_err(),
+            "say is the window's job"
+        );
+        assert!(press_action(&f, "m", "nope").is_err());
+        assert!(press_action(&f, "x", "pause").is_err());
+        // a hand-edited spec with a writing action does not load at all
+        std::fs::write(
+            f.blocks.join("m/block.json"),
+            r#"{"title":"M","buttons":{"pause":{"action":"task_delete"}}}"#,
+        )
+        .unwrap();
+        assert!(press_action(&f, "m", "pause").is_err());
+    }
+}

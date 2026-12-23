@@ -1,0 +1,560 @@
+import { Theme } from "theme.slint";
+import { Look } from "look.slint";
+
+// what the screens share
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> filled: false;
+    // a quiet filled button on the secondary tone
+    in property <bool> tonal: false;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    height: 40px;
+    min-width: 64px;
+    border-radius: ta.pressed ? Look.r-tile : Look.r-chip;
+    animate border-radius, opacity { duration: Look.anim; easing: ease-out; }
+    background: root.filled ? (root.danger ? Theme.error : Theme.primary)
+        : root.tonal ? Theme.secondary-container
+        : ta.has-hover && root.enabled ? Theme.surface-container-high : transparent;
+    border-width: root.filled || root.tonal ? 0px : 1px;
+    border-color: root.danger ? Theme.error : Theme.outline-variant;
+    opacity: root.enabled ? 1 : 0.4;
+    animate background { duration: Look.anim; }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        Text {
+            text: root.text;
+            color: root.filled ? (root.danger ? Theme.on-error : Theme.on-primary)
+                : root.tonal ? Theme.on-secondary-container
+                : (root.danger ? Theme.error : Theme.primary);
+            font-size: Look.text-small + 1px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+    states [
+        hover when ta.has-hover && root.enabled && (root.filled || root.tonal): { opacity: 0.9; }
+    ]
+}
+
+// a filter chip, or one choice of a few
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: 36px;
+    min-width: 56px;
+    border-radius: 18px;
+    background: root.selected ? Theme.primary : (ta.has-hover ? Theme.surface-container-high : transparent);
+    border-width: root.selected ? 0px : 1px;
+    border-color: Theme.outline-variant;
+    animate background { duration: Look.anim; }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            text: root.text;
+            color: root.selected ? Theme.on-primary : Theme.on-surface-variant;
+            font-size: Look.text-small + 1px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+}
+
+export component IconBtn inherits Rectangle {
+    in property <image> icon;
+    in property <color> tint: Theme.on-surface-variant;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: ta.pressed ? Theme.primary-container : ta.has-hover && root.enabled ? Theme.surface-container-high : transparent;
+    animate background { duration: Look.anim; easing: ease-out; }
+    opacity: root.enabled ? 1 : 0.4;
+    Image {
+        source: root.icon;
+        width: 22px;
+        height: 22px;
+        colorize: root.tint;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+}
+
+// on/off
+export component Switch inherits Rectangle {
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback toggled();
+    width: 52px;
+    height: 32px;
+    border-radius: 16px;
+    background: root.on ? Theme.primary : Theme.surface-container-highest;
+    border-width: root.on ? 0px : 2px;
+    border-color: Theme.outline;
+    opacity: root.enabled ? 1 : 0.4;
+    animate background { duration: Look.anim; }
+    Rectangle {
+        width: root.on ? 24px : 16px;
+        height: self.width;
+        x: root.on ? parent.width - self.width - 4px : 8px;
+        border-radius: self.width / 2;
+        background: root.on ? Theme.on-primary : Theme.outline;
+        animate x, width { duration: Look.anim; easing: ease-out; }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.toggled(); }
+        mouse-cursor: pointer;
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    callback toggled(bool);
+    height: 40px;
+    HorizontalLayout {
+        spacing: 14px;
+        alignment: start;
+        Rectangle {
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 6px;
+            border-width: 2px;
+            border-color: root.checked ? Theme.primary : Theme.outline;
+            background: root.checked ? Theme.primary : transparent;
+            if root.checked: Image {
+                source: @image-url("icons/check.svg");
+                width: 16px;
+                height: 16px;
+                colorize: Theme.on-primary;
+            }
+        }
+        Text {
+            text: root.text;
+            color: Theme.on-surface;
+            font-size: Look.text-body - 1px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    TouchArea {
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+        mouse-cursor: pointer;
+    }
+}
+
+// the big title of a screen, a line under it, and its actions on the right
+export component ScreenHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 4px;
+        alignment: center;
+        Text {
+            text: root.title;
+            font-family: Look.font-display;
+            font-weight: 500;
+            font-size: Look.text-title + 2px;
+            color: Theme.on-surface;
+            overflow: elide;
+        }
+        if root.subtitle != "": Text {
+            text: root.subtitle;
+            font-size: Look.text-small;
+            color: Theme.on-surface-variant;
+            wrap: word-wrap;
+        }
+    }
+    @children
+}
+
+// a titled block on the surface
+export component Card inherits Rectangle {
+    in property <string> title;
+    border-radius: Look.r-card;
+    background: Theme.surface-container-low;
+    height: box.preferred-height;
+    box := VerticalLayout {
+        padding: 22px;
+        spacing: 12px;
+        alignment: start;
+        Text {
+            text: root.title;
+            color: Theme.on-surface;
+            font-family: Look.font-display;
+            font-size: Look.text-body + 1px;
+            font-weight: 500;
+        }
+        @children
+    }
+}
+
+// raw error text to words; filled from Rust (`humanize_error`)
+export global Humanize {
+    pure callback title(string) -> string;
+    pure callback text(string) -> string;
+    pure callback detail(string) -> string;
+}
+
+// what went wrong (or what to know) and what to do: a title, a line, an optional action.
+// Given `raw` (an error as the code has it), the title and line come from `Humanize`
+// and the raw text hides under «Details».
+export component Notice inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    in property <string> raw;
+    in property <string> action;
+    in property <bool> expandable: true;
+    in property <bool> error: true;
+    callback act();
+    property <string> shown-title: root.raw != "" && Humanize.title(root.raw) != "" ? Humanize.title(root.raw) : root.title;
+    property <string> shown-text: root.raw != "" ?
+        (!root.expandable && Humanize.text(root.raw) == "" ? Humanize.detail(root.raw) : Humanize.text(root.raw)) : root.text;
+    property <string> detail: root.expandable && root.raw != "" ? Humanize.detail(root.raw) : "";
+    property <bool> open: false;
+    border-radius: Look.r-card;
+    background: root.error ? Theme.surface : Theme.secondary-container;
+    border-width: root.error ? 1px : 0px;
+    border-color: Theme.error;
+    height: box.preferred-height;
+    box := HorizontalLayout {
+        padding: 16px;
+        padding-left: 18px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: start;
+            Image {
+                source: root.error ? @image-url("icons/error.svg") : @image-url("icons/info.svg");
+                width: 22px;
+                height: 22px;
+                colorize: root.error ? Theme.error : Theme.on-secondary-container;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+            if root.shown-title != "": Text {
+                text: root.shown-title;
+                font-size: Look.text-body - 1px;
+                font-weight: 600;
+                color: root.error ? Theme.error : Theme.on-secondary-container;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.shown-text;
+                font-size: Look.text-small;
+                color: root.error ? Theme.on-surface-variant : Theme.on-secondary-container;
+                wrap: word-wrap;
+            }
+            if root.detail != "": HorizontalLayout {
+                padding-top: 4px;
+                alignment: start;
+                Text {
+                    text: root.open ? @tr("Hide details") : @tr("Details");
+                    font-size: Look.text-small;
+                    font-weight: 600;
+                    color: Theme.primary;
+                    TouchArea {
+                        clicked => { root.open = !root.open; }
+                        mouse-cursor: pointer;
+                    }
+                }
+            }
+            if root.open && root.detail != "": Rectangle {
+                border-radius: 8px;
+                background: Theme.surface-container;
+                height: dt.preferred-height + 16px;
+                dt := Text {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    text: root.detail;
+                    font-family: "monospace";
+                    font-size: Look.text-caption;
+                    color: Theme.on-surface-variant;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if root.action != "": VerticalLayout {
+            alignment: center;
+            Btn {
+                text: root.action;
+                filled: true;
+                danger: root.error;
+                clicked => { root.act(); }
+            }
+        }
+    }
+}
+
+export component Hint inherits Text {
+    color: Theme.on-surface-variant;
+    font-size: Look.text-small;
+    wrap: word-wrap;
+}
+
+export component ErrorText inherits Text {
+    color: Theme.error;
+    font-size: Look.text-small + 1px;
+    wrap: word-wrap;
+}
+
+// a one-line text field on the surface; the drop-in for the std LineEdit
+export component Field inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder-text;
+    in property <InputType> input-type: InputType.text;
+    in property <bool> enabled: true;
+    out property <bool> has-focus: input.has-focus;
+    callback accepted(string);
+    callback edited(string);
+    height: 44px;
+    min-width: 80px;
+    border-radius: Look.r-chip;
+    background: Theme.surface-container-high;
+    border-width: input.has-focus ? 2px : 0px;
+    border-color: Theme.primary;
+    opacity: root.enabled ? 1 : 0.5;
+    Rectangle {
+        x: 14px;
+        width: parent.width - 28px;
+        clip: true;
+        input := TextInput {
+            width: parent.width;
+            y: (parent.height - self.height) / 2;
+            text <=> root.text;
+            input-type: root.input-type;
+            enabled: root.enabled;
+            single-line: true;
+            vertical-alignment: center;
+            font-size: Look.text-small + 1px;
+            color: Theme.on-surface;
+            selection-background-color: Theme.primary-container;
+            selection-foreground-color: Theme.on-primary-container;
+            accepted => { root.accepted(self.text); }
+            edited => { root.edited(self.text); }
+        }
+        if root.text.is-empty: Text {
+            x: 0;
+            width: parent.width;
+            y: (parent.height - self.height) / 2;
+            text: root.placeholder-text;
+            font-size: Look.text-small + 1px;
+            color: Theme.on-surface-variant;
+            overflow: elide;
+        }
+    }
+    forward-focus: input;
+}
+
+// Motion. Each piece starts hidden and shows on the next tick, so its animation runs
+// once, when it is created; with animations off `Look.anim` is 0 and it just appears.
+
+// fills its parent and rises into place: a screen, a step, an overlay's content
+export component Enter inherits Rectangle {
+    in property <length> rise: 14px;
+    property <bool> shown: false;
+    Timer {
+        interval: 1ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: Look.anim * 1.2; easing: ease-out; }
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        y: root.shown ? 0 : root.rise;
+        animate y { duration: Look.anim * 1.4; easing: cubic-bezier(0.2, 0, 0, 1); }
+        @children
+    }
+}
+
+// as tall as its content and rises into place: a new chat bubble, a card in a list
+export component Reveal inherits Rectangle {
+    in property <length> rise: 10px;
+    // between the children, which stack like a VerticalLayout
+    in property <length> spacing: 0px;
+    property <bool> shown: false;
+    Timer {
+        interval: 1ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
+    min-width: box.min-width;
+    height: box.preferred-height;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: Look.anim * 1.2; easing: ease-out; }
+    box := VerticalLayout {
+        spacing: root.spacing;
+        y: root.shown ? 0 : root.rise;
+        animate y { duration: Look.anim * 1.4; easing: cubic-bezier(0.2, 0, 0, 1); }
+        @children
+    }
+}
+
+// the dimmed backdrop of a dialog or a side panel; a click on it calls `dismissed`.
+// The content fades in and rises (or slides in from the right with `from-right`).
+export component Scrim inherits Rectangle {
+    in property <float> dim: 0.42;
+    in property <bool> from-right: false;
+    callback dismissed();
+    property <bool> shown: false;
+    Timer {
+        interval: 1ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
+    Rectangle {
+        background: #000000;
+        opacity: root.shown ? root.dim : 0;
+        animate opacity { duration: Look.anim * 1.2; easing: ease-out; }
+    }
+    TouchArea { clicked => { root.dismissed(); } }
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        x: root.shown || !root.from-right ? 0 : 48px;
+        y: root.shown || root.from-right ? 0 : 20px;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Look.anim; easing: ease-out; }
+        animate x, y { duration: Look.anim * 1.6; easing: cubic-bezier(0.2, 0, 0, 1); }
+        @children
+    }
+}
+
+// three dots that pulse in turn: the assistant is thinking
+export component Dots inherits HorizontalLayout {
+    in property <color> color: Theme.on-surface-variant;
+    // only ticks while it exists and animations are on
+    property <float> t: Look.anim > 0 ? mod(animation-tick() / 1ms, 1200) / 1200 : 0.5;
+    spacing: 5px;
+    alignment: start;
+    for i in 3: Rectangle {
+        property <float> p: mod(root.t - i * 0.18 + 1, 1);
+        // a bump in the first half of the cycle
+        property <float> up: p < 0.5 ? sin(p * 2 * 180deg) : 0;
+        width: 7px;
+        height: 7px;
+        y: (parent.height - self.height) / 2 - 4px * self.up;
+        border-radius: 3.5px;
+        background: root.color;
+        opacity: 0.35 + 0.65 * self.up;
+    }
+}
+
+// one line at the bottom of the window with an optional action («Look changed — Undo»);
+// rises and fades in while `shown`. Colors are inverted, so it reads over any screen.
+export component Snackbar inherits Rectangle {
+    in property <string> text;
+    in property <string> action;
+    in property <bool> shown;
+    // how far from the bottom when shown
+    in property <length> lift: 24px;
+    callback act();
+    callback close();
+    // a transparent layer over the window; only the card takes clicks
+    card := Rectangle {
+        width: min(root.width - 32px, max(320px, row.preferred-width));
+        height: 52px;
+        x: (root.width - self.width) / 2;
+        y: root.shown ? root.height - self.height - root.lift : root.height - self.height - root.lift + 16px;
+        opacity: root.shown ? 1 : 0;
+        visible: self.opacity > 0;
+        animate y { duration: Look.anim * 1.4; easing: cubic-bezier(0.2, 0, 0, 1); }
+        animate opacity { duration: Look.anim; easing: ease-out; }
+        border-radius: Look.r-tile;
+        background: Theme.on-surface;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: #0000003a;
+        TouchArea { }
+        row := HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 6px;
+            spacing: 4px;
+            Image {
+                source: @image-url("icons/palette.svg");
+                colorize: Theme.primary-container;
+                width: 20px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+            }
+            Text {
+                text: root.text;
+                color: Theme.surface;
+                font-size: Look.text-small + 1px;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                min-width: 120px;
+            }
+            if root.action != "": Rectangle {
+                width: act-text.preferred-width + 28px;
+                height: 40px;
+                y: (parent.height - self.height) / 2;
+                border-radius: Look.r-chip;
+                background: act-ta.has-hover ? #ffffff1f : transparent;
+                act-text := Text {
+                    text: root.action;
+                    color: Theme.primary-container;
+                    font-size: Look.text-small + 1px;
+                    font-weight: 700;
+                }
+                act-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.act(); }
+                }
+            }
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 20px;
+                background: close-ta.has-hover ? #ffffff1f : transparent;
+                Image {
+                    source: @image-url("icons/close.svg");
+                    colorize: Theme.surface;
+                    width: 18px;
+                    height: 18px;
+                }
+                close-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.close(); }
+                }
+            }
+        }
+    }
+}

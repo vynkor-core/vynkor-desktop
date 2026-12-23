@@ -1,0 +1,18 @@
+[package]
+name = "blocks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+theme = { path = "../theme", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+slint-interpreter = { version = "=1.19.0", default-features = false, features = ["std", "compat-1-2"] }
+spin_on = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile.workspace = true

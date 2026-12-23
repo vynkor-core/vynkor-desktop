@@ -1,0 +1,534 @@
+//! Settings and the setup wizard on the Slint side: callbacks in, models in
+//! the middle, properties out. The decisions are in `settings` and `onboarding`.
+
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use app_ui::account::{self as account_view, AccountModel, AccountOp, AccountView, UsageView};
+use app_ui::link;
+use app_ui::onboarding::{self, AiForm, OnboardingModel, Preset, Role};
+use app_ui::settings::{self, Op, SettingsModel, ThemeView};
+use ipc_local::{Event, Request, Response};
+use serde_json::json;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+use crate::{
+    AccountState, AppWindow, OnboardingState, SettingsState, UsageBarData, UsageRowData, UsageTotal,
+};
+
+/// settings are re-read this often while the screen is open
+const REFRESH: Duration = Duration::from_secs(5);
+/// the account is asked this often while waiting for the browser sign-in
+const LINKING_REFRESH: Duration = Duration::from_secs(2);
+/// and this often otherwise while Settings or the wizard is open (it asks the server)
+const ACCOUNT_REFRESH: Duration = Duration::from_secs(30);
+
+pub struct SetupGlue {
+    settings: RefCell<SettingsModel>,
+    onb: RefCell<OnboardingModel>,
+    theme: RefCell<ThemeView>,
+    seed_error: RefCell<String>,
+    theme_path: PathBuf,
+    handle: tokio::runtime::Handle,
+    socket: PathBuf,
+    tx: mpsc::Sender<(Op, Response)>,
+    rx: mpsc::Receiver<(Op, Response)>,
+    last_fetch: Cell<Option<Instant>>,
+    swatches_set: Cell<bool>,
+    account: RefCell<AccountModel>,
+    /// what the card shows now; the models are only replaced when it changes
+    account_shown: RefCell<Option<AccountView>>,
+    account_fetch: Cell<Option<Instant>>,
+    usage_fetch: Cell<Option<Instant>>,
+    usage_shown: RefCell<Option<UsageView>>,
+}
+
+fn preset(i: i32) -> Preset {
+    match i {
+        0 => Preset::OpenAi,
+        1 => Preset::OpenRouter,
+        _ => Preset::Custom,
+    }
+}
+
+impl SetupGlue {
+    pub fn new(
+        window: &AppWindow,
+        handle: tokio::runtime::Handle,
+        socket: PathBuf,
+    ) -> Rc<SetupGlue> {
+        let (tx, rx) = mpsc::channel();
+        let theme_path = theme::config_theme_path();
+        let glue = Rc::new(SetupGlue {
+            settings: RefCell::default(),
+            onb: RefCell::default(),
+            theme: RefCell::new(settings::read_theme(&theme_path)),
+            seed_error: RefCell::default(),
+            theme_path,
+            handle,
+            socket,
+            tx,
+            rx,
+            last_fetch: Cell::new(None),
+            swatches_set: Cell::new(false),
+            account: RefCell::default(),
+            account_shown: RefCell::new(None),
+            account_fetch: Cell::new(None),
+            usage_fetch: Cell::new(None),
+            usage_shown: RefCell::new(None),
+        });
+        glue.wire_settings(window);
+        glue.wire_onboarding(window);
+        glue.wire_account(window);
+        glue
+    }
+
+    fn send(&self, op: Op, req: Request) {
+        let (socket, tx) = (self.socket.clone(), self.tx.clone());
+        self.handle.spawn(async move {
+            let resp = link::request(&socket, &req)
+                .await
+                .unwrap_or_else(|e| Response::Error {
+                    message: format!("cannot reach the app: {e}"),
+                });
+            let _ = tx.send((op, resp));
+        });
+    }
+
+    fn fetch(&self) {
+        self.last_fetch.set(Some(Instant::now()));
+        self.send(Op::SettingsGet, Request::SettingsGet);
+    }
+
+    fn set(self: &Rc<Self>, patch: serde_json::Value) {
+        self.send(Op::SettingsSet, settings::SettingsModel::set_request(patch));
+    }
+
+    fn write_theme(&self, seed: Option<&str>, mode: Option<&str>) {
+        match settings::write_theme(&self.theme_path, seed, mode) {
+            Ok(()) => self.seed_error.borrow_mut().clear(),
+            Err(e) => *self.seed_error.borrow_mut() = e.to_string(),
+        }
+        *self.theme.borrow_mut() = settings::read_theme(&self.theme_path);
+    }
+
+    fn wire_settings(self: &Rc<Self>, window: &AppWindow) {
+        let st = window.global::<SettingsState>();
+        let weak = window.as_weak();
+        st.on_set_ui_language(move |l| {
+            let path = app_ui::i18n::pref_path();
+            if let Err(e) = app_ui::i18n::write_pref(&path, &l) {
+                tracing::warn!(%e, "language not saved");
+            }
+            let pref = app_ui::i18n::read_pref(&path);
+            app_ui::i18n::apply(app_ui::i18n::resolve(&pref, |k| std::env::var(k).ok()));
+            if let Some(w) = weak.upgrade() {
+                w.global::<SettingsState>().set_ui_language(pref.into());
+            }
+        });
+        let g = self.clone();
+        st.on_set_role(move |r| g.set(json!({ "role": r.as_str() })));
+        let g = self.clone();
+        st.on_set_hotkey(move |t| g.set(json!({"hotkey": {"trigger": t.trim()}})));
+        let g = self.clone();
+        st.on_set_stt_provider(move |p| g.set(json!({"voice": {"stt": {"provider": p.as_str()}}})));
+        let g = self.clone();
+        st.on_set_tts_provider(move |p| g.set(json!({"voice": {"tts": {"provider": p.as_str()}}})));
+        let g = self.clone();
+        st.on_set_tts_server(move |u| g.set(json!({"voice": {"tts": {"base_url": u.trim()}}})));
+        let g = self.clone();
+        st.on_set_language(move |l| g.set(json!({"voice": {"stt": {"language": l.trim()}}})));
+        let g = self.clone();
+        st.on_set_vad(move |on| g.set(json!({"voice": {"vad": on}})));
+        let g = self.clone();
+        st.on_apply_seed(move |s| match settings::validate_seed(&s) {
+            Ok(seed) => g.write_theme(Some(&seed), None),
+            Err(e) => *g.seed_error.borrow_mut() = e,
+        });
+        let g = self.clone();
+        st.on_set_mode(move |m| g.write_theme(None, Some(m.as_str())));
+        let g = self.clone();
+        st.on_reset_theme(move || {
+            if let Err(e) = settings::reset_theme(&g.theme_path) {
+                *g.seed_error.borrow_mut() = e.to_string();
+            }
+            *g.theme.borrow_mut() = settings::read_theme(&g.theme_path);
+            g.seed_error.borrow_mut().clear();
+        });
+        let g = self.clone();
+        st.on_restart(move || g.send(Op::Restart, Request::Restart));
+        // the look: written to look.json, which the window follows
+        let look = theme::config_look_path;
+        st.on_look_set(move |k, v| {
+            if let Err(e) = theme::look_edit::set(&look(), &k, &v) {
+                tracing::warn!(%e, "look not changed");
+            }
+        });
+        st.on_look_preset(move |p| {
+            if let Err(e) = theme::look_edit::preset(&look(), &p) {
+                tracing::warn!(%e, "look preset not applied");
+            }
+        });
+        st.on_look_reset(move || {
+            if let Err(e) = theme::look_edit::reset(&look()) {
+                tracing::warn!(%e, "look not reset");
+            }
+        });
+    }
+
+    fn wire_onboarding(self: &Rc<Self>, window: &AppWindow) {
+        let st = window.global::<OnboardingState>();
+        st.on_preset_url(|i| preset(i).base_url().into());
+        st.on_preset_model(|i| preset(i).default_model().into());
+        let g = self.clone();
+        st.on_begin(move || g.onb.borrow_mut().begin());
+        let g = self.clone();
+        st.on_later(move || g.onb.borrow_mut().later());
+        let g = self.clone();
+        st.on_back(move || g.onb.borrow_mut().back());
+        let g = self.clone();
+        st.on_choose_role(move |r| {
+            let Some(role) = Role::parse(r.as_str()) else {
+                return;
+            };
+            let req = g.onb.borrow_mut().choose_role(role);
+            g.send(Op::ChooseRole(r.to_string()), req);
+        });
+        let g = self.clone();
+        st.on_join(move |link| {
+            g.onb.borrow_mut().start();
+            // the link is a secret: it goes to the app and nowhere else
+            g.send(
+                Op::Join,
+                Request::Join {
+                    link: link.trim().to_string(),
+                    name: "this computer".into(),
+                },
+            );
+        });
+        let g = self.clone();
+        st.on_probe_ollama(move |url| {
+            g.send(
+                Op::ProbeOllama,
+                Request::AiProbe {
+                    kind: "ollama".into(),
+                    base_url: url.trim().to_string(),
+                },
+            );
+        });
+        let g = self.clone();
+        st.on_apply_ai(move |local, p, url, key, model| {
+            let form = AiForm {
+                local,
+                preset: preset(p),
+                base_url: url.to_string(),
+                model: model.to_string(),
+                key: key.to_string(),
+            };
+            match onboarding::ai_request(&form) {
+                Ok(req) => {
+                    g.onb.borrow_mut().start();
+                    g.send(Op::ApplyAi, req);
+                }
+                Err(e) => g.onb.borrow_mut().error = e,
+            }
+        });
+        let g = self.clone();
+        st.on_install_basics(move || {
+            let req = g.onb.borrow_mut().install_basics();
+            g.send(Op::Basics, req);
+        });
+        let g = self.clone();
+        st.on_skip_basics(move || {
+            let (op, req) = g.onb.borrow_mut().skip_basics();
+            g.send(op, req);
+        });
+        let g = self.clone();
+        st.on_skip_ai(move || {
+            let req = g.onb.borrow_mut().skip_ai();
+            g.send(Op::Finish, req);
+        });
+        let g = self.clone();
+        st.on_test_ai(move || {
+            {
+                let mut m = g.onb.borrow_mut();
+                m.test_result = None;
+                m.start();
+            }
+            g.send(Op::TestAi, Request::AiTest);
+        });
+        let g = self.clone();
+        st.on_finish(move || {
+            let req = g.onb.borrow_mut().finish();
+            g.send(Op::Finish, req);
+        });
+        let g = self.clone();
+        st.on_restart(move || g.send(Op::Restart, Request::Restart));
+    }
+
+    fn account_send(&self, op: AccountOp, req: Request) {
+        let req = self.account.borrow_mut().request(req);
+        self.send(Op::Account(op), req);
+    }
+
+    fn account_fetch(&self) {
+        self.account_fetch.set(Some(Instant::now()));
+        self.send(Op::Account(AccountOp::Show), Request::AccountGet);
+    }
+
+    fn wire_account(self: &Rc<Self>, window: &AppWindow) {
+        let st = window.global::<AccountState>();
+        let g = self.clone();
+        st.on_connect_hosted(move |link| {
+            let mut account = g.account.borrow_mut();
+            if account.connecting || link.trim().is_empty() {
+                return;
+            }
+            account.connecting = true;
+            account.connection_error.clear();
+            g.send(
+                Op::Account(AccountOp::Connect),
+                Request::Join {
+                    link: link.trim().into(),
+                    name: "this computer".into(),
+                },
+            );
+        });
+        let g = self.clone();
+        st.on_sign_in(move || g.account_send(AccountOp::Show, Request::AccountSignIn));
+        let g = self.clone();
+        st.on_cancel(move || g.account_send(AccountOp::Show, Request::AccountCancel));
+        let g = self.clone();
+        st.on_sign_out(move || g.account_send(AccountOp::Show, Request::AccountSignOut));
+        let g = self.clone();
+        st.on_open_site(move |section| {
+            g.account_send(
+                AccountOp::Open,
+                Request::AccountOpen {
+                    section: section.to_string(),
+                },
+            )
+        });
+        let g = self.clone();
+        st.on_use_ai(move || {
+            // in the wizard this is its AI step: the same answer handling as a
+            // cloud key (restart, then the test)
+            if g.onb.borrow().open {
+                g.onb.borrow_mut().start();
+                g.send(Op::ApplyAi, Request::AccountUseAi { wizard: true });
+            } else {
+                g.account_send(AccountOp::UseAi, Request::AccountUseAi { wizard: false });
+            }
+        });
+    }
+
+    pub fn apply_event(&self, ev: &Event) {
+        self.settings.borrow_mut().apply_event(ev);
+        self.onb.borrow_mut().apply_event(ev);
+    }
+
+    /// answers in, properties out; `screen` is the one on show
+    pub fn poll(self: &Rc<Self>, w: &AppWindow, screen: i32) {
+        while let Ok((op, resp)) = self.rx.try_recv() {
+            if let Op::Account(a) = op {
+                self.account.borrow_mut().apply(a, &resp);
+                if a == AccountOp::UseAi && matches!(resp, Response::Ok { .. }) {
+                    // the AI plugin reads its key when the kernel starts
+                    let restart = Response::Ok {
+                        message: "restart required".into(),
+                    };
+                    self.settings
+                        .borrow_mut()
+                        .apply_response(&Op::SettingsSet, &restart);
+                }
+                continue;
+            }
+            self.settings.borrow_mut().apply_response(&op, &resp);
+            let follow = self.onb.borrow_mut().apply_response(&op, &resp);
+            if let Some((next, req)) = follow {
+                self.send(next, req);
+            }
+            if op == Op::SettingsSet && matches!(resp, Response::Ok { .. }) {
+                self.fetch();
+            }
+        }
+        let due = self.last_fetch.get().is_none_or(|t| t.elapsed() >= REFRESH);
+        if screen == 5 && due {
+            *self.theme.borrow_mut() = settings::read_theme(&self.theme_path);
+            self.fetch();
+        }
+        let every = if self.account.borrow().linking() {
+            LINKING_REFRESH
+        } else {
+            ACCOUNT_REFRESH
+        };
+        let account_due = self
+            .account_fetch
+            .get()
+            .is_none_or(|t| t.elapsed() >= every);
+        let wizard_ai = self.onb.borrow().open && self.onb.borrow().step == onboarding::Step::Ai;
+        if (screen == 4 || screen == 5 || wizard_ai || self.account.borrow().linking())
+            && account_due
+            && !self.account.borrow().busy
+        {
+            self.account_fetch();
+        }
+        // the usage asks the server more: only on Settings, once signed in
+        let signed_in = self.account.borrow().view().stage == account_view::Stage::In;
+        let usage_due = self
+            .usage_fetch
+            .get()
+            .is_none_or(|t| t.elapsed() >= ACCOUNT_REFRESH);
+        if screen == 5 && signed_in && usage_due {
+            self.usage_fetch.set(Some(Instant::now()));
+            self.send(Op::Account(AccountOp::Usage), account_view::usage_request());
+        }
+        if !signed_in {
+            self.usage_fetch.set(None);
+        }
+        self.render(w);
+        self.render_account(w);
+    }
+
+    fn render(&self, w: &AppWindow) {
+        let s = self.settings.borrow();
+        let t = self.theme.borrow();
+        let st = w.global::<SettingsState>();
+        st.set_role(s.role().into());
+        st.set_restart_banner(s.restart_banner());
+        st.set_hotkey(s.text(&["hotkey"]).into());
+        st.set_stt_provider(s.text(&["voice", "stt_provider"]).into());
+        st.set_tts_provider(s.text(&["voice", "tts_provider"]).into());
+        st.set_tts_server(s.text(&["voice", "tts_server"]).into());
+        st.set_tts_ready(s.flag(&["voice", "tts_ready"]));
+        st.set_language(s.text(&["voice", "language"]).into());
+        st.set_vad(s.flag(&["voice", "vad"]));
+        st.set_error(s.error.as_str().into());
+        st.set_seed(t.seed.as_str().into());
+        st.set_seed_error(self.seed_error.borrow().as_str().into());
+        st.set_theme_mode(t.mode.as_str().into());
+        st.set_app_version(s.text(&["versions", "app"]).into());
+        st.set_kernel_version(s.text(&["versions", "kernel"]).into());
+        if !self.swatches_set.replace(true) {
+            let rows = app_ui::ui::swatches();
+            st.set_swatches(ModelRc::new(VecModel::from(rows)));
+        }
+
+        let o = self.onb.borrow();
+        w.set_onboarding_open(o.open);
+        let st = w.global::<OnboardingState>();
+        st.set_step(o.step.index());
+        let (at, of) = o.progress();
+        // the length of the path is not known until the role is chosen
+        let progress = if o.role.is_some() {
+            app_ui::i18n::trf("Step {} of {}", &[&at, &of])
+        } else {
+            String::new()
+        };
+        st.set_progress(progress.into());
+        st.set_step_at(if o.role.is_some() { at as i32 } else { 0 });
+        st.set_step_count(if o.role.is_some() { of as i32 } else { 0 });
+        st.set_role(o.role.map_or("", Role::as_str).into());
+        st.set_busy(o.busy);
+        st.set_error(o.error.as_str().into());
+        st.set_models(ModelRc::new(VecModel::from(
+            o.models
+                .iter()
+                .map(|m| SharedString::from(m.as_str()))
+                .collect::<Vec<_>>(),
+        )));
+        st.set_ollama_note(o.ollama_note.as_str().into());
+        let (state, text) = match &o.test_result {
+            None => (0, String::new()),
+            Some(Ok(t)) => (1, t.trim().to_string()),
+            Some(Err(e)) => (2, e.clone()),
+        };
+        st.set_test_state(state);
+        st.set_test_text(text.into());
+        st.set_restart_needed(o.restart_needed);
+        st.set_basics_note(o.basics_note.as_str().into());
+    }
+
+    fn render_usage(&self, st: &AccountState, u: Option<UsageView>) {
+        if *self.usage_shown.borrow() == u {
+            return;
+        }
+        st.set_usage_shown(u.is_some());
+        let v = u.clone().unwrap_or_default();
+        st.set_usage_empty(v.empty);
+        let bars: Vec<UsageBarData> = v
+            .bars
+            .iter()
+            .map(|b| UsageBarData {
+                label: b.label.as_str().into(),
+                fraction: b.fraction,
+                tip: b.tip.as_str().into(),
+                today: b.today,
+            })
+            .collect();
+        st.set_usage_bars(ModelRc::new(VecModel::from(bars)));
+        let totals: Vec<UsageTotal> = v
+            .totals
+            .iter()
+            .map(|(value, label)| UsageTotal {
+                value: value.as_str().into(),
+                label: label.as_str().into(),
+            })
+            .collect();
+        st.set_usage_totals(ModelRc::new(VecModel::from(totals)));
+        let rows: Vec<UsageRowData> = v
+            .rows
+            .iter()
+            .map(|r| UsageRowData {
+                when: r.when.as_str().into(),
+                device: r.device.as_str().into(),
+                tokens: r.tokens.as_str().into(),
+                credits: r.credits.as_str().into(),
+            })
+            .collect();
+        st.set_usage_rows(ModelRc::new(VecModel::from(rows)));
+        *self.usage_shown.borrow_mut() = u;
+    }
+
+    fn render_account(&self, w: &AppWindow) {
+        let m = self.account.borrow();
+        let st = w.global::<AccountState>();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        self.render_usage(&st, m.usage(now));
+        st.set_connecting(m.connecting);
+        st.set_connection_error(m.connection_error.as_str().into());
+        st.set_connected(m.connected);
+        st.set_busy(m.busy);
+        st.set_error(m.error.as_str().into());
+        st.set_notice(m.notice.as_str().into());
+        let v = m.view();
+        if self.account_shown.borrow().as_ref() == Some(&v) {
+            return;
+        }
+        st.set_configured(v.configured);
+        st.set_stage(v.stage.as_str().into());
+        st.set_email(v.email.as_str().into());
+        st.set_code(v.code.as_str().into());
+        st.set_verification_qr(if v.verification_url.is_empty() {
+            slint::Image::default()
+        } else {
+            slint::Image::from_rgba8(app_ui::devices::qr_image(&v.verification_url))
+        });
+        st.set_credits(v.credits.as_str().into());
+        st.set_answers(v.answers.as_str().into());
+        st.set_plan(v.plan.as_str().into());
+        st.set_plan_fraction(v.plan_fraction);
+        st.set_usage(v.usage.as_str().into());
+        st.set_blocked(v.blocked.as_str().into());
+        st.set_low(v.low.as_str().into());
+        st.set_hosted_status(v.hosted_status.as_str().into());
+        st.set_hosted_size(v.hosted_size.as_str().into());
+        st.set_hosted_running(v.hosted_running);
+        *self.account_shown.borrow_mut() = Some(v);
+    }
+}

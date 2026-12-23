@@ -1,0 +1,36 @@
+import { Palette } from "std-widgets.slint";
+
+// built-in «Berry» (the theme crate's `builtin_scheme`) until the window writes the
+// resolved palette at runtime (`src/main.rs`); the seed-derived values here are close,
+// the runtime ones are exact
+export global Theme {
+    in-out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    in-out property <color> primary: dark ? #FFB0CF : #8A4A68;
+    in-out property <color> on-primary: dark ? #541D3B : #FFFFFF;
+    in-out property <color> primary-container: dark ? #6F3352 : #FADCE9;
+    in-out property <color> on-primary-container: dark ? #FADCE9 : #390725;
+    in-out property <color> secondary: dark ? #DFBDCC : #715764;
+    in-out property <color> on-secondary: dark ? #3F2A35 : #FFFFFF;
+    in-out property <color> secondary-container: dark ? #503844 : #F5DFE9;
+    in-out property <color> on-secondary-container: dark ? #F5DFE9 : #29151F;
+    in-out property <color> tertiary: dark ? #F2BB9A : #7F553A;
+    in-out property <color> on-tertiary: dark ? #4A2811 : #FFFFFF;
+    in-out property <color> tertiary-container: dark ? #613E2E : #FFE1D1;
+    in-out property <color> on-tertiary-container: dark ? #FFE1D1 : #311302;
+    in-out property <color> error: dark ? #FFB4AB : #BA1A1A;
+    in-out property <color> on-error: dark ? #690005 : #FFFFFF;
+    in-out property <color> surface: dark ? #1B181A : #FFFCFD;
+    in-out property <color> on-surface: dark ? #F3ECEF : #261F23;
+    in-out property <color> surface-variant: dark ? #574B51 : #F2DDE3;
+    in-out property <color> on-surface-variant: dark ? #D9CBD1 : #574B51;
+    in-out property <color> surface-container-lowest: dark ? #151315 : #FFFFFF;
+    in-out property <color> surface-container-low: dark ? #252124 : #F8F3F5;
+    in-out property <color> surface-container: dark ? #151315 : #F2ECEF;
+    in-out property <color> surface-container-high: dark ? #312A2E : #F0E7EB;
+    in-out property <color> surface-container-highest: dark ? #3B3237 : #E9DFE4;
+    in-out property <color> outline: dark ? #9E8C91 : #837377;
+    in-out property <color> outline-variant: dark ? #574B51 : #D9CBD1;
+    in-out property <color> background: dark ? #1B181A : #FFFCFD;
+    in-out property <color> on-background: dark ? #F3ECEF : #261F23;
+}

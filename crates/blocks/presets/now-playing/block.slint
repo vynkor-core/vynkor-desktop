@@ -1,0 +1,51 @@
+import { Look, Card, Label, Caption, Picture, Icon, Icons, IconBtn } from "vynkor";
+
+// the playing track with its cover (a local file from the player) and
+// play controls, on the accent card
+export component Block inherits Rectangle {
+    in property <string> song;
+    in property <string> artist;
+    in property <string> state;
+    in property <image> cover;
+    callback press(string);
+
+    HorizontalLayout {
+        spacing: 14px;
+        Rectangle {
+            width: 64px;
+            height: 64px;
+            Picture { width: 64px; height: 64px; source: root.cover; }
+            if root.cover.width == 0: Icon {
+                source: Icons.graphic-eq;
+                width: 28px;
+                height: 28px;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Label {
+                text: root.song != "" ? root.song : "Nothing playing";
+                font-weight: 600;
+                wrap: no-wrap;
+                overflow: elide;
+            }
+            Caption {
+                text: root.song != "" ? root.artist : "Start music in any player";
+                wrap: no-wrap;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 4px;
+                IconBtn { icon: Icons.skip-previous; clicked => { root.press("prev"); } }
+                IconBtn {
+                    icon: root.state == "Playing" ? Icons.pause : Icons.play-arrow;
+                    filled: true;
+                    clicked => { root.press("toggle"); }
+                }
+                IconBtn { icon: Icons.skip-next; clicked => { root.press("next"); } }
+            }
+        }
+    }
+}

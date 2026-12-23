@@ -1,0 +1,47 @@
+[package]
+name = "app-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "vynkor-desktop"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_yaml.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+vynkor.workspace = true
+vynkor-sdk.workspace = true
+vynkor-platform = { path = "../platform" }
+vynkor-ipc-local = { path = "../ipc-local" }
+vynkor-voice = { path = "../voice" }
+theme = { path = "../theme" }
+blocks = { path = "../blocks" }
+async-trait = "0.1"
+rusqlite = "0.41"
+rpassword = "7"
+serde_json.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+base64 = "0.22"
+ring = "0.17.14"
+flate2 = "1"
+url = "2"
+# the plugin store: same registry, ledger and drop-ins as the `vynm` cli
+vynkor-manager = { git = "https://github.com/vynkor-core/vynkor-manager", rev = "5ccf599ab3ce80b404ab86194e5724cba1e72cbf" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tempfile.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+axum = "0.8"
+axum-server = { version = "0.8", features = ["tls-rustls"] }
+rcgen = "0.14"
+zip = { version = "8", default-features = false, features = ["deflate"] }

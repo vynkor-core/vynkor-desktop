@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/app-core", "crates/app-ui", "crates/blocks", "crates/ipc-local", "crates/platform", "crates/theme", "crates/voice", "crates/voice-worker"]
+
+[workspace.package]
+version = "0.3.3"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_yaml = "0.9"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+vynkor = { git = "https://github.com/vynkor-core/vynkor", rev = "0af926e3e006d89aa1465835fc47689f09b80a9b" }
+vynkor-sdk = "0.0.9"
+tempfile = "3"
+serde_json = "1"

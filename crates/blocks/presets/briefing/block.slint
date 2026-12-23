@@ -1,0 +1,26 @@
+import { Label, Caption, Divider } from "vynkor";
+
+export component Block inherits Rectangle {
+    in property <string> weather-summary;
+    in property <[{title: string, at: string}]> events;
+    in property <[{title: string}]> tasks;
+    in property <bool> loading;
+    in property <string> error;
+    callback press(string);
+
+    VerticalLayout {
+        spacing: 8px;
+        Label { text: "Morning briefing"; font-weight: 600; }
+        if root.weather-summary != "": Caption { text: root.weather-summary; wrap: word-wrap; }
+        if root.loading: Caption { text: "Loading…"; }
+        if root.error != "": Caption { text: root.error; wrap: word-wrap; }
+        Divider { }
+        Caption { text: "Upcoming events"; }
+        for event in root.events: Label { text: event.at + "  " + event.title; overflow: elide; }
+        if !root.loading && root.error == "" && root.events.length == 0: Caption { text: "No upcoming events"; }
+        Divider { }
+        Caption { text: "Recent open tasks"; }
+        for task in root.tasks: Label { text: task.title; overflow: elide; }
+        if !root.loading && root.error == "" && root.tasks.length == 0: Caption { text: "No open tasks"; }
+    }
+}
