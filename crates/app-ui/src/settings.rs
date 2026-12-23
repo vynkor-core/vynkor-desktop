@@ -31,6 +31,8 @@ pub enum Op {
     TestAi,
     Finish,
     Restart,
+    /// the app's own update
+    Update,
     /// the Account card (its answers go to the account model only)
     Account(crate::account::AccountOp),
 }
@@ -42,6 +44,8 @@ pub struct SettingsModel {
     /// the role the running app was started with
     running_role: String,
     restart_needed: bool,
+    /// the last `Update` reply
+    update: Value,
     pub error: String,
 }
 
@@ -54,6 +58,7 @@ impl SettingsModel {
 
     pub fn apply_response(&mut self, op: &Op, resp: &Response) {
         match (op, resp) {
+            (Op::Update, Response::Update { data }) => self.update = data.clone(),
             (Op::SettingsGet, Response::Settings { data }) => {
                 self.data = Some(data.clone());
                 self.error.clear();
@@ -87,6 +92,10 @@ impl SettingsModel {
 
     pub fn flag(&self, path: &[&str]) -> bool {
         self.value(path).and_then(Value::as_bool).unwrap_or(false)
+    }
+
+    pub fn update(&self) -> &Value {
+        &self.update
     }
 
     /// the banner: something saved needs a restart, or the saved role is not

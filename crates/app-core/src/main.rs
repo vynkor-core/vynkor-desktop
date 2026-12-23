@@ -24,7 +24,7 @@ use vynkor::embed::InstanceLockError;
 
 use cli::{
     AppCli, AppCmd, BlockCmd, CtlCmd, HistoryCmd, LookCmd, PluginsCmd, PttArg, SecretCmd, StoreCmd,
-    ThemeCmd, YesNo,
+    ThemeCmd, UpdateArg, YesNo,
 };
 
 fn main() -> Result<()> {
@@ -245,6 +245,11 @@ async fn run_ctl(cmd: CtlCmd, socket: &std::path::Path) -> Result<()> {
         CtlCmd::Reconnect => Request::Reconnect,
         CtlCmd::Settings => Request::SettingsGet,
         CtlCmd::Restart => Request::Restart,
+        CtlCmd::Update { action } => match action {
+            None => Request::UpdateGet,
+            Some(UpdateArg::Check) => Request::UpdateCheck,
+            Some(UpdateArg::Install) => Request::UpdateInstall,
+        },
         CtlCmd::AiTest => Request::AiTest,
         CtlCmd::Plugins { host, cmd } => {
             let scope = if host { "host" } else { "local" }.to_string();
@@ -786,9 +791,23 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
             mpsc::channel(1).1
         });
     tokio::spawn(ptt::run(hotkey, voice.clone()));
-    let setup = std::sync::Arc::new(
-        app_core::setup::Setup::new(&cfg).with_plugins_reload(kernel.reload.clone()),
-    );
+    let setup = app_core::setup::Setup::new(&cfg).with_plugins_reload(kernel.reload.clone());
+    let updater = {
+        let platform = platform.clone();
+        std::sync::Arc::new(app_core::updates::Updater::new(
+            &kcfg.data_dir.join("desktop"),
+            setup.restart_signal(),
+            move |version| {
+                platform.notify(
+                    "Vynkor",
+                    &format!("Vynkor {version} is ready. Open Vynkor to install it."),
+                    false,
+                )
+            },
+        ))
+    };
+    tokio::spawn(updater.clone().run());
+    let setup = std::sync::Arc::new(setup.with_updater(updater.clone()));
     let socket = ctl::socket_path(&cfg.desktop)?;
     let ui = std::sync::Arc::new(UiProcess::new(
         locate_ui_binary(cfg.desktop.ui_binary.as_deref()),
@@ -892,10 +911,13 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
             warn!(error = %format!("{e:#}"), "kernel did not stop cleanly, restarting anyway");
         }
         // start over with what was saved; only returns when exec failed
-        let err = reexec(&AfterRestart {
-            window: had_window,
-            ui_state: hub.ui_state(),
-        });
+        let err = reexec(
+            updater.relaunch(),
+            &AfterRestart {
+                window: had_window,
+                ui_state: hub.ui_state(),
+            },
+        );
         warn!(error = %format!("{err:#}"), "restart failed");
         platform.notify(
             "Vynkor",
@@ -929,10 +951,11 @@ impl AfterRestart {
     }
 }
 
-/// replaces this process with a fresh one on the same arguments; only returns on failure
-fn reexec(after: &AfterRestart) -> anyhow::Error {
+/// replaces this process with a fresh one on the same arguments, or with
+/// `program` after an update; only returns on failure
+fn reexec(program: Option<std::path::PathBuf>, after: &AfterRestart) -> anyhow::Error {
     use std::os::unix::process::CommandExt;
-    let exe = match std::env::current_exe() {
+    let exe = match program.map_or_else(std::env::current_exe, Ok) {
         Ok(e) => e,
         Err(e) => return anyhow!("cannot find myself to restart: {e}"),
     };

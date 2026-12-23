@@ -21,6 +21,9 @@ use crate::{
 
 /// settings are re-read this often while the screen is open
 const REFRESH: Duration = Duration::from_secs(5);
+/// the app's own update is asked about this often, and on the About page
+const UPDATE_REFRESH: Duration = Duration::from_secs(20);
+const UPDATE_REFRESH_OPEN: Duration = Duration::from_secs(1);
 /// the account is asked this often while waiting for the browser sign-in
 const LINKING_REFRESH: Duration = Duration::from_secs(2);
 /// and this often otherwise while Settings or the wizard is open (it asks the server)
@@ -37,6 +40,7 @@ pub struct SetupGlue {
     tx: mpsc::Sender<(Op, Response)>,
     rx: mpsc::Receiver<(Op, Response)>,
     last_fetch: Cell<Option<Instant>>,
+    update_fetch: Cell<Option<Instant>>,
     swatches_set: Cell<bool>,
     account: RefCell<AccountModel>,
     /// what the card shows now; the models are only replaced when it changes
@@ -73,6 +77,7 @@ impl SetupGlue {
             tx,
             rx,
             last_fetch: Cell::new(None),
+            update_fetch: Cell::new(None),
             swatches_set: Cell::new(false),
             account: RefCell::default(),
             account_shown: RefCell::new(None),
@@ -160,6 +165,12 @@ impl SetupGlue {
         });
         let g = self.clone();
         st.on_restart(move || g.send(Op::Restart, Request::Restart));
+        let g = self.clone();
+        st.on_update_check(move || g.send(Op::Update, Request::UpdateCheck));
+        let g = self.clone();
+        st.on_update_install(move || g.send(Op::Update, Request::UpdateInstall));
+        let g = self.clone();
+        st.on_update_set_auto(move |on| g.send(Op::Update, Request::UpdateAuto { on }));
         // the look: written to look.json, which the window follows
         let look = theme::config_look_path;
         st.on_look_set(move |k, v| {
@@ -355,6 +366,15 @@ impl SetupGlue {
                 self.fetch();
             }
         }
+        let every = if screen == 5 && w.get_settings_group() == 4 {
+            UPDATE_REFRESH_OPEN
+        } else {
+            UPDATE_REFRESH
+        };
+        if self.update_fetch.get().is_none_or(|t| t.elapsed() >= every) {
+            self.update_fetch.set(Some(Instant::now()));
+            self.send(Op::Update, Request::UpdateGet);
+        }
         let due = self.last_fetch.get().is_none_or(|t| t.elapsed() >= REFRESH);
         if screen == 5 && due {
             *self.theme.borrow_mut() = settings::read_theme(&self.theme_path);
@@ -412,6 +432,16 @@ impl SetupGlue {
         st.set_theme_mode(t.mode.as_str().into());
         st.set_app_version(s.text(&["versions", "app"]).into());
         st.set_kernel_version(s.text(&["versions", "kernel"]).into());
+        let u = s.update();
+        if u.is_object() {
+            let text = |k: &str| SharedString::from(u[k].as_str().unwrap_or_default());
+            st.set_update_state(text("state"));
+            st.set_update_version(text("version"));
+            st.set_update_error(text("error"));
+            st.set_update_percent(u["percent"].as_i64().unwrap_or_default() as i32);
+            st.set_update_auto(u["auto"].as_bool().unwrap_or(true));
+            st.set_update_can_install(u["can_install"].as_bool().unwrap_or(true));
+        }
         if !self.swatches_set.replace(true) {
             let rows = app_ui::ui::swatches();
             st.set_swatches(ModelRc::new(VecModel::from(rows)));

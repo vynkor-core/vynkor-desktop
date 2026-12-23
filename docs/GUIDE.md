@@ -10,6 +10,29 @@ it and newer. A build that was not installed from a package adds its own menu en
 removes it once a package's entry exists. The entry runs `vynkor-desktop open`: it shows
 the window, starting the app first when it is not running.
 
+## Updates
+
+Half a minute after the start and then twice a day the app reads
+`https://dl.vynkor.win/desktop/updates.json`, downloads a newer version into
+`<data_dir>/desktop/updates` and says that it is ready. It installs only after **Install and
+restart**, on the window's note or in Settings, About; there the automatic part can be turned
+off too. Nothing about the computer is sent. From a terminal: `vynkor-desktop ctl update`,
+`ctl update check`, `ctl update install`.
+
+- AppImage: the file is replaced where it lies.
+- .deb: `apt-get` installs the package; the system asks for the password (`pkexec`).
+- macOS: `Vynkor.app` is replaced and opened again. Without an Apple certificate macOS then asks
+  for the permissions again.
+- Anything else, such as a build from source, only says that there is a new version.
+
+The list holds the size and SHA-256 of each package and is signed with the Ed25519 key of the
+plugin store, which is not on any server. A list with another signature, a file that differs
+from it and an older version are refused.
+
+To offer a release, publish the packages first (`packaging/publish-r2.sh`,
+`packaging/macos/publish-r2.sh`), then run `packaging/publish-updates.sh <packages>` with the
+same files on the computer that holds the key.
+
 ## Window
 
 `vynkor-desktop open` (or **Open** in the tray menu) shows the app window: a circle that

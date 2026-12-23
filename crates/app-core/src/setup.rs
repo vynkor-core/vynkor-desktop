@@ -30,6 +30,7 @@ pub struct Setup {
     main_exists: bool,
     /// the Vynkor account (sign-in, balance, Vynkor AI)
     account: Arc<crate::account::Account>,
+    updater: Option<Arc<crate::updates::Updater>>,
 }
 
 fn state_of(cfg: &LoadedConfig) -> SetupState {
@@ -60,7 +61,14 @@ impl Setup {
             account: Arc::new(crate::account::Account::new(
                 &cfg.kernel.data_dir.join("desktop"),
             )),
+            updater: None,
         }
+    }
+
+    /// what the `Update*` requests act on; without it they fail
+    pub fn with_updater(mut self, updater: Arc<crate::updates::Updater>) -> Self {
+        self.updater = Some(updater);
+        self
     }
 
     /// store changes start and stop plugins in this kernel without a restart
@@ -256,6 +264,13 @@ impl Setup {
             | Request::AccountOpen { .. }
             | Request::AccountUsage { .. }
             | Request::AccountUseAi { .. } => self.account(req).await,
+            Request::UpdateGet
+            | Request::UpdateCheck
+            | Request::UpdateInstall
+            | Request::UpdateAuto { .. } => match &self.updater {
+                Some(u) => u.handle(req).await,
+                None => err("updates are not available"),
+            },
             _ => err("not implemented"),
         }
     }

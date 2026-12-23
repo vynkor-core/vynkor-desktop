@@ -36,6 +36,16 @@ export global SettingsState {
     in property <[Swatch]> swatches;
     in property <string> app-version;
     in property <string> kernel-version;
+    // the app's own update; `update-state` as in ipc-local `Response::Update`
+    in property <string> update-state: "unknown";
+    in property <string> update-version;
+    in property <int> update-percent;
+    in property <string> update-error;
+    in property <bool> update-auto: true;
+    in property <bool> update-can-install: true;
+    callback update-check();
+    callback update-install();
+    callback update-set-auto(bool);
     // the window's language: system, en or ru
     in property <string> ui-language: "system";
     callback set-ui-language(string);
@@ -595,6 +605,41 @@ export component SettingsScreen inherits Rectangle {
                         Row {
                             label: @tr("Kernel");
                             Text { text: SettingsState.kernel-version; color: Theme.on-surface-variant; font-size: Look.text-body - 1px; }
+                        }
+                    }
+                    if root.group == 4: updates := Card {
+                        title: @tr("Updates");
+                        property <string> state: SettingsState.update-state;
+                        Hint {
+                            text: updates.state == "checking" ? @tr("Looking for a new version…")
+                                : updates.state == "current" ? @tr("This is the newest version.")
+                                : updates.state == "available" && !SettingsState.update-can-install ? @tr("Version {} is out. This copy was not installed from vynkor.win, so update it the way you installed it.", SettingsState.update-version)
+                                : updates.state == "available" ? @tr("Version {} is out.", SettingsState.update-version)
+                                : updates.state == "downloading" ? @tr("Downloading version {}: {}%", SettingsState.update-version, SettingsState.update-percent)
+                                : updates.state == "ready" ? @tr("Version {} is downloaded. Installing it restarts Vynkor.", SettingsState.update-version)
+                                : updates.state == "installing" ? @tr("Installing version {}…", SettingsState.update-version)
+                                : updates.state == "failed" ? @tr("The update did not work: {}", SettingsState.update-error)
+                                : @tr("Vynkor has not looked for a new version yet.");
+                            wrap: word-wrap;
+                        }
+                        Toggle {
+                            text: SettingsState.update-can-install ? @tr("Download new versions by itself") : @tr("Look for new versions by itself");
+                            checked: SettingsState.update-auto;
+                            toggled(on) => { SettingsState.update-set-auto(on); }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            if updates.state == "ready": Btn {
+                                text: @tr("Install and restart");
+                                filled: true;
+                                clicked => { SettingsState.update-install(); }
+                            }
+                            if updates.state != "ready": Btn {
+                                text: @tr("Check now");
+                                tonal: true;
+                                enabled: updates.state != "checking" && updates.state != "downloading" && updates.state != "installing";
+                                clicked => { SettingsState.update-check(); }
+                            }
                         }
                     }
                 }

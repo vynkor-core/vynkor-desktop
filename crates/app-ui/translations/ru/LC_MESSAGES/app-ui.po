@@ -1734,3 +1734,48 @@ msgstr "Сервер голоса"
 
 msgid "Answers are not read out: enter the address of your own server. OpenAI itself is not supported, it shuts down its speech models on January 6, 2027."
 msgstr "Ответы не озвучиваются: укажите адрес своего сервера. Сам OpenAI не поддерживается: 6 января 2027 года он отключает модели озвучки."
+
+msgid "Updates"
+msgstr "Обновления"
+
+msgid "Looking for a new version…"
+msgstr "Ищу новую версию…"
+
+msgid "This is the newest version."
+msgstr "Это самая новая версия."
+
+msgid "Version {} is out. This copy was not installed from vynkor.win, so update it the way you installed it."
+msgstr "Вышла версия {}. Эта копия установлена не с vynkor.win, обновите её так же, как ставили."
+
+msgid "Version {} is out."
+msgstr "Вышла версия {}."
+
+msgid "Downloading version {}: {}%"
+msgstr "Загружается версия {}: {}%"
+
+msgid "Version {} is downloaded. Installing it restarts Vynkor."
+msgstr "Версия {} загружена. При установке Vynkor перезапустится."
+
+msgid "Installing version {}…"
+msgstr "Устанавливается версия {}…"
+
+msgid "The update did not work: {}"
+msgstr "Обновиться не удалось: {}"
+
+msgid "Vynkor has not looked for a new version yet."
+msgstr "Vynkor ещё не искал новую версию."
+
+msgid "Download new versions by itself"
+msgstr "Загружать новые версии автоматически"
+
+msgid "Look for new versions by itself"
+msgstr "Проверять новые версии автоматически"
+
+msgid "Install and restart"
+msgstr "Установить и перезапустить"
+
+msgid "Check now"
+msgstr "Проверить сейчас"
+
+msgid "Vynkor {} is ready"
+msgstr "Vynkor {} готов к установке"

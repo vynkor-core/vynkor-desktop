@@ -15,6 +15,9 @@ use app_ui::ui::*;
 
 #[derive(Parser)]
 struct Args {
+    /// the app's own update: a state of `Response::Update`, on Settings, About
+    #[arg(long)]
+    update: Option<String>,
     /// 0 Home, 1 Chats, 2 Plugins, 3 Store, 4 Devices, 5 Settings, or "onboarding"
     #[arg(long, default_value = "0")]
     screen: String,
@@ -802,6 +805,14 @@ fn main() -> Result<()> {
     if let Some(stage) = &a.account {
         w.set_settings_group(3);
         sample_account(&w, stage, a.error.as_deref(), a.hosted.as_deref())?;
+    }
+    if let Some(state) = &a.update {
+        w.set_settings_group(4);
+        let st = w.global::<SettingsState>();
+        st.set_update_state(state.as_str().into());
+        st.set_update_version("0.4.0".into());
+        st.set_update_percent(42);
+        st.set_update_error("cannot reach dl.vynkor.win".into());
     }
     if a.look_changes {
         w.set_snack_text("Look changed: Bigger text and the dock at the bottom".into());
