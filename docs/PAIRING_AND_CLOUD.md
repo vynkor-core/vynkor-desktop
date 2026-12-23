@@ -27,9 +27,9 @@ in. With Relay the computer keeps a connection to `relay.vynkor.win`, the phone
 calls the same address, and the relay passes the bytes between them. No port is
 opened and nothing is set up on the router.
 
-- **Who can use it:** anyone signed in to a Vynkor account, on Linux and on a Mac.
-  The account is there so the relay knows whom it serves; one account may use it
-  on 20 computers. A plan is not needed.
+- **Who can use it:** anyone with a Vynkor plan, from the smallest one, on Linux and
+  on a Mac, once signed in under Settings → Account. One account may use it on 20
+  computers. When a plan ends, Relay stops within three days.
 - **What it sees:** when a phone is connected and how much passes. Not what: the
   phone and the computer speak TLS with each other through it, and the phone
   accepts only the certificate from the QR code. The same kernel checks apply as in the

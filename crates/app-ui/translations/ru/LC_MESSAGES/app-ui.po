@@ -1660,8 +1660,8 @@ msgstr "В этой группе пока нет плагинов."
 msgid "Scan with your phone camera or continue in the browser. Confirm the same code to link this computer."
 msgstr "Сканируйте QR-код камерой телефона или продолжите в браузере. Сверьте код и подтвердите привязку компьютера."
 
-msgid "Works from any network through Vynkor Relay. Needs a Vynkor account and this computer turned on. The relay cannot read what passes."
-msgstr "Работает из любой сети через Vynkor Relay. Нужны аккаунт Vynkor и включённый компьютер. Relay не может прочитать, что передаётся."
+msgid "Works from any network through Vynkor Relay. Needs a Vynkor plan and this computer turned on. The relay cannot read what passes."
+msgstr "Работает из любой сети через Vynkor Relay. Нужны тариф Vynkor и включённый компьютер. Relay не может прочитать, что передаётся."
 
 msgid "Over the internet"
 msgstr "Через интернет"
@@ -1677,6 +1677,9 @@ msgstr "Включить"
 
 msgid "Off. Phones reach this computer only in the local network."
 msgstr "Выключен. Телефоны видят этот компьютер только в локальной сети."
+
+msgid "Vynkor Relay comes with a Vynkor plan. Choose one on vynkor.win."
+msgstr "Vynkor Relay входит в тарифы Vynkor. Выберите тариф на vynkor.win."
 
 msgid "Sign in to Vynkor in Settings → Account to use Relay."
 msgstr "Чтобы пользоваться Relay, войдите в Vynkor: Настройки → Аккаунт."
