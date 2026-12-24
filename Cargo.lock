@@ -223,7 +223,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "app-core"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -258,7 +258,7 @@ dependencies = [
 
 [[package]]
 name = "app-ui"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "blocks",
@@ -744,7 +744,7 @@ dependencies = [
  "regex",
  "rustc-hash 2.1.3",
  "shlex",
- "syn 2.0.119",
+ "syn 3.0.9",
 ]
 
 [[package]]
@@ -828,7 +828,7 @@ dependencies = [
 
 [[package]]
 name = "blocks"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7046,7 +7046,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
@@ -7060,7 +7060,7 @@ checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
 
 [[package]]
 name = "theme"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -7801,8 +7801,8 @@ dependencies = [
 
 [[package]]
 name = "vynkor"
-version = "0.1.15"
-source = "git+https://github.com/vynkor-core/vynkor?rev=0af926e3e006d89aa1465835fc47689f09b80a9b#0af926e3e006d89aa1465835fc47689f09b80a9b"
+version = "0.1.16"
+source = "git+https://github.com/vynkor-core/vynkor?rev=637aca79cd825edb07bafef45f63b120ca53e8a4#637aca79cd825edb07bafef45f63b120ca53e8a4"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -7849,7 +7849,7 @@ dependencies = [
 
 [[package]]
 name = "vynkor-ipc-local"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "libc",
  "serde",
@@ -7859,8 +7859,8 @@ dependencies = [
 
 [[package]]
 name = "vynkor-manager"
-version = "0.1.6"
-source = "git+https://github.com/vynkor-core/vynkor-manager?rev=5ccf599ab3ce80b404ab86194e5724cba1e72cbf#5ccf599ab3ce80b404ab86194e5724cba1e72cbf"
+version = "0.1.7"
+source = "git+https://github.com/vynkor-core/vynkor-manager?rev=428746c03ef7d219705d8ba02e400bcbe943a039#428746c03ef7d219705d8ba02e400bcbe943a039"
 dependencies = [
  "clap",
  "clap_complete",
@@ -7883,7 +7883,7 @@ dependencies = [
 
 [[package]]
 name = "vynkor-platform"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -7916,7 +7916,7 @@ dependencies = [
 
 [[package]]
 name = "vynkor-voice"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7935,7 +7935,7 @@ dependencies = [
 
 [[package]]
 name = "vynkor-voice-worker"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "clap",
@@ -8431,7 +8431,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
