@@ -592,6 +592,8 @@ fn unit_in_cgroup(cg: &str) -> Option<String> {
 
 /// `window`: open the window once the app is up (started from the app menu)
 async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
+    let before = AfterRestart::take();
+    let window = before.as_ref().map_or(window, |b| b.window);
     #[cfg(target_os = "macos")]
     anyhow::ensure!(
         (cfg.desktop.role == AppRole::Client && cfg.kernel.bridge.is_some())
@@ -628,6 +630,9 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         kernel.status.clone(),
     );
     let hub = std::sync::Arc::new(UiHub::new());
+    if let Some(b) = before {
+        hub.set_ui_state(b.ui_state);
+    }
     // the last answer of each block source, shown to the assistant by block_sources
     let samples: app_core::block_actions::Samples = Default::default();
     // feeds the blocks; woken at once after the assistant changes a block, on
@@ -876,6 +881,8 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
             },
         }
     }
+    // first, so nobody looks at a window that lost its app
+    let had_window = ui.stop().await;
     // drops the server: the ctl socket file goes with it
     ctl_task.abort();
     let _ = ctl_task.await;
@@ -885,7 +892,10 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
             warn!(error = %format!("{e:#}"), "kernel did not stop cleanly, restarting anyway");
         }
         // start over with what was saved; only returns when exec failed
-        let err = reexec();
+        let err = reexec(&AfterRestart {
+            window: had_window,
+            ui_state: hub.ui_state(),
+        });
         warn!(error = %format!("{err:#}"), "restart failed");
         platform.notify(
             "Vynkor",
@@ -899,8 +909,28 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
     stopped
 }
 
+/// what the app hands to itself over a restart
+#[derive(serde::Serialize, serde::Deserialize)]
+struct AfterRestart {
+    /// a window was open, so open one again
+    window: bool,
+    ui_state: serde_json::Value,
+}
+
+impl AfterRestart {
+    const ENV: &'static str = "VYNKOR_AFTER_RESTART";
+
+    /// None on a normal start
+    fn take() -> Option<AfterRestart> {
+        let v = std::env::var(Self::ENV).ok()?;
+        // plugins and the window must not inherit it
+        std::env::remove_var(Self::ENV);
+        serde_json::from_str(&v).ok()
+    }
+}
+
 /// replaces this process with a fresh one on the same arguments; only returns on failure
-fn reexec() -> anyhow::Error {
+fn reexec(after: &AfterRestart) -> anyhow::Error {
     use std::os::unix::process::CommandExt;
     let exe = match std::env::current_exe() {
         Ok(e) => e,
@@ -908,6 +938,10 @@ fn reexec() -> anyhow::Error {
     };
     let err = std::process::Command::new(exe)
         .args(std::env::args_os().skip(1))
+        .env(
+            AfterRestart::ENV,
+            serde_json::to_string(after).unwrap_or_default(),
+        )
         .exec();
     anyhow!("cannot restart: {err}")
 }

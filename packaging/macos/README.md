@@ -24,8 +24,19 @@ Run it again to update: it quits the running app and replaces it, your data in
 `~/Library/Application Support/vynkor` stays. macOS then asks for the
 permissions again, because without a certificate they belong to one exact build.
 
-To hand a build to others, run `build.sh`, then
-`publish-r2.sh <output directory>`. They install it with
+To hand builds to others, run
+
+```sh
+bash packaging/macos/release.sh
+```
+
+It builds for Apple Silicon and Intel, leaves one archive on the Desktop,
+`Vynkor-<version>-macos.zip`, with both zips, both disk images, the installer
+and checksums, and installs the build for this Mac. `--native` skips the other
+architecture, `--no-install` the installation.
+
+To publish, unpack that archive and run `publish-r2.sh <its folder>`. People
+then install it with
 
 ```sh
 curl -fsSL https://dl.vynkor.win/desktop/macos/install.sh | bash
@@ -53,7 +64,9 @@ packaged executables can start, and writes an ad-hoc-signed `Vynkor.app`, a zip
 and a disk image for this architecture to `dist/macos`. Finder lays out the
 disk image, so macOS may ask to let Terminal control it; after a refusal the
 image is plain but works. Add `--test` to run workspace tests before the
-release build. Pass another output directory to preserve earlier builds, for
+release build and `--arch x86_64` or `--arch arm64` to build for the other kind
+of Mac. The paths of the person who builds are kept out of the programs. Pass
+another output directory to preserve earlier builds, for
 example `bash packaging/macos/build.sh "$HOME/Desktop/Vynkor-preview"`. The
 manual **macOS preview** workflow runs the same script with tests on Apple
 Silicon and Intel. The first build needs network access for Cargo dependencies

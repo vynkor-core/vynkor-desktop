@@ -166,9 +166,9 @@ struct PermissionsView: View {
         }
         .padding([.horizontal, .bottom], 24)
         .padding(.top, 10)
-        .frame(width: 520)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+        .frame(maxWidth: 720)
+        .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+        .glassWindow()
     }
 
     private func section(_ title: String, _ items: [Permission]) -> some View {

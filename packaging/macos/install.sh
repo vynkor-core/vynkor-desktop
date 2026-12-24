@@ -3,6 +3,8 @@
 #
 #   bash packaging/macos/install.sh              build this source, install it
 #   bash packaging/macos/install.sh --file X.zip install a finished build
+#   bash install.sh                              next to finished builds, as in
+#                                                the archive of release.sh
 #   curl -fsSL https://dl.vynkor.win/desktop/macos/install.sh | bash
 #                                                download the published build
 #
@@ -113,6 +115,11 @@ main() {
     here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   fi
 
+  if [[ -z $file && -n $here && ! -f $here/build.sh ]]; then
+    for zip in "$here"/Vynkor-*-macos-"$arch".zip; do
+      [[ ! -f $zip ]] || file=$zip
+    done
+  fi
   if [[ -z $file && -n $here && -f $here/build.sh ]]; then
     build_tools
     say "Building Vynkor, the first time takes a while"
