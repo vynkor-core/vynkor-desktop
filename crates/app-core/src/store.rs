@@ -19,17 +19,7 @@ use vynkor_manager::VynmError;
 
 use crate::config::LoadedConfig;
 
-/// what a host needs before the AI wizard can run: the assistant, its model
-/// access, storage, memory and chat history
-pub const BASE_PLUGINS: [&str; 7] = [
-    "secrets",
-    "database",
-    "network",
-    "ai",
-    "vector-db",
-    "agent",
-    "chats",
-];
+pub use ipc_local::BASE_PLUGINS;
 
 const MAX_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_EXTRACTED_BYTES: u64 = 1024 * 1024 * 1024;

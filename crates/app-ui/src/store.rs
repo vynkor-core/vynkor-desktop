@@ -5,6 +5,8 @@
 use ipc_local::{Request, Response};
 use serde::Deserialize;
 
+use crate::groups;
+
 /// one catalog entry as app-core sends it (`Response::Store`)
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Item {
@@ -89,6 +91,11 @@ pub fn category_label(category: &str) -> String {
     } else {
         t
     }
+}
+
+/// the group the screen puts it in
+pub fn group(item: &Item) -> &'static str {
+    groups::of(&item.slug, &item.category)
 }
 
 /// what the item's button does
@@ -313,8 +320,10 @@ pub struct StoreModel {
     pub loaded: bool,
     pub query: String,
     pub selected: Option<String>,
-    /// `""` = all categories
-    pub category: String,
+    /// one of `groups`; `""` = all
+    pub group: String,
+    /// 0 the catalog, 1 what is installed, 2 what has an update
+    pub view: i32,
     /// the plugin an install or removal is running for
     pub busy: Option<String>,
     pub error: String,
@@ -343,15 +352,14 @@ impl StoreModel {
             .iter()
             .find(|row| row.id == item.slug && (row.device.is_empty() || row.device == "local"));
         if let Some(row) = row {
-            let runtime = crate::plugins::chip_label(&row.state);
             return if item.update {
-                format!("{} · {runtime}", state_text(item))
+                state_text(item)
             } else {
-                runtime
+                crate::plugins::state_line(&row.state)
             };
         }
         if item.installed.is_some() {
-            crate::i18n::tr("Installed · Check Settings → Plugins")
+            crate::i18n::tr("Installed, not loaded yet")
         } else {
             state_text(item)
         }
@@ -384,7 +392,7 @@ impl StoreModel {
             return String::new();
         }
         crate::i18n::trf(
-            "This scenario needs {}. Install from the Store or check Settings → Plugins.",
+            "This scenario needs {}. Install it here or start it in Plugins.",
             &[&unavailable.join(", ")],
         )
     }
@@ -402,8 +410,8 @@ impl StoreModel {
                     .into_iter()
                     .filter_map(|v| serde_json::from_value(v).ok())
                     .collect();
-                if !self.items.iter().any(|item| item.category == self.category) {
-                    self.category.clear();
+                if !self.group.is_empty() && !self.groups().iter().any(|(g, _)| *g == self.group) {
+                    self.group.clear();
                 }
                 if self
                     .selected
@@ -420,25 +428,59 @@ impl StoreModel {
         }
     }
 
+    /// in the chosen view; a replaced plugin shows only where it is installed or
+    /// searched for
+    fn in_view(&self, item: &Item) -> bool {
+        match self.view {
+            1 => item.installed.is_some(),
+            2 => item.update,
+            _ => {
+                item.status != "deprecated"
+                    || item.installed.is_some()
+                    || !self.query.trim().is_empty()
+            }
+        }
+    }
+
     pub fn visible(&self) -> Vec<&Item> {
         self.items
             .iter()
-            .filter(|i| self.category.is_empty() || i.category == self.category)
+            .filter(|i| self.in_view(i))
+            .filter(|i| self.group.is_empty() || group(i) == self.group)
             .filter(|i| matches(i, &self.query))
             .collect()
     }
 
-    /// the categories present, sorted, for the filter chips
-    pub fn categories(&self) -> Vec<String> {
-        let mut c: Vec<String> = self
-            .items
-            .iter()
-            .map(|i| i.category.clone())
-            .filter(|c| !c.is_empty())
-            .collect();
-        c.sort();
-        c.dedup();
-        c
+    /// what is shown, group by group
+    pub fn sections(&self) -> Vec<(&'static str, Vec<&Item>)> {
+        groups::split(self.visible(), |i| group(i))
+    }
+
+    /// the groups of the chosen view and how much is in each, for the filter chips
+    pub fn groups(&self) -> Vec<(&'static str, usize)> {
+        let shown = self.items.iter().filter(|i| self.in_view(i)).collect();
+        groups::split(shown, |i: &&Item| group(i))
+            .into_iter()
+            .map(|(g, items)| (g, items.len()))
+            .collect()
+    }
+
+    pub fn set_view(&mut self, view: i32) {
+        self.view = view;
+        self.group.clear();
+    }
+
+    /// installed, and with an update
+    pub fn counts(&self) -> (usize, usize) {
+        let n = |f: fn(&&Item) -> bool| self.items.iter().filter(f).count();
+        (n(|i| i.installed.is_some()), n(|i| i.update))
+    }
+
+    /// how many of the base plugins are in the store and not installed
+    pub fn missing_base(&self) -> usize {
+        let base = |i: &&Item| ipc_local::BASE_PLUGINS.contains(&i.slug.as_str());
+        let missing = |i: &&Item| i.installed.is_none();
+        self.items.iter().filter(base).filter(missing).count()
     }
 
     /// the button of `slug` was pressed: an install starts at once, a removal
@@ -578,11 +620,14 @@ mod tests {
     fn list_filters_by_words_and_category() {
         let mut m = listed();
         assert!(!m.loading && m.loaded);
-        assert_eq!(m.categories(), ["ai", "productivity"]);
+        assert_eq!(
+            m.groups(),
+            [("everyday", 1), ("assistant", 2), ("other", 1)]
+        );
         m.query = "MEMO".into();
         assert_eq!(m.visible().len(), 1);
         m.query.clear();
-        m.category = "ai".into();
+        m.group = "assistant".into();
         let v: Vec<&str> = m.visible().iter().map(|i| i.slug.as_str()).collect();
         assert_eq!(v, ["agent", "ai"]);
     }
@@ -602,22 +647,45 @@ mod tests {
     }
 
     #[test]
+    fn views_show_what_is_installed_and_what_has_an_update() {
+        let mut m = listed();
+        assert_eq!(m.counts(), (3, 1));
+        assert_eq!(m.missing_base(), 0);
+        m.items[0].status = "deprecated".into();
+        let slugs = |m: &StoreModel| -> Vec<String> {
+            m.visible().iter().map(|i| i.slug.clone()).collect()
+        };
+        assert_eq!(slugs(&m), ["agent", "ai", "mine"]);
+        m.query = "note".into();
+        assert_eq!(slugs(&m), ["notes"], "a replaced plugin is still found");
+        m.query.clear();
+        m.group = "assistant".into();
+        m.set_view(2);
+        assert_eq!(slugs(&m), ["agent"]);
+        assert!(m.group.is_empty());
+        m.set_view(1);
+        assert_eq!(m.sections().len(), 2);
+        m.items[2].installed = None;
+        assert_eq!(m.missing_base(), 1);
+    }
+
+    #[test]
     fn refreshed_catalog_clears_removed_detail_and_category() {
         let mut m = listed();
-        m.category = "productivity".into();
+        m.group = "everyday".into();
         m.selected = Some("notes".into());
         let agent = json!({"slug":"agent","name":"Agent","category":"ai","version":"0.1.8"});
         m.apply_list(Response::Store {
             items: vec![agent.clone()],
         });
-        assert!(m.category.is_empty());
+        assert!(m.group.is_empty());
         assert!(m.selected.is_none());
         assert_eq!(m.visible()[0].slug, "agent");
 
         m.selected = Some("agent".into());
-        m.category = "ai".into();
+        m.group = "assistant".into();
         m.apply_list(Response::Store { items: vec![agent] });
-        assert_eq!(m.category, "ai");
+        assert_eq!(m.group, "assistant");
         assert_eq!(m.selected.as_deref(), Some("agent"));
     }
 
@@ -736,7 +804,7 @@ fn store_uses_local_runtime_status_for_scenarios() {
         ])),
         ..Default::default()
     };
-    assert_eq!(model.runtime_text(&item), crate::i18n::tr("stopped"));
+    assert_eq!(model.runtime_text(&item), "Stopped");
     assert!(model.scenario_text(&item).contains("notify"));
     let Some(Ok(rows)) = &mut model.runtime else {
         panic!("expected runtime rows")

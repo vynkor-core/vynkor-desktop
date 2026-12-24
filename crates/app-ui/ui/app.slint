@@ -8,9 +8,9 @@ export { Blocks, BlockSlot, BlockPreset }
 import { NavDrawer, NavRail, NavDock } from "shell.slint";
 import { DevicesScreen, DevicesState, DeviceItem } from "devices_screen.slint";
 export { DevicesState, DeviceItem }
-import { PluginsScreen, PluginSectionData, PluginRowData } from "plugins_screen.slint";
-import { StoreScreen, StoreState, StoreItemData, StoreCategory } from "store_screen.slint";
-export { PluginSectionData, PluginRowData, StoreState, StoreItemData, StoreCategory }
+import { PluginsScreen, PluginSectionData, PluginGroupData, PluginRowData, PluginFact } from "plugins_screen.slint";
+import { StoreScreen, StoreState, StoreItemData, StoreSectionData, StoreGroup } from "store_screen.slint";
+export { PluginSectionData, PluginGroupData, PluginRowData, PluginFact, StoreState, StoreItemData, StoreSectionData, StoreGroup }
 import { ChatsScreen, ChatRowData, BubbleData } from "chats_screen.slint";
 import { SettingsScreen, SettingsState, Swatch, LookChange } from "settings_screen.slint";
 import { OnboardingScreen, OnboardingState } from "onboarding.slint";
@@ -62,12 +62,16 @@ export component AppWindow inherits Window {
     callback snack-close();
     // plugins screen
     in-out property <int> plugin-filter: 0;
+    in-out property <string> plugin-query;
+    in property <[int]> plugin-counts;
+    in property <[PluginFact]> plugin-detail-actions;
+    in property <[string]> plugin-detail-permissions;
+    in property <[PluginFact]> plugin-facts;
     in property <[PluginSectionData]> plugin-sections;
     in property <bool> plugin-logs-open: false;
     in property <PluginRowData> plugin-detail;
     in property <string> plugin-detail-scope;
     in property <string> plugin-detail-error;
-    in property <string> plugin-metrics;
     in property <string> plugin-logs-text: "";
     callback plugins-refresh();
     callback plugin-control(string, string, string);
@@ -217,7 +221,15 @@ export component AppWindow inherits Window {
                         detail: root.plugin-detail;
                         detail-scope: root.plugin-detail-scope;
                         detail-error: root.plugin-detail-error;
-                        metrics: root.plugin-metrics;
+                        query <=> root.plugin-query;
+                        counts: root.plugin-counts;
+                        detail-actions: root.plugin-detail-actions;
+                        detail-permissions: root.plugin-detail-permissions;
+                        facts: root.plugin-facts;
+                        open-in-store(slug) => {
+                            StoreState.select(slug);
+                            root.screen = 3;
+                        }
                         logs-text: root.plugin-logs-text;
                         refresh => { root.plugins-refresh(); }
                         control(scope, id, action) => { root.plugin-control(scope, id, action); }
@@ -227,7 +239,13 @@ export component AppWindow inherits Window {
                     }
                 }
                 if root.screen == 3: Enter {
-                    StoreScreen { }
+                    StoreScreen {
+                        manage(slug) => {
+                            StoreState.select("");
+                            root.screen = 2;
+                            root.plugin-show-logs("local", slug);
+                        }
+                    }
                 }
                 if root.screen == 4: Enter {
                     DevicesScreen {

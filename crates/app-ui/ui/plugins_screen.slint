@@ -1,21 +1,29 @@
-import { CatalogStyle, PluginDetail, DetailSection, DetailText } from "plugin_detail.slint";
+import { PluginStyle, PluginIcon, PluginPage, GroupTitle, DetailSection, DetailText, Fact, PermissionList } from "plugin_parts.slint";
 import { Theme } from "theme.slint";
 import { Look } from "look.slint";
-import { Btn, IconBtn, ScreenHeader, Notice } from "widgets.slint";
+import { Btn, Hint, IconBtn, ScreenHeader, SearchField, Scroller, Segments, Notice } from "widgets.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export struct PluginRowData {
     id: string,
+    group: string,
     state: string,
     name: string,
     description: string,
     version: string,
-    actions: string,
-    permissions: string,
-    // 0 running, 1 stopped, 2 lazy, 3 failed
+    // 0 running, 1 stopped, 2 on demand, 3 failed
     kind: int,
+    // it should be running and is not
+    alert: bool,
     device: string,
     busy: bool,
+}
+
+export struct PluginGroupData {
+    title: string,
+    hint: string,
+    alert: bool,
+    rows: [PluginRowData],
 }
 
 export struct PluginSectionData {
@@ -24,42 +32,29 @@ export struct PluginSectionData {
     // 0 loading, 1 rows, 2 message
     status: int,
     message: string,
-    rows: [PluginRowData],
+    groups: [PluginGroupData],
 }
 
-// a dot and the state in words
-component State inherits HorizontalLayout {
-    in property <string> text;
-    in property <int> kind;
-    spacing: 6px;
-    Rectangle {
-        width: 8px;
-        height: 8px;
-        y: (parent.height - self.height) / 2;
-        border-radius: 4px;
-        background: root.kind == 0 ? Theme.primary : root.kind == 3 ? Theme.error : root.kind == 2 ? Theme.tertiary : Theme.outline;
-    }
-    Text {
-        text: root.text;
-        font-size: Look.text-small;
-        color: root.kind == 3 ? Theme.error : Theme.on-surface-variant;
-        overflow: elide;
-        vertical-alignment: center;
-    }
+// a label and its value, or an action's name and what it does
+export struct PluginFact {
+    label: string,
+    value: string,
 }
 
-component PluginRow inherits Rectangle {
+component PluginTile inherits Rectangle {
     in property <PluginRowData> item;
+    callback open();
+    callback control(string);
+    property <bool> live: ta.has-hover || stop.hovered || keys.has-focus;
     accessible-role: button;
     accessible-label: root.item.name;
+    accessible-description: root.item.state;
     accessible-action-default => { root.open(); }
-    callback open();
-    height: max(Look.row + 14px, Look.text-body + Look.text-small + 32px);
-    border-radius: Look.r-tile;
-    background: ta.pressed ? Theme.secondary-container :
-        ta.has-hover || keys.has-focus ? Theme.surface-container-high : transparent;
+    border-radius: Look.r-tile + 4px;
+    background: ta.pressed ? Theme.secondary-container
+        : root.live ? Theme.surface-container-high : Theme.surface-container-low;
     animate background { duration: Look.anim; easing: ease-out; }
-    border-width: keys.has-focus ? 1px : 0px;
+    border-width: keys.has-focus ? 2px : 0px;
     border-color: Theme.primary;
     keys := FocusScope {
         focus-on-click: false;
@@ -73,22 +68,17 @@ component PluginRow inherits Rectangle {
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: 14px;
+        // the last child is an empty place when there is nothing to stop
+        padding-right: root.item.kind == 0 ? 10px : 2px;
         spacing: 14px;
-        Rectangle {
-            width: 44px;
-            height: 44px;
+        PluginIcon {
             y: (parent.height - self.height) / 2;
-            border-radius: Look.r-tile;
-            background: root.item.kind == 3 ? Theme.error.with-alpha(0.1) : ta.has-hover ? Theme.primary : root.item.kind == 0 ? Theme.primary-container : Theme.surface;
-            animate background { duration: Look.anim; }
-            Image {
-                source: CatalogStyle.icon(root.item.id, "");
-                width: 22px;
-                height: 22px;
-                colorize: root.item.kind == 3 ? Theme.error : ta.has-hover ? Theme.on-primary : root.item.kind == 0 ? Theme.on-primary-container : Theme.on-surface-variant;
-            }
+            slug: root.item.id;
+            group: root.item.group;
+            alive: root.item.kind == 0;
+            failed: root.item.alert;
+            quiet: root.item.kind == 1;
         }
         VerticalLayout {
             horizontal-stretch: 1;
@@ -101,248 +91,340 @@ component PluginRow inherits Rectangle {
                 font-weight: 600;
                 overflow: elide;
             }
-            State {
-                text: root.item.busy ? @tr("working…") : root.item.state;
-                kind: root.item.kind;
+            Text {
+                text: root.item.kind == 3 ? root.item.state : root.item.description;
+                color: root.item.kind == 3 ? Theme.error : Theme.on-surface-variant;
+                font-size: Look.text-small;
+                overflow: elide;
             }
         }
-        if root.item.version != "": Text {
-            text: root.item.version;
+        if root.item.busy || (root.item.kind == 2 && !root.item.alert): Text {
+            text: root.item.busy ? @tr("Working…") : @tr("On demand");
             color: Theme.on-surface-variant;
-            font-size: Look.text-small;
+            font-size: Look.text-caption;
             vertical-alignment: center;
         }
-        Image {
-            source: @image-url("icons/chevron_right.svg");
+        if !root.item.busy && (root.item.kind == 1 || root.item.kind == 3): VerticalLayout {
+            alignment: center;
+            Btn {
+                text: @tr("Start");
+                tonal: !root.item.alert;
+                filled: root.item.alert;
+                clicked => { root.control("start"); }
+            }
+        }
+        // what others stand on is stopped from its page only
+        stop := IconBtn {
+            visible: root.item.kind == 0 && root.item.group != "base" && !root.item.busy;
+            width: root.item.kind == 0 ? 40px : 0px;
+            opacity: root.live ? 1 : 0;
+            animate opacity { duration: Look.anim; }
             y: (parent.height - self.height) / 2;
-            width: 18px;
-            height: 18px;
-            colorize: Theme.on-surface-variant;
+            icon: @image-url("icons/stop.svg");
+            label: @tr("Stop");
+            clicked => { root.control("stop"); }
         }
     }
 }
 
-component SectionCard inherits Rectangle {
-    in property <PluginSectionData> section;
-    in property <int> filter;
+component PluginGrid inherits Rectangle {
+    in property <[PluginRowData]> rows;
     callback open(string);
+    callback control(string, string);
+    property <length> gap: 8px;
+    property <int> cols: self.width >= 1180px ? 3 : self.width >= 660px ? 2 : 1;
+    property <length> tile-w: (self.width - (self.cols - 1) * self.gap) / self.cols;
+    property <length> tile-h: max(Look.row + 18px, Look.text-body + Look.text-small + 40px);
+    height: ceil(root.rows.length / root.cols) * (root.tile-h + root.gap) - root.gap;
+    for row[i] in root.rows: PluginTile {
+        x: mod(i, root.cols) * (root.tile-w + root.gap);
+        y: floor(i / root.cols) * (root.tile-h + root.gap);
+        width: root.tile-w;
+        height: root.tile-h;
+        item: row;
+        open => { root.open(row.id); }
+        control(action) => { root.control(row.id, action); }
+    }
+}
+
+component LogView inherits Rectangle {
+    in property <string> text;
+    height: 280px;
+    border-radius: Look.r-tile;
     background: Theme.surface-container-low;
-    border-radius: Look.r-card;
-    height: box.preferred-height;
-    box := VerticalLayout {
-        padding: 12px;
-        padding-top: 18px;
-        spacing: 2px;
-        HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            padding-bottom: 6px;
+    clip: true;
+    ScrollView {
+        x: 14px;
+        y: 10px;
+        width: parent.width - 20px;
+        height: parent.height - 20px;
+        VerticalLayout {
+            alignment: start;
+            padding-right: 14px;
             Text {
-                text: root.section.title;
-                color: Theme.on-surface;
-                font-family: Look.font-display;
-                font-size: Look.text-body + 1px;
-                font-weight: 500;
-                horizontal-stretch: 1;
-            }
-            if root.section.status == 1: Text {
-                text: @tr("{n} plugin" | "{n} plugins" % root.section.rows.length);
+                text: root.text;
+                font-family: "monospace";
+                font-size: Look.text-caption;
                 color: Theme.on-surface-variant;
-                font-size: Look.text-small;
-                vertical-alignment: center;
-            }
-        }
-        if root.section.status == 2: HorizontalLayout {
-            padding: 12px;
-            padding-top: 4px;
-            Notice {
-                expandable: false;
-                title: @tr("Plugins can't be listed");
-                raw: root.section.message;
-            }
-        }
-        if root.section.status == 0 || (root.section.status == 1 && root.section.rows.length == 0): HorizontalLayout {
-            padding: 12px;
-            padding-top: 4px;
-            Text {
-                text: root.section.status == 0 ? @tr("Loading…") : root.filter != 0 ? @tr("No plugins match this filter.") : @tr("No plugins here yet. Add some in the Store.");
-                color: Theme.on-surface-variant;
-                font-size: Look.text-small + 1px;
                 wrap: word-wrap;
             }
         }
-        for row in root.section.rows: PluginRow {
-            item: row;
-            open => { root.open(row.id); }
+    }
+}
+
+// the state of the open plugin and what can be done about it
+component StatusPanel inherits Rectangle {
+    in property <PluginRowData> item;
+    in property <[PluginFact]> facts;
+    in property <bool> in-store;
+    callback control(string);
+    callback open-in-store();
+    border-radius: Look.r-card;
+    background: Theme.surface-container-low;
+    height: panel.preferred-height;
+    panel := VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        alignment: start;
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: root.item.busy ? @tr("Working…") : root.item.state;
+                color: root.item.alert ? Theme.error : Theme.on-surface;
+                font-size: Look.text-body + 1px;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            Hint {
+                text: root.item.kind == 0 ? @tr("If you stop it, it starts again with Vynkor or when something needs it.")
+                    : root.item.kind == 2 ? @tr("Starts by itself when the assistant needs it.")
+                    : root.item.alert ? @tr("It should be running. The log below may say why it is not.")
+                    : @tr("Starts again with Vynkor.");
+            }
+        }
+        if root.item.id != "": VerticalLayout {
+            spacing: 8px;
+            Btn {
+                text: root.item.kind == 0 ? @tr("Restart") : @tr("Start");
+                filled: root.item.kind == 1 || root.item.kind == 3;
+                tonal: root.item.kind == 0 || root.item.kind == 2;
+                enabled: !root.item.busy;
+                clicked => { root.control(root.item.kind == 0 ? "restart" : "start"); }
+            }
+            if root.item.kind == 0: Btn {
+                text: @tr("Stop");
+                danger: true;
+                enabled: !root.item.busy;
+                clicked => { root.control("stop"); }
+            }
+        }
+        VerticalLayout {
+            spacing: 8px;
+            if root.item.version != "": Fact { label: @tr("Version"); value: root.item.version; }
+            for fact in root.facts: Fact {
+                label: fact.label;
+                value: fact.value;
+            }
+        }
+        if root.in-store && root.item.id != "": Btn {
+            text: @tr("Open in the Store");
+            clicked => { root.open-in-store(); }
         }
     }
 }
 
 export component PluginsScreen inherits Rectangle {
     in property <[PluginSectionData]> sections;
+    // all, running, on demand, not running
+    in property <[int]> counts;
+    in-out property <int> filter: 0;
+    in-out property <string> query;
     in property <bool> logs-open: false;
     in property <PluginRowData> detail;
     in property <string> detail-scope;
     in property <string> detail-error;
-    in property <string> metrics;
+    in property <[PluginFact]> detail-actions;
+    in property <[string]> detail-permissions;
+    in property <[PluginFact]> facts;
     in property <string> logs-text: "";
     callback refresh();
     callback open-store();
-    in-out property <int> filter: 0;
+    callback open-in-store(string);
     callback control(string, string, string);
     callback show-logs(string, string);
     callback refresh-logs();
     callback close-logs();
     background: Theme.surface;
+    property <length> inset: root.width >= 730px ? 28px : 18px;
 
     VerticalLayout {
         visible: !root.logs-open;
-        padding: root.width >= 730px ? 28px : 18px;
+        padding: root.inset;
         padding-bottom: 0;
-        spacing: 20px;
+        spacing: 16px;
         ScreenHeader {
             title: @tr("Plugins");
-            subtitle: @tr("What the assistant can do right now. Turn one off to stop it.");
-            Btn {
-                y: (parent.height - self.height) / 2;
-                tonal: true;
-                text: @tr("Store");
-                clicked => { root.open-store(); }
-            }
+            subtitle: @tr("What the assistant can do on this computer");
             IconBtn {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/refresh.svg");
+                label: @tr("Refresh");
                 clicked => { root.refresh(); }
             }
-        }
-        Rectangle {
-            height: 44px;
-            border-radius: Look.r-card;
-            background: Theme.surface-container-low;
-            property <length> part: (self.width - 8px) / 4;
-            Rectangle {
-                x: 4px + root.filter * parent.part;
-                y: 4px;
-                width: parent.part;
-                height: 36px;
-                border-radius: Look.r-chip;
-                background: Theme.primary-container;
-                animate x { duration: Look.anim * 1.25; easing: cubic-bezier(0.2, 0, 0, 1); }
+            Btn {
+                y: (parent.height - self.height) / 2;
+                filled: true;
+                text: @tr("Add plugins");
+                clicked => { root.open-store(); }
             }
-            for label[i] in [@tr("All"), @tr("Running"), @tr("On demand"), @tr("Needs attention")]: Rectangle {
-                x: 4px + i * parent.part;
-                width: parent.part;
-                height: 36px;
-                y: 4px;
-                border-radius: Look.r-chip;
-                background: area.has-hover && root.filter != i ? Theme.surface-container-high : transparent;
-                animate background { duration: Look.anim; }
-                accessible-role: button;
-                accessible-label: label;
-                accessible-action-default => { root.filter = i; }
-                Text {
-                    text: label;
-                    font-size: Look.text-small;
-                    font-weight: root.filter == i ? 600 : 500;
-                    color: root.filter == i ? Theme.on-primary-container : Theme.on-surface-variant;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    overflow: elide;
+        }
+        if root.width >= 900px: HorizontalLayout {
+            spacing: 12px;
+            SearchField {
+                horizontal-stretch: 1;
+                hint: @tr("Search plugins");
+                text <=> root.query;
+            }
+            Segments {
+                width: 540px;
+                labels: [@tr("All"), @tr("Running now"), @tr("On demand"), @tr("Not running")];
+                counts: root.counts;
+                current <=> root.filter;
+            }
+        }
+        if root.width < 900px: VerticalLayout {
+            spacing: 10px;
+            SearchField {
+                hint: @tr("Search plugins");
+                text <=> root.query;
+            }
+            Segments {
+                labels: [@tr("All"), @tr("Running now"), @tr("On demand"), @tr("Not running")];
+                counts: root.width >= 560px ? root.counts : [];
+                current <=> root.filter;
+            }
+        }
+        Scroller {
+            for section in root.sections: VerticalLayout {
+                spacing: 20px;
+                // with one computer there is nothing to tell apart
+                if root.sections.length > 1: Text {
+                    text: section.title;
+                    color: Theme.on-surface;
+                    font-family: Look.font-display;
+                    font-size: Look.text-heading + 2px;
+                    font-weight: 500;
                 }
-                area := TouchArea { mouse-cursor: pointer; clicked => { root.filter = i; } }
-            }
-        }
-        ScrollView {
-            VerticalLayout {
-                spacing: 16px;
-                padding-bottom: 32px;
-                alignment: start;
-                for section in root.sections: SectionCard {
-                    section: section;
-                    filter: root.filter;
-                    open(id) => { root.show-logs(section.scope, id); }
+                if section.status == 2: Notice {
+                    expandable: false;
+                    title: @tr("Plugins can't be listed");
+                    raw: section.message;
+                }
+                if section.status == 0 || (section.status == 1 && section.groups.length == 0): Hint {
+                    text: section.status == 0 ? @tr("Loading…")
+                        : root.filter != 0 || root.query != "" ? @tr("Nothing matches. Try other words or another tab.")
+                        : @tr("No plugins here yet. Add some in the Store.");
+                }
+                for group in section.groups: VerticalLayout {
+                    spacing: 10px;
+                    GroupTitle {
+                        title: group.title;
+                        hint: group.hint;
+                        alert: group.alert;
+                    }
+                    PluginGrid {
+                        rows: group.rows;
+                        open(id) => { root.show-logs(section.scope, id); }
+                        control(id, action) => { root.control(section.scope, id, action); }
+                    }
                 }
             }
         }
     }
 
-    if root.logs-open: PluginDetail {
-        plugin-id: root.detail.id;
+    if root.logs-open: PluginPage {
+        slug: root.detail.id;
+        group: root.detail.group;
+        alive: root.detail.kind == 0;
+        failed: root.detail.alert;
         back-label: @tr("Plugins");
         name: root.detail.name;
-        subtitle: root.detail.id + (root.detail.version == "" ? "" : "  ·  " + root.detail.version)
-            + (root.detail.device == "" ? "" : "  ·  " + root.detail.device);
-        description: root.detail.description;
+        about: root.detail.description;
         back => { root.close-logs(); }
 
-        DetailSection {
-            title: @tr("Status");
-            State {
-                text: root.detail.busy ? @tr("Working…") : root.detail.state;
-                kind: root.detail.kind;
-            }
-            HorizontalLayout {
-                spacing: 8px;
+        if root.detail-error != "": Notice {
+            expandable: false;
+            title: @tr("Plugin operation failed");
+            raw: root.detail-error;
+        }
+        if root.width < 820px: StatusPanel {
+            item: root.detail;
+            facts: root.facts;
+            in-store: root.detail-scope == "local";
+            control(action) => { root.control(root.detail-scope, root.detail.id, action); }
+            open-in-store => { root.open-in-store(root.detail.id); }
+        }
+        HorizontalLayout {
+            spacing: 32px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 28px;
                 alignment: start;
-                Btn {
-                    text: root.detail.kind == 0 ? @tr("Stop") : @tr("Start");
-                    danger: root.detail.kind == 0;
-                    filled: root.detail.kind != 0;
-                    enabled: !root.detail.busy && root.detail.id != "";
-                    clicked => { root.control(root.detail-scope, root.detail.id, root.detail.kind == 0 ? "stop" : "start"); }
-                }
-                Btn {
-                    text: @tr("Restart");
-                    enabled: !root.detail.busy && root.detail.id != "";
-                    clicked => { root.control(root.detail-scope, root.detail.id, "restart"); }
-                }
-            }
-            if root.detail-error != "": Notice {
-                expandable: false;
-                title: @tr("Plugin operation failed");
-                raw: root.detail-error;
-            }
-        }
-        if root.detail.actions != "": DetailSection {
-            title: @tr("Capabilities");
-            DetailText { text: root.detail.actions; }
-        }
-        DetailSection {
-            title: @tr("Permissions");
-            DetailText {
-                text: root.detail.permissions == "" ? @tr("No permissions reported.") : root.detail.permissions;
-            }
-        }
-        DetailSection {
-            title: @tr("Usage");
-            DetailText { text: root.metrics; }
-            DetailText { text: @tr("The kernel does not report per-plugin call counts."); }
-        }
-        DetailSection {
-            title: @tr("Recent logs");
-            HorizontalLayout {
-                alignment: start;
-                Btn {
-                    text: @tr("Refresh logs and usage");
-                    clicked => { root.refresh-logs(); }
-                }
-            }
-            Rectangle {
-                height: 260px;
-                border-radius: Look.r-tile;
-                background: Theme.surface-container-lowest;
-                ScrollView {
-                    x: 12px;
-                    y: 12px;
-                    width: parent.width - 24px;
-                    height: parent.height - 24px;
-                    Text {
-                        text: root.logs-text;
-                        font-family: "monospace";
-                        font-size: Look.text-caption;
-                        color: Theme.on-surface;
-                        wrap: word-wrap;
+                if root.detail-actions.length > 0: DetailSection {
+                    title: @tr("What it can do");
+                    for action in root.detail-actions: VerticalLayout {
+                        spacing: 1px;
+                        Text {
+                            text: action.value != "" ? action.value : action.label;
+                            color: Theme.on-surface;
+                            font-size: Look.text-body - 1px;
+                            wrap: word-wrap;
+                        }
+                        if action.value != "": Text {
+                            text: action.label;
+                            color: Theme.on-surface-variant;
+                            font-size: Look.text-caption;
+                            overflow: elide;
+                        }
                     }
+                }
+                DetailSection {
+                    title: @tr("What it may use");
+                    PermissionList {
+                        permissions: root.detail-permissions;
+                        none: @tr("It asked for no permissions.");
+                    }
+                }
+                VerticalLayout {
+                    spacing: 6px;
+                    HorizontalLayout {
+                        Text {
+                            text: @tr("Log");
+                            color: Theme.on-surface;
+                            font-family: Look.font-display;
+                            font-size: Look.text-body + 1px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        IconBtn {
+                            icon: @image-url("icons/refresh.svg");
+                            label: @tr("Refresh");
+                            clicked => { root.refresh-logs(); }
+                        }
+                    }
+                    LogView { text: root.logs-text; }
+                }
+            }
+            if root.width >= 820px: VerticalLayout {
+                width: 268px;
+                alignment: start;
+                StatusPanel {
+                    item: root.detail;
+                    facts: root.facts;
+                    in-store: root.detail-scope == "local";
+                    control(action) => { root.control(root.detail-scope, root.detail.id, action); }
+                    open-in-store => { root.open-in-store(root.detail.id); }
                 }
             }
         }

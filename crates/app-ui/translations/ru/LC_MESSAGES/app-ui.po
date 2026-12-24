@@ -1806,3 +1806,126 @@ msgstr "Проверить сейчас"
 
 msgid "Vynkor {} is ready"
 msgstr "Vynkor {} готов к установке"
+
+msgid "Everyday"
+msgstr "На каждый день"
+
+msgid "Home and media"
+msgstr "Дом и медиа"
+
+msgid "Computer"
+msgstr "Компьютер"
+
+msgid "Assistant"
+msgstr "Ассистент"
+
+msgid "Behind the scenes"
+msgstr "Служебные"
+
+msgid "Other"
+msgstr "Другое"
+
+msgid "Memory"
+msgstr "Память"
+
+msgid "{} MB"
+msgstr "{} МБ"
+
+msgid "Restarts after a crash"
+msgstr "Перезапусков после сбоя"
+
+msgid "Not running"
+msgstr "Не работают"
+
+msgid "Other plugins rely on these."
+msgstr "На них опираются другие плагины."
+
+msgid "These should be running. Start one, or open it to see its log."
+msgstr "Эти плагины должны работать. Запустите плагин или откройте его, чтобы посмотреть журнал."
+
+msgid "If you stop it, it starts again with Vynkor or when something needs it."
+msgstr "После остановки он снова запустится вместе с Vynkor или когда понадобится."
+
+msgid "Starts by itself when the assistant needs it."
+msgstr "Запускается сам, когда нужен ассистенту."
+
+msgid "It should be running. The log below may say why it is not."
+msgstr "Плагин должен работать. Причина может быть в журнале ниже."
+
+msgid "Starts again with Vynkor."
+msgstr "Запустится снова вместе с Vynkor."
+
+msgid "Open in the Store"
+msgstr "Открыть в магазине"
+
+msgid "Open in Plugins"
+msgstr "Открыть в плагинах"
+
+msgid "What the assistant can do on this computer"
+msgstr "Что ассистент умеет на этом компьютере"
+
+msgid "Refresh"
+msgstr "Обновить"
+
+msgid "Add plugins"
+msgstr "Добавить плагины"
+
+msgid "Nothing matches. Try other words or another tab."
+msgstr "Ничего не нашлось. Попробуйте другие слова или другую вкладку."
+
+msgid "What it can do"
+msgstr "Что умеет"
+
+msgid "What it may use"
+msgstr "К чему есть доступ"
+
+msgid "It asked for no permissions."
+msgstr "Прав не запрашивал."
+
+msgid "It asks for no permissions."
+msgstr "Прав не запрашивает."
+
+msgid "Log"
+msgstr "Журнал"
+
+msgid "Experimental"
+msgstr "Эксперимент"
+
+msgid "The assistant needs these to think, remember and go online."
+msgstr "Без этих плагинов ассистент не может думать, помнить и выходить в интернет."
+
+msgid "Category"
+msgstr "Категория"
+
+msgid "Teach the assistant something new"
+msgstr "Научите ассистента новому"
+
+msgid "Catalog"
+msgstr "Каталог"
+
+msgid "Everything is up to date."
+msgstr "Всё обновлено."
+
+msgid "Nothing is installed yet. Pick something in the catalog."
+msgstr "Пока ничего не установлено. Выберите что-нибудь в каталоге."
+
+msgid "Installed, not loaded yet"
+msgstr "Установлен, ещё не загружен"
+
+msgid "This scenario needs {}. Install it here or start it in Plugins."
+msgstr "Для этого сценария нужны: {}. Установите их здесь или запустите в «Плагинах»."
+
+msgid "Install {n} plugin"
+msgid_plural "Install {n} plugins"
+msgstr[0] "Установить {n} плагин"
+msgstr[1] "Установить {n} плагина"
+msgstr[2] "Установить {n} плагинов"
+
+msgid "More about it"
+msgstr "Подробнее"
+
+msgid "My plugins"
+msgstr "Мои плагины"
+
+msgid "Running now"
+msgstr "Работают"

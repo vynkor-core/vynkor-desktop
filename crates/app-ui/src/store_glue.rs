@@ -6,13 +6,14 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc;
 
+use app_ui::groups;
 use app_ui::link;
 use app_ui::sound;
 use app_ui::store::{self, StoreModel};
 use ipc_local::{Request, Response};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use crate::{AppWindow, StoreCategory, StoreItemData, StoreState};
+use crate::{AppWindow, StoreGroup, StoreItemData, StoreSectionData, StoreState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Op {
@@ -80,7 +81,9 @@ impl StoreGlue {
         let g = self.clone();
         st.on_search(move |q| g.model.borrow_mut().query = q.to_string());
         let g = self.clone();
-        st.on_pick_category(move |c| g.model.borrow_mut().category = c.to_string());
+        st.on_pick_group(move |c| g.model.borrow_mut().group = c.to_string());
+        let g = self.clone();
+        st.on_pick_view(move |v| g.model.borrow_mut().set_view(v));
         let g = self.clone();
         st.on_refresh(move || g.list(true));
         let g = self.clone();
@@ -184,7 +187,7 @@ impl StoreGlue {
                 summary: summary.into(),
                 description: i.description.as_str().into(),
                 category: store::category_label(&i.category).into(),
-                category_id: i.category.as_str().into(),
+                group: store::group(i).into(),
                 version: i.version.as_str().into(),
                 status: if i.status == "stable" {
                     ""
@@ -209,20 +212,6 @@ impl StoreGlue {
                 .unwrap_or_default()
                 .into(),
         );
-        st.set_tags(ModelRc::new(VecModel::from(
-            selected
-                .into_iter()
-                .flat_map(|item| &item.tags)
-                .map(|tag| SharedString::from(tag.as_str()))
-                .collect::<Vec<_>>(),
-        )));
-        st.set_versions(ModelRc::new(VecModel::from(
-            selected
-                .into_iter()
-                .flat_map(|item| &item.versions)
-                .map(|version| SharedString::from(version.as_str()))
-                .collect::<Vec<_>>(),
-        )));
         st.set_permissions(ModelRc::new(VecModel::from(
             selected
                 .into_iter()
@@ -230,20 +219,42 @@ impl StoreGlue {
                 .map(|permission| SharedString::from(store::permission_label(permission)))
                 .collect::<Vec<_>>(),
         )));
-        st.set_items(ModelRc::new(VecModel::from(
-            m.visible().into_iter().map(item_data).collect::<Vec<_>>(),
-        )));
-        st.set_categories(ModelRc::new(VecModel::from(
-            m.categories()
+        let sections: Vec<StoreSectionData> = m
+            .sections()
+            .into_iter()
+            .map(|(key, items)| StoreSectionData {
+                title: groups::title(key).into(),
+                items: ModelRc::new(VecModel::from(
+                    items.into_iter().map(item_data).collect::<Vec<_>>(),
+                )),
+            })
+            .collect();
+        st.set_sections(ModelRc::new(VecModel::from(sections)));
+        let chips = m.groups();
+        let in_view: usize = chips.iter().map(|(_, n)| n).sum();
+        st.set_groups(ModelRc::new(VecModel::from(
+            chips
                 .into_iter()
-                .map(|key| StoreCategory {
-                    label: store::category_label(&key).into(),
-                    count: m.items.iter().filter(|item| item.category == key).count() as i32,
+                .map(|(key, count)| StoreGroup {
                     key: key.into(),
+                    label: groups::title(key).into(),
+                    count: count as i32,
                 })
                 .collect::<Vec<_>>(),
         )));
-        st.set_category(m.category.as_str().into());
+        st.set_group(m.group.as_str().into());
+        st.set_view(m.view);
+        let (installed, updates) = m.counts();
+        let catalog = match m.view {
+            0 => in_view,
+            _ => m.items.iter().filter(|i| i.status != "deprecated").count(),
+        };
+        st.set_counts(ModelRc::new(VecModel::from(vec![
+            catalog as i32,
+            installed as i32,
+            updates as i32,
+        ])));
+        st.set_base_missing(m.missing_base() as i32);
         st.set_query(m.query.as_str().into());
         st.set_phase(if m.loaded {
             1
@@ -256,7 +267,6 @@ impl StoreGlue {
         st.set_error(m.error.as_str().into());
         st.set_notice(m.notice.as_str().into());
         st.set_restart_needed(m.restart_needed);
-        st.set_total(m.items.len() as i32);
         let (cname, cperms) = match &m.consent {
             Some((slug, perms)) => (
                 m.name_of(slug),

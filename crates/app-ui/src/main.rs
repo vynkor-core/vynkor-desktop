@@ -628,7 +628,7 @@ fn show_devices(
             grants: ModelRc::new(VecModel::from(
                 r.grants
                     .iter()
-                    .map(|g| SharedString::from(g.as_str()))
+                    .map(|g| SharedString::from(app_ui::devices::grant_label(g)))
                     .collect::<Vec<_>>(),
             )),
             perms: ModelRc::new(VecModel::from(
@@ -718,7 +718,8 @@ struct PluginsGlue {
     /// the plugin whose logs are open
     logs_for: Rc<RefCell<Option<(String, String)>>>,
     detail_request: Rc<std::cell::Cell<u64>>,
-    filter: std::cell::Cell<i32>,
+    /// the tab and the search words the list was drawn for
+    filter: RefCell<(i32, String)>,
     was_open: std::cell::Cell<bool>,
     dirty: std::cell::Cell<bool>,
 }
@@ -744,7 +745,7 @@ impl PluginsGlue {
             rx,
             logs_for: Rc::default(),
             detail_request: Rc::default(),
-            filter: std::cell::Cell::new(0),
+            filter: RefCell::default(),
             was_open: std::cell::Cell::new(false),
             dirty: std::cell::Cell::new(true),
         };
@@ -764,7 +765,7 @@ impl PluginsGlue {
             move |scope, id, action| {
                 let (scope, id, action) = (scope.to_string(), id.to_string(), action.to_string());
                 // a second click while the request runs does nothing
-                if !model.borrow_mut().begin_control(&scope, &id) {
+                if !model.borrow_mut().begin_control(&scope, &id, &action) {
                     return;
                 }
                 if let Some(w) = weak.upgrade() {
@@ -795,7 +796,7 @@ impl PluginsGlue {
                 if let Some(w) = weak.upgrade() {
                     w.set_plugin_detail_scope(scope.clone());
                     w.set_plugin_detail_error("".into());
-                    w.set_plugin_metrics(app_ui::i18n::tr("Loading…").into());
+                    w.set_plugin_facts(Default::default());
                     update_plugin_detail(&w, &model.borrow(), &scope, &id);
                     w.set_plugin_logs_text(app_ui::i18n::tr("Loading…").into());
                     w.set_plugin_logs_open(true);
@@ -872,16 +873,8 @@ impl PluginsGlue {
                     if ticket != self.detail_request.get() || self.logs_for.borrow().is_none() {
                         continue;
                     }
-                    w.set_plugin_metrics(
-                        match metrics {
-                            Ok(lines) if lines.is_empty() => {
-                                app_ui::i18n::tr("The kernel has no usage samples for this plugin.")
-                            }
-                            Ok(lines) => lines.join("\n"),
-                            Err(error) => error,
-                        }
-                        .into(),
-                    );
+                    let facts = plugins::usage_facts(&metrics.unwrap_or_default());
+                    w.set_plugin_facts(facts_model(&facts));
                     let text = match r {
                         Ok(lines) if lines.is_empty() => app_ui::i18n::tr("No log lines."),
                         Ok(lines) => lines.join("\n"),
@@ -891,14 +884,19 @@ impl PluginsGlue {
                 }
             }
         }
-        if self.filter.replace(w.get_plugin_filter()) != w.get_plugin_filter() {
+        let filter = (w.get_plugin_filter(), w.get_plugin_query().to_string());
+        if *self.filter.borrow() != filter {
+            *self.filter.borrow_mut() = filter;
             self.dirty.set(true);
         }
         if open && self.dirty.replace(false) {
             let model = self.model.borrow();
+            let (filter, query) = &*self.filter.borrow();
+            w.set_plugin_counts(slint::ModelRc::new(slint::VecModel::from(
+                model.counts().map(|n| n as i32).to_vec(),
+            )));
             w.set_plugin_sections(slint::ModelRc::new(slint::VecModel::from(sections(
-                &model,
-                self.filter.get(),
+                &model, *filter, query,
             ))));
             if let Some((scope, id)) = self.logs_for.borrow().as_ref() {
                 update_plugin_detail(w, &model, scope, id);
@@ -963,70 +961,109 @@ fn fetch_plugin_detail(
     });
 }
 
-fn plugin_row(r: &plugins::Row, busy: bool) -> PluginRowData {
+fn facts_model(facts: &[(String, String)]) -> slint::ModelRc<PluginFact> {
+    let facts: Vec<PluginFact> = facts
+        .iter()
+        .map(|(label, value)| PluginFact {
+            label: label.into(),
+            value: value.into(),
+        })
+        .collect();
+    slint::ModelRc::new(slint::VecModel::from(facts))
+}
+
+fn plugin_row(section: &plugins::Section, r: &plugins::Row) -> PluginRowData {
     let fallback = if r.name.is_empty() { &r.id } else { &r.name };
     let (name, description) = app_ui::store::plugin_copy(&r.id, fallback, &r.description);
     PluginRowData {
         id: r.id.as_str().into(),
+        group: app_ui::groups::of(&r.id, "").into(),
         name: name.into(),
-        state: plugins::chip_label(&r.state).into(),
+        state: plugins::state_line(&r.state).into(),
         kind: plugins::chip_kind(&r.state),
+        alert: section.needs_attention(r),
         device: r.device.as_str().into(),
         description: description.into(),
         version: r.version.as_str().into(),
-        actions: r.actions.join("\n\n").into(),
-        permissions: r.permissions.join("\n").into(),
-        busy,
+        busy: section.busy.contains(&r.id),
     }
 }
 
 fn update_plugin_detail(w: &AppWindow, model: &plugins::PluginsModel, scope: &str, id: &str) {
-    let detail = model
+    let found = model
         .sections
         .iter()
         .find(|section| section.scope == scope)
-        .and_then(|section| {
-            let plugins::SectionState::Rows(rows) = &section.state else {
-                return None;
-            };
-            rows.iter()
-                .find(|row| row.id == id)
-                .map(|row| plugin_row(row, section.busy.contains(id)))
+        .and_then(|s| Some((s, s.rows().iter().find(|row| row.id == id)?)));
+    let Some((section, row)) = found else {
+        w.set_plugin_detail_actions(Default::default());
+        w.set_plugin_detail_permissions(Default::default());
+        w.set_plugin_detail(PluginRowData {
+            name: app_ui::store::plugin_copy(id, id, "").0.into(),
+            state: app_ui::i18n::tr("Status unavailable").into(),
+            kind: 1,
+            ..PluginRowData::default()
         });
-    w.set_plugin_detail(detail.unwrap_or_else(|| PluginRowData {
-        name: id.into(),
-        state: app_ui::i18n::tr("Status unavailable").into(),
-        kind: 1,
-        ..PluginRowData::default()
-    }));
+        return;
+    };
+    w.set_plugin_detail_actions(facts_model(&row.actions));
+    let permissions: Vec<slint::SharedString> = row.permissions.iter().map(Into::into).collect();
+    w.set_plugin_detail_permissions(slint::ModelRc::new(slint::VecModel::from(permissions)));
+    w.set_plugin_detail(plugin_row(section, row));
 }
 
-fn sections(m: &plugins::PluginsModel, filter: i32) -> Vec<PluginSectionData> {
+fn sections(m: &plugins::PluginsModel, filter: i32, query: &str) -> Vec<PluginSectionData> {
     use plugins::SectionState;
     m.sections
         .iter()
         .map(|s| {
-            let (status, message, rows) = match &s.state {
-                SectionState::Loading => (0, String::new(), vec![]),
-                SectionState::Message(t) => (2, t.clone(), vec![]),
-                SectionState::Rows(rows) => (
-                    1,
-                    String::new(),
-                    rows.iter()
-                        .filter(|r| plugins::matches_filter(&r.state, filter))
-                        .map(|r| plugin_row(r, s.busy.contains(&r.id)))
-                        .collect(),
-                ),
+            let (status, message) = match &s.state {
+                SectionState::Loading => (0, ""),
+                SectionState::Message(t) => (2, t.as_str()),
+                SectionState::Rows(_) => (1, ""),
             };
             PluginSectionData {
                 scope: s.scope.into(),
                 title: s.title.as_str().into(),
                 status,
                 message: message.into(),
-                rows: slint::ModelRc::new(slint::VecModel::from(rows)),
+                groups: slint::ModelRc::new(slint::VecModel::from(plugin_groups(s, filter, query))),
             }
         })
         .collect()
+}
+
+/// first what should be running and is not, then the rest by purpose
+fn plugin_groups(s: &plugins::Section, filter: i32, query: &str) -> Vec<PluginGroupData> {
+    use app_ui::{groups, i18n::tr};
+    let group = |title: String, hint: String, alert: bool, rows: Vec<&plugins::Row>| {
+        let mut rows: Vec<PluginRowData> = rows.into_iter().map(|r| plugin_row(s, r)).collect();
+        rows.sort_by_key(|r| r.name.to_lowercase());
+        PluginGroupData {
+            title: title.into(),
+            hint: hint.into(),
+            alert,
+            rows: slint::ModelRc::new(slint::VecModel::from(rows)),
+        }
+    };
+    let (broken, fine): (Vec<_>, Vec<_>) = s
+        .rows()
+        .iter()
+        .filter(|r| plugins::matches_filter(&r.state, filter) && plugins::matches_query(r, query))
+        .partition(|r| s.needs_attention(r));
+    let mut out = Vec::new();
+    if !broken.is_empty() {
+        let hint = tr("These should be running. Start one, or open it to see its log.");
+        out.push(group(tr("Not running"), hint, true, broken));
+    }
+    for (key, rows) in groups::split(fine, |r| groups::of(&r.id, "")) {
+        let hint = match key {
+            groups::BASE => tr("Other plugins rely on these."),
+            _ => String::new(),
+        };
+        out.push(group(groups::title(key), hint, false, rows));
+    }
+    out
 }
 
 /// what a request to app-core came back with, for the ui thread

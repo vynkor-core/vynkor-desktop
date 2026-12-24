@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { Look } from "look.slint";
+import { ScrollView } from "std-widgets.slint";
 
 // what the screens share
 
@@ -84,7 +85,14 @@ export component IconBtn inherits Rectangle {
     in property <image> icon;
     in property <color> tint: Theme.on-surface-variant;
     in property <bool> enabled: true;
+    // what a screen reader says, when the icon alone is not enough
+    in property <string> label;
+    out property <bool> hovered: ta.has-hover;
     callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
     width: 40px;
     height: 40px;
     border-radius: 20px;
@@ -101,6 +109,137 @@ export component IconBtn inherits Rectangle {
         enabled: root.enabled;
         clicked => { root.clicked(); }
         mouse-cursor: pointer;
+    }
+}
+
+// one of a few views of the same list; a pill slides to the chosen one.
+// `counts` is as long as `labels`, or empty
+export component Segments inherits Rectangle {
+    in property <[string]> labels;
+    in property <[int]> counts;
+    in-out property <int> current;
+    callback picked(int);
+    property <length> part: (root.width - 8px) / max(1, root.labels.length);
+    height: 44px;
+    border-radius: 22px;
+    background: Theme.surface-container-low;
+    Rectangle {
+        x: 4px + root.current * root.part;
+        y: 4px;
+        width: root.part;
+        height: parent.height - 8px;
+        border-radius: self.height / 2;
+        background: Theme.secondary-container;
+        animate x { duration: Look.anim * 1.25; easing: cubic-bezier(0.2, 0, 0, 1); }
+    }
+    for label[i] in root.labels: Rectangle {
+        x: 4px + i * root.part;
+        y: 4px;
+        width: root.part;
+        height: parent.height - 8px;
+        border-radius: self.height / 2;
+        background: area.has-hover && root.current != i ? Theme.surface-container-high : transparent;
+        border-width: keys.has-focus ? 2px : 0px;
+        border-color: Theme.primary;
+        animate background { duration: Look.anim; }
+        accessible-role: button;
+        accessible-label: label;
+        accessible-checked: root.current == i;
+        accessible-action-default => { self.pick(); }
+        function pick() {
+            root.current = i;
+            root.picked(i);
+        }
+        keys := FocusScope {
+            focus-on-click: false;
+            key-pressed(event) => {
+                if (event.text == Key.Return || event.text == " ") {
+                    parent.pick();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 6px;
+            alignment: center;
+            Text {
+                text: label;
+                font-size: Look.text-small + 1px;
+                font-weight: root.current == i ? 600 : 500;
+                color: root.current == i ? Theme.on-secondary-container : Theme.on-surface-variant;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if i < root.counts.length: Text {
+                text: root.counts[i];
+                font-size: Look.text-caption;
+                color: root.current == i ? Theme.on-secondary-container : Theme.on-surface-variant;
+                opacity: 0.75;
+                vertical-alignment: center;
+            }
+        }
+        area := TouchArea { mouse-cursor: pointer; clicked => { parent.pick(); } }
+    }
+}
+
+// a search field: the text goes out on every key
+export component SearchField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> hint;
+    callback edited(string);
+    height: 44px;
+    min-width: 160px;
+    border-radius: 22px;
+    border-width: q.has-focus ? 2px : 0px;
+    border-color: Theme.primary;
+    background: Theme.surface-container-low;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 2px;
+        spacing: 10px;
+        Image {
+            source: @image-url("icons/search.svg");
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            colorize: Theme.on-surface-variant;
+        }
+        Rectangle {
+            clip: true;
+            horizontal-stretch: 1;
+            q := TextInput {
+                width: parent.width;
+                y: (parent.height - self.height) / 2;
+                font-size: Look.text-body - 1px;
+                color: Theme.on-surface;
+                selection-background-color: Theme.primary-container;
+                selection-foreground-color: Theme.on-primary-container;
+                single-line: true;
+                accessible-label: root.hint;
+                text <=> root.text;
+                edited => { root.edited(self.text); }
+            }
+            if root.text.is-empty: Text {
+                x: 0;
+                width: parent.width;
+                text: root.hint;
+                font-size: Look.text-body - 1px;
+                color: Theme.on-surface-variant;
+                overflow: elide;
+            }
+        }
+        if !root.text.is-empty: IconBtn {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/close.svg");
+            label: @tr("Clear search");
+            clicked => {
+                root.text = "";
+                root.edited("");
+            }
+        }
     }
 }
 
@@ -422,6 +561,26 @@ export component Reveal inherits Rectangle {
         y: root.shown ? 0 : root.rise;
         animate y { duration: Look.anim * 1.4; easing: cubic-bezier(0.2, 0, 0, 1); }
         @children
+    }
+}
+
+// a scrolled column whose bar lies in the screen's margin, not on the cards.
+// The parent keeps at least 18px free on the right.
+export component Scroller inherits Rectangle {
+    in property <length> spacing: 26px;
+    vertical-stretch: 1;
+    ScrollView {
+        x: 0;
+        width: root.width + 14px;
+        content-width: root.width;
+        VerticalLayout {
+            width: root.width;
+            padding-top: 4px;
+            padding-bottom: 36px;
+            spacing: root.spacing;
+            alignment: start;
+            @children
+        }
     }
 }
 

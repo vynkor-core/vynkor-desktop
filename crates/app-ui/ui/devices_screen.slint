@@ -2,7 +2,7 @@ import { AccountState } from "account.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Look } from "look.slint";
-import { Btn, Pill, Toggle, ScreenHeader, Notice, Hint, Field, Scrim } from "widgets.slint";
+import { Btn, Pill, Toggle, ScreenHeader, Scroller, Notice, Hint, Field, Scrim } from "widgets.slint";
 import { Cookie } from "shell.slint";
 
 export struct DeviceItem {
@@ -174,11 +174,15 @@ component DeviceRow inherits Rectangle {
                     }
                 }
             }
-            HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                if root.d.grants.length == 0: Chip { text: @tr("Can only talk"); }
-                for g in root.d.grants: Chip { text: g; }
+            Flickable {
+                height: chips.preferred-height;
+                content-width: chips.preferred-width;
+                chips := HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    if root.d.grants.length == 0: Chip { text: @tr("Can only talk"); }
+                    for g in root.d.grants: Chip { text: g; }
+                }
             }
             HorizontalLayout {
                 spacing: 8px;
@@ -442,6 +446,8 @@ export component DevicesScreen inherits Rectangle {
         padding: 36px;
         padding-left: 32px;
         padding-right: 32px;
+        // the list runs under the edge of the sheet
+        padding-bottom: 0;
         spacing: 20px;
         ScreenHeader {
             title: @tr("Devices");
@@ -516,36 +522,32 @@ export component DevicesScreen inherits Rectangle {
                 }
             }
         }
-        if DevicesState.rows.length > 0: Flickable {
-            vertical-stretch: 1;
-            VerticalLayout {
-                spacing: 12px;
-                alignment: start;
-                for d in DevicesState.rows: DeviceRow {
-                    d: d;
-                    permissions => {
-                        root.perms-id = d.id;
-                        root.perms-name = d.name;
-                        root.perms-preset = d.preset;
-                        root.g0 = d.perms[0];
-                        root.g1 = d.perms[1];
-                        root.g2 = d.perms[2];
-                        root.g3 = d.perms[3];
-                        root.g4 = d.perms[4];
-                        root.perms-open = true;
-                    }
-                    revoke => {
-                        root.confirm-kind = "revoke";
-                        root.confirm-id = d.id;
-                        root.confirm-name = d.name;
-                        root.confirm-open = true;
-                    }
-                    remove => {
-                        root.confirm-kind = "remove";
-                        root.confirm-id = d.id;
-                        root.confirm-name = d.name;
-                        root.confirm-open = true;
-                    }
+        if DevicesState.rows.length > 0: Scroller {
+            spacing: 12px;
+            for d in DevicesState.rows: DeviceRow {
+                d: d;
+                permissions => {
+                    root.perms-id = d.id;
+                    root.perms-name = d.name;
+                    root.perms-preset = d.preset;
+                    root.g0 = d.perms[0];
+                    root.g1 = d.perms[1];
+                    root.g2 = d.perms[2];
+                    root.g3 = d.perms[3];
+                    root.g4 = d.perms[4];
+                    root.perms-open = true;
+                }
+                revoke => {
+                    root.confirm-kind = "revoke";
+                    root.confirm-id = d.id;
+                    root.confirm-name = d.name;
+                    root.confirm-open = true;
+                }
+                remove => {
+                    root.confirm-kind = "remove";
+                    root.confirm-id = d.id;
+                    root.confirm-name = d.name;
+                    root.confirm-open = true;
                 }
             }
         }

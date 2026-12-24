@@ -113,8 +113,8 @@ export component DeviceCard inherits Rectangle {
                 overflow: elide;
             }
         }
-        Text {
-            text: (root.host ? @tr("Runs the assistant") : @tr("Connected to a host")) + " · " + root.status;
+        for line in [root.host ? @tr("Runs the assistant") : @tr("Connected to a host"), root.status]: Text {
+            text: line;
             font-size: Look.text-caption;
             color: root.connected ? Theme.on-surface-variant : Theme.error;
             wrap: word-wrap;

@@ -41,7 +41,10 @@ struct Args {
     plugin_detail: bool,
     #[arg(long)]
     approval: bool,
-    /// show empty lists (no devices yet)
+    /// store: 0 the catalog, 1 installed, 2 updates
+    #[arg(long, default_value_t = 0)]
+    store_view: i32,
+    /// show empty lists (no devices yet, nothing installed)
     #[arg(long)]
     empty: bool,
     /// devices: this device is a client of another host
@@ -134,128 +137,152 @@ fn strings(v: &[&str]) -> ModelRc<SharedString> {
     ))
 }
 
-fn sample_store(w: &AppWindow) {
+fn list<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(v))
+}
+
+/// id, registry category, installed («», «installed», «update»), status
+const STORE: [(&str, &str, &str, &str); 20] = [
+    ("calendar", "productivity", "installed", ""),
+    ("email", "integration", "", ""),
+    ("notes", "productivity", "update", ""),
+    ("tasks", "productivity", "", ""),
+    ("weather", "integration", "installed", ""),
+    ("telegram-bot", "integration", "", ""),
+    ("rss", "integration", "", ""),
+    ("home", "iot", "", "beta"),
+    ("media", "media", "installed", ""),
+    ("mqtt", "integration", "", ""),
+    ("browser", "desktop", "", ""),
+    ("filesystem", "system", "installed", ""),
+    ("capture", "desktop", "", ""),
+    ("a11y", "desktop", "", "beta"),
+    ("agent", "ai", "installed", ""),
+    ("ai", "ai", "update", ""),
+    ("speech", "voice", "installed", ""),
+    ("database", "data", "installed", ""),
+    ("secrets", "security", "installed", ""),
+    ("network", "network", "installed", ""),
+];
+
+fn sample_store(w: &AppWindow, empty: bool, view: i32) {
+    use app_ui::{groups, store};
     let st = w.global::<StoreState>();
-    let items = [
-        (
-            "calendar",
-            "Calendar",
-            "Events, repeats and reminders from your calendars",
-            "Installed 0.2.1",
-            "Remove",
-            "",
-        ),
-        (
-            "email",
-            "Mail",
-            "Reads, sorts and drafts your email",
-            "",
-            "Install",
-            "",
-        ),
-        (
-            "notes",
-            "Notes",
-            "Quick voice notes, searchable later",
-            "Installed 0.1.4",
-            "Update",
-            "",
-        ),
-        (
-            "home",
-            "Smart home",
-            "Lights, plugs and sensors over Wi-Fi",
-            "",
-            "Install",
-            "beta",
-        ),
-        (
-            "translate",
-            "Translator",
-            "Text and speech translation on the fly",
-            "",
-            "Install",
-            "",
-        ),
-        (
-            "telegram",
-            "Telegram bot",
-            "The assistant in your Telegram",
-            "",
-            "Install",
-            "",
-        ),
-    ];
-    let items: Vec<StoreItemData> = items
+    let items: Vec<StoreItemData> = STORE
         .iter()
-        .map(|(slug, name, desc, state, action, status)| StoreItemData {
-            slug: (*slug).into(),
-            name: app_ui::store::plugin_copy(slug, name, desc).0.into(),
-            category_id: match *slug {
-                "weather" => "utility",
-                "notes" => "productivity",
-                "home" => "iot",
-                "telegram" => "integration",
-                _ => "utility",
+        .map(|(slug, category, installed, status)| {
+            let installed = if empty { "" } else { *installed };
+            let (action, state) = match installed {
+                "installed" => (
+                    store::Action::Remove,
+                    app_ui::plugins::state_line("running"),
+                ),
+                "update" => (
+                    store::Action::Update,
+                    app_ui::i18n::trf("Installed {}, {} available", &[&"0.1.4", &"0.2.0"]),
+                ),
+                _ => (store::Action::Install, String::new()),
+            };
+            let (name, summary) = store::plugin_copy(slug, "MQTT", "");
+            StoreItemData {
+                slug: (*slug).into(),
+                group: groups::of(slug, category).into(),
+                name: name.into(),
+                summary: summary.into(),
+                version: "0.1.4".into(),
+                state: state.into(),
+                action: action.label().into(),
+                action_kind: action.kind().into(),
+                status: (*status).into(),
+                ..Default::default()
             }
-            .into(),
-            summary: app_ui::store::plugin_copy(slug, name, desc).1.into(),
-            version: "0.1.0".into(),
-            state: state
-                .replacen("Installed", &app_ui::i18n::tr("Installed"), 1)
-                .into(),
-            action: app_ui::i18n::tr(action).into(),
-            action_kind: action.to_lowercase().into(),
-            status: (*status).into(),
-            ..Default::default()
         })
         .collect();
-    st.set_items(ModelRc::new(VecModel::from(items)));
-    st.set_categories(ModelRc::new(VecModel::from(
-        [
-            ("productivity", 9),
-            ("iot", 7),
-            ("integration", 5),
-            ("media", 4),
-            ("system", 2),
-        ]
-        .into_iter()
-        .map(|(key, count)| StoreCategory {
-            key: key.into(),
-            label: app_ui::store::category_label(key).into(),
-            count,
-        })
-        .collect::<Vec<_>>(),
-    )));
+    let of = |v: i32| -> Vec<StoreItemData> {
+        let shown = |i: &&StoreItemData| match v {
+            1 => i.action_kind != "install",
+            2 => i.action_kind == "update",
+            _ => true,
+        };
+        items.iter().filter(shown).cloned().collect()
+    };
+    let split = groups::split(of(view), |i| groups::of(&i.slug, ""));
+    let chips = split.iter().map(|(key, items)| StoreGroup {
+        key: (*key).into(),
+        label: groups::title(key).into(),
+        count: items.len() as i32,
+    });
+    st.set_groups(list(chips.collect()));
+    st.set_counts(list((0..3).map(|v| of(v).len() as i32).collect()));
+    let sections = split.into_iter().map(|(key, items)| StoreSectionData {
+        title: groups::title(key).into(),
+        items: list(items),
+    });
+    st.set_sections(list(sections.collect()));
+    st.set_view(view);
     st.set_phase(1);
-    st.set_total(27);
+    st.set_base_missing(if empty { 7 } else { 0 });
 }
 
 fn sample_plugins(w: &AppWindow) {
-    let row = |id: &str, state: &str, kind: i32| PluginRowData {
-        id: id.into(),
-        name: app_ui::store::plugin_copy(id, id, "").0.into(),
-        version: "0.1.2".into(),
-        state: app_ui::plugins::chip_label(state).as_str().into(),
-        kind,
-        ..Default::default()
+    use app_ui::{groups, i18n::tr, plugins, store::plugin_copy};
+    let row = |id: &str, state: &str, alert: bool| {
+        let (name, about) = plugin_copy(id, "MQTT", "");
+        PluginRowData {
+            id: id.into(),
+            group: groups::of(id, "").into(),
+            name: name.into(),
+            description: about.into(),
+            version: "0.1.2".into(),
+            state: plugins::state_line(state).into(),
+            kind: plugins::chip_kind(state),
+            alert,
+            ..Default::default()
+        }
     };
-    let rows = vec![
-        row("agent", "running", 0),
-        row("ai", "running", 0),
-        row("database", "running", 0),
-        row("weather", "lazy", 2),
-        row("email", "failed: exit 1", 3),
-        row("notes", "stopped", 1),
+    let broken = vec![row("email", "stopped", true)];
+    let fine = vec![
+        row("calendar", "running", false),
+        row("notes", "stopped", false),
+        row("weather", "lazy", false),
+        row("media", "running", false),
+        row("home", "lazy", false),
+        row("filesystem", "running", false),
+        row("notify", "running", false),
+        row("browser", "lazy", false),
+        row("agent", "running", false),
+        row("ai", "running", false),
+        row("speech", "running", false),
+        row("database", "running", false),
+        row("secrets", "running", false),
+        row("network", "running", false),
     ];
-    let sections = vec![PluginSectionData {
+    let mut shown = vec![PluginGroupData {
+        title: tr("Not running").into(),
+        hint: tr("These should be running. Start one, or open it to see its log.").into(),
+        alert: true,
+        rows: list(broken),
+    }];
+    for (key, rows) in groups::split(fine, |r| groups::of(&r.id, "")) {
+        let hint = match key {
+            groups::BASE => tr("Other plugins rely on these."),
+            _ => String::new(),
+        };
+        shown.push(PluginGroupData {
+            title: groups::title(key).into(),
+            hint: hint.into(),
+            alert: false,
+            rows: list(rows),
+        });
+    }
+    w.set_plugin_counts(list(vec![15, 10, 3, 2]));
+    w.set_plugin_sections(list(vec![PluginSectionData {
         scope: "local".into(),
-        title: app_ui::i18n::tr("This computer").into(),
+        title: tr("This computer").into(),
         status: 1,
         message: "".into(),
-        rows: ModelRc::new(VecModel::from(rows)),
-    }];
-    w.set_plugin_sections(ModelRc::new(VecModel::from(sections)));
+        groups: list(shown),
+    }]));
 }
 
 fn sample_errors(w: &AppWindow, raw: &str) {
@@ -268,7 +295,7 @@ fn sample_errors(w: &AppWindow, raw: &str) {
         title: "Host".into(),
         status: 2,
         message: raw.into(),
-        rows: ModelRc::default(),
+        groups: ModelRc::default(),
     };
     let sections = w.get_plugin_sections();
     let mut v: Vec<PluginSectionData> = sections.iter().collect();
@@ -278,6 +305,10 @@ fn sample_errors(w: &AppWindow, raw: &str) {
 
 fn sample_devices(w: &AppWindow, a: &Args) {
     let st = w.global::<DevicesState>();
+    let grants = |g: &[&str]| {
+        let label = |g: &&str| app_ui::devices::grant_label(g).into();
+        list(g.iter().map(label).collect::<Vec<SharedString>>())
+    };
     let perms = |v: [bool; 5]| ModelRc::new(VecModel::from(v.to_vec()));
     let rows = if a.empty {
         vec![]
@@ -288,7 +319,12 @@ fn sample_devices(w: &AppWindow, a: &Args) {
                 name: "Pixel 8".into(),
                 status: "active".into(),
                 preset: "owner".into(),
-                grants: strings(&["view", "logs", "control", "devices"]),
+                grants: grants(&[
+                    "plugins.view",
+                    "plugins.logs",
+                    "plugins.control",
+                    "devices.manage",
+                ]),
                 perms: perms([true, true, true, false, true]),
             },
             DeviceItem {
@@ -296,7 +332,7 @@ fn sample_devices(w: &AppWindow, a: &Args) {
                 name: "Kitchen tablet".into(),
                 status: "active".into(),
                 preset: "user".into(),
-                grants: strings(&["view", "logs", "control"]),
+                grants: grants(&["plugins.view", "plugins.logs", "plugins.control"]),
                 perms: perms([true, true, true, false, false]),
             },
             DeviceItem {
@@ -341,7 +377,6 @@ fn sample_devices(w: &AppWindow, a: &Args) {
 }
 
 fn sample(w: &AppWindow, thinking: bool) {
-    sample_store(w);
     sample_plugins(w);
     w.global::<SettingsState>()
         .set_swatches(ModelRc::new(VecModel::from(swatches())));
@@ -696,6 +731,7 @@ fn main() -> Result<()> {
     wire_humanize(&w);
     appearance(&w, a.look.as_ref(), a.dark)?;
     sample(&w, a.thinking);
+    sample_store(&w, a.empty, a.store_view);
     if a.approval {
         w.set_approval_goal("sample#1".into());
         w.set_approval_tool(app_ui::chats::approval_label("note_create").into());
@@ -775,39 +811,57 @@ fn main() -> Result<()> {
         },
     }
     if a.plugin_detail && a.screen == "2" {
+        let fact = |label: &str, value: &str| PluginFact {
+            label: label.into(),
+            value: value.into(),
+        };
+        let (name, about) = app_ui::store::plugin_copy("notes", "", "");
         w.set_plugin_detail(PluginRowData {
             id: "notes".into(),
-            name: "Notes".into(),
+            group: "everyday".into(),
+            name: name.into(),
             version: "0.2.2".into(),
-            state: "Running".into(),
-            description: "Save, search and organize notes for the assistant.".into(),
-            permissions: "Keep its own data\nSend events to other plugins".into(),
-            actions: "Find notes by tag or date.\nSave and update a note.".into(),
+            state: app_ui::plugins::state_line("running").into(),
+            description: about.into(),
             ..Default::default()
         });
+        w.set_plugin_detail_actions(list(vec![
+            fact("note_search", "Find notes by tag or date."),
+            fact("note_create", "Save a note, with tags if you name them."),
+            fact("note_delete", ""),
+        ]));
+        w.set_plugin_detail_permissions(list(
+            ["storage", "event_publish"]
+                .map(|p| app_ui::store::permission_label(p).into())
+                .to_vec(),
+        ));
         w.set_plugin_detail_scope("local".into());
-        w.set_plugin_metrics("Resident memory (MiB): 18.4\nWatchdog restarts: 0".into());
+        let usage = ["Resident memory (MiB): 18.4".to_string()];
+        let facts = app_ui::plugins::usage_facts(&usage);
+        w.set_plugin_facts(list(facts.iter().map(|(l, v)| fact(l, v)).collect()));
         w.set_plugin_logs_text("12:03:12  Registered notes\n12:05:01  Notes index loaded".into());
         w.set_plugin_logs_open(true);
     }
     if a.plugin_detail && a.screen == "3" {
         let store = w.global::<StoreState>();
+        let (name, summary) = app_ui::store::plugin_copy("weather", "", "");
         store.set_detail(StoreItemData {
             slug: "weather".into(),
-            name: "Weather".into(),
-            summary: "Weather now and for the week, no key needed".into(),
-            description: "Get the current weather and forecast for any city with Open-Meteo."
-                .into(),
-            category: "Utilities".into(),
+            group: "everyday".into(),
+            name: name.into(),
+            summary: summary.into(),
+            description: "Current weather and daily forecast from Open-Meteo — no API key.".into(),
+            category: app_ui::store::category_label("integration").into(),
             version: "0.1.2".into(),
-            category_id: "utility".into(),
             action: app_ui::i18n::tr("Install").into(),
             action_kind: "install".into(),
             ..Default::default()
         });
-        store.set_versions(strings(&["0.1.2", "0.1.1", "0.1.0"]));
-        store.set_tags(strings(&["Forecast", "Temperature", "Location"]));
-        store.set_permissions(strings(&["Call other plugins"]));
+        store.set_permissions(list(
+            ["network", "ipc_send"]
+                .map(|p| app_ui::store::permission_label(p).into())
+                .to_vec(),
+        ));
     }
     if let Some(stage) = &a.account {
         w.set_settings_group(3);
@@ -896,22 +950,20 @@ fn main() -> Result<()> {
 }
 
 #[test]
-fn store_category_responds_to_one_fast_click_when_tabs_overflow() -> Result<()> {
+fn store_group_responds_to_one_fast_click() -> Result<()> {
     let software = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Offscreen(software.clone())))
         .map_err(|err| anyhow::anyhow!("{err}"))?;
     let window = AppWindow::new()?;
     appearance(&window, None, false)?;
-    sample_store(&window);
+    sample_store(&window, false, 0);
     window.set_screen(3);
 
     let clicked = Rc::new(std::cell::RefCell::new(Vec::new()));
     let received = clicked.clone();
-    window
-        .global::<StoreState>()
-        .on_pick_category(move |category| {
-            received.borrow_mut().push(category);
-        });
+    window.global::<StoreState>().on_pick_group(move |group| {
+        received.borrow_mut().push(group);
+    });
 
     let (width, height) = (880, 690);
     software.set_size(slint::PhysicalSize::new(width, height));
@@ -919,13 +971,13 @@ fn store_category_responds_to_one_fast_click_when_tabs_overflow() -> Result<()> 
     let mut frame = vec![Rgb8Pixel::default(); width as usize * height as usize];
     advance(&software, &mut frame, width as usize, 400);
 
-    // One press and release on the Productivity tab, both within one frame.
-    let position = slint::LogicalPosition::new(270.0, 202.0);
+    // One press and release on the Everyday chip, both within one frame.
+    let position = slint::LogicalPosition::new(240.0, 242.0);
     let button = slint::platform::PointerEventButton::Left;
     software.dispatch_event(WindowEvent::PointerMoved { position });
     software.dispatch_event(WindowEvent::PointerPressed { position, button });
     software.dispatch_event(WindowEvent::PointerReleased { position, button });
-    assert_eq!(clicked.borrow().as_slice(), ["productivity"]);
+    assert_eq!(clicked.borrow().as_slice(), ["everyday"]);
 
     // A request arriving over Store blocks the underlying controls, then
     // routes each decision to the originating channel and specific step.
@@ -945,7 +997,7 @@ fn store_category_responds_to_one_fast_click_when_tabs_overflow() -> Result<()> 
         software.dispatch_event(WindowEvent::PointerPressed { position, button });
         software.dispatch_event(WindowEvent::PointerReleased { position, button });
     };
-    click(270., 202.);
+    click(240., 242.);
     assert_eq!(clicked.borrow().len(), 1);
     click(585., 395.);
     assert_eq!(&*decisions.borrow(), &[("chat", "g#3".into(), true)]);

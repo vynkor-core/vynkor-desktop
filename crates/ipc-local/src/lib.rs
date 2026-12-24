@@ -9,6 +9,18 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub const MAX_FRAME: u32 = 1 << 20;
 
+/// what a host needs before the AI wizard can run: the assistant, its model
+/// access, storage, memory and chat history
+pub const BASE_PLUGINS: [&str; 7] = [
+    "secrets",
+    "database",
+    "network",
+    "ai",
+    "vector-db",
+    "agent",
+    "chats",
+];
+
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
