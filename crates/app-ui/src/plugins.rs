@@ -21,6 +21,47 @@ pub struct Row {
     pub permissions: Vec<String>,
     /// what it can do: the action's id and a sentence about it (may be empty)
     pub actions: Vec<(String, String)>,
+    /// why it does not run, or crashed before it was started again
+    pub failure: Option<String>,
+}
+
+impl Row {
+    /// Crashed or could not start, also while the kernel tries again. A plugin
+    /// that somebody stopped is fine.
+    pub fn needs_attention(&self) -> bool {
+        match chip_kind(&self.state) {
+            FAILED => true,
+            STARTING => self.failure.is_some(),
+            _ => false,
+        }
+    }
+
+    /// its state as a sentence, with the reason when there is one
+    pub fn state_line(&self) -> String {
+        match (&self.failure, chip_kind(&self.state)) {
+            (Some(why), FAILED) => why.clone(),
+            (Some(why), STARTING) => crate::i18n::trf("{}. Starting again", &[why]),
+            _ => state_line(&self.state),
+        }
+    }
+}
+
+/// the kernel's `failure` in the language of the window
+fn failure_text(f: &serde_json::Value) -> Option<String> {
+    use crate::i18n::trf;
+    let message = f["message"].as_str()?;
+    Some(if let Some(code) = f["exit_code"].as_i64() {
+        trf("Crashed with code {}", &[&code])
+    } else if f["signal"].is_i64() {
+        // «killed by SIGSEGV»
+        let signal = message.rsplit(' ').next().unwrap_or(message);
+        trf("Crashed ({})", &[&signal])
+    } else {
+        let why = message
+            .trim_start_matches("could not start: ")
+            .trim_start_matches("io error: ");
+        trf("Could not start: {}", &[&why])
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,8 +78,6 @@ pub struct Section {
     pub state: SectionState,
     /// plugin ids with a control request in flight
     pub busy: HashSet<String>,
-    /// stopped from this window: not a failure
-    pub stopped: HashSet<String>,
 }
 
 impl Section {
@@ -46,16 +85,6 @@ impl Section {
         match &self.state {
             SectionState::Rows(rows) => rows,
             _ => &[],
-        }
-    }
-
-    /// The kernel starts every plugin that does not wait for a call, and lists a
-    /// crashed one as plain «stopped». So one that nobody stopped here has a problem.
-    pub fn needs_attention(&self, row: &Row) -> bool {
-        match chip_kind(&row.state) {
-            FAILED => true,
-            STOPPED => row.state == "stopped" && !self.stopped.contains(&row.id),
-            _ => false,
         }
     }
 }
@@ -92,28 +121,33 @@ impl PluginsModel {
         }
     }
 
-    /// a list reply (or its error text) for `scope`
-    pub fn apply_list(&mut self, scope: &str, reply: Result<Vec<Row>, String>) {
+    /// a list reply (or its error text) for `scope`; true when it says something new
+    pub fn apply_list(&mut self, scope: &str, reply: Result<Vec<Row>, String>) -> bool {
         let Some(s) = self.section_mut(scope) else {
-            return;
+            return false;
         };
-        s.state = match reply {
+        let state = match reply {
             Ok(rows) => SectionState::Rows(rows),
             Err(text) => SectionState::Message(section_message(scope, &text)),
         };
+        let new = s.state != state;
+        s.state = state;
+        new
+    }
+
+    /// the scopes with a plugin on its way up: their lists change by themselves
+    pub fn starting(&self) -> Vec<&'static str> {
+        self.sections
+            .iter()
+            .filter(|s| s.rows().iter().any(|r| chip_kind(&r.state) == STARTING))
+            .map(|s| s.scope)
+            .collect()
     }
 
     /// false when a request for this plugin is already running (a second click)
-    pub fn begin_control(&mut self, scope: &str, id: &str, action: &str) -> bool {
-        self.section_mut(scope).is_some_and(|s| {
-            let free = s.busy.insert(id.to_string());
-            if free && action == "stop" {
-                s.stopped.insert(id.to_string());
-            } else if free {
-                s.stopped.remove(id);
-            }
-            free
-        })
+    pub fn begin_control(&mut self, scope: &str, id: &str) -> bool {
+        self.section_mut(scope)
+            .is_some_and(|s| s.busy.insert(id.to_string()))
     }
 
     /// how many rows each filter shows, by its number
@@ -150,7 +184,6 @@ fn section(scope: &'static str, title: &str) -> Section {
         title: title.to_string(),
         state: SectionState::Loading,
         busy: HashSet::new(),
-        stopped: HashSet::new(),
     }
 }
 
@@ -167,12 +200,14 @@ fn section_message(scope: &str, text: &str) -> String {
 
 pub const STOPPED: i32 = 1;
 pub const FAILED: i32 = 3;
+pub const STARTING: i32 = 4;
 
-/// 0 running, 1 stopped, 2 lazy, 3 failed
+/// 0 running, 1 stopped, 2 lazy, 3 failed, 4 starting
 pub fn chip_kind(state: &str) -> i32 {
     match state {
         "registered" | "running" => 0,
         "lazy" => 2,
+        "starting" => STARTING,
         s if s.contains("fail") || s.contains("error") => FAILED,
         _ => STOPPED,
     }
@@ -183,7 +218,7 @@ pub fn matches_filter(state: &str, filter: i32) -> bool {
     match filter {
         1 => chip_kind(state) == 0,
         2 => chip_kind(state) == 2,
-        3 => matches!(chip_kind(state), STOPPED | FAILED),
+        3 => matches!(chip_kind(state), STOPPED | FAILED | STARTING),
         _ => true,
     }
 }
@@ -302,6 +337,7 @@ pub fn rows_from(resp: std::io::Result<Response>) -> Result<Vec<Row>, String> {
                             Some((name.to_string(), about.to_string()))
                         })
                         .collect(),
+                    failure: failure_text(&r["failure"]),
                 }
             })
             .collect()),
@@ -340,6 +376,7 @@ mod tests {
             ("running", 1),
             ("lazy", 2),
             ("stopped", 3),
+            ("starting", 3),
             ("failed: exit 1", 3),
         ] {
             assert!(matches_filter(state, 0));
@@ -400,48 +437,54 @@ mod tests {
     #[test]
     fn busy_blocks_double_click() {
         let mut m = PluginsModel::new(false);
-        assert!(m.begin_control(LOCAL, "agent", "restart"));
-        assert!(
-            !m.begin_control(LOCAL, "agent", "restart"),
-            "second click is ignored"
-        );
-        assert!(
-            m.begin_control(LOCAL, "chats", "restart"),
-            "another plugin is free"
-        );
+        assert!(m.begin_control(LOCAL, "agent"));
+        assert!(!m.begin_control(LOCAL, "agent"), "second click is ignored");
+        assert!(m.begin_control(LOCAL, "chats"), "another plugin is free");
         m.finish_control(LOCAL, "agent", &Ok(()));
-        assert!(m.begin_control(LOCAL, "agent", "restart"));
-        assert!(!m.begin_control("nowhere", "x", "restart"));
+        assert!(m.begin_control(LOCAL, "agent"));
+        assert!(!m.begin_control("nowhere", "x"));
     }
 
     #[test]
-    fn a_plugin_nobody_stopped_needs_attention() {
+    fn only_a_failure_needs_attention() {
+        let r = Response::Plugins {
+            scope: "local".into(),
+            rows: vec![
+                serde_json::json!({"id":"agent","state":"registered"}),
+                serde_json::json!({"id":"weather","state":"lazy"}),
+                serde_json::json!({"id":"notes","state":"stopped"}),
+                serde_json::json!({"id":"rss","state":"starting"}),
+                serde_json::json!({"id":"media","state":"starting",
+                    "failure":{"message":"killed by SIGSEGV","signal":11,"at":1}}),
+                serde_json::json!({"id":"email","state":"failed",
+                    "failure":{"message":"exited with code 3","exit_code":3,"at":1}}),
+                serde_json::json!({"id":"home","state":"failed",
+                    "failure":{"message":"needs plugin 'mqtt', which is not installed","at":1}}),
+            ],
+        };
+        let rows = rows_from(Ok(r)).unwrap();
+        let bad: Vec<_> = rows.iter().filter(|r| r.needs_attention()).collect();
+        assert_eq!(
+            bad.iter()
+                .map(|r| (r.id.as_str(), r.state_line()))
+                .collect::<Vec<_>>(),
+            [
+                ("media", "Crashed (SIGSEGV). Starting again".to_string()),
+                ("email", "Crashed with code 3".into()),
+                (
+                    "home",
+                    "Could not start: needs plugin 'mqtt', which is not installed".into()
+                ),
+            ]
+        );
+        assert_eq!(rows[2].state_line(), "Stopped");
+        assert_eq!(rows[3].state_line(), "Starting");
         let mut m = PluginsModel::new(false);
-        let row = |id: &str, state: &str| Row {
-            id: id.into(),
-            state: state.into(),
-            ..Row::default()
-        };
-        let list = vec![
-            row("agent", "registered"),
-            row("weather", "lazy"),
-            row("email", "stopped"),
-            row("notes", "stopped"),
-            row("home", "failed: exit 1"),
-        ];
-        assert!(m.begin_control(LOCAL, "notes", "stop"));
-        m.finish_control(LOCAL, "notes", &Ok(()));
-        m.apply_list(LOCAL, Ok(list));
-        let bad = |m: &PluginsModel| -> Vec<String> {
-            let s = &m.sections[0];
-            let rows = s.rows().iter().filter(|r| s.needs_attention(r));
-            rows.map(|r| r.id.clone()).collect()
-        };
-        assert_eq!(bad(&m), ["email", "home"]);
-        assert_eq!(m.counts(), [5, 1, 1, 3]);
-        // started again and gone again: this time nobody stopped it
-        assert!(m.begin_control(LOCAL, "notes", "start"));
-        assert_eq!(bad(&m), ["email", "notes", "home"]);
+        assert!(m.starting().is_empty());
+        assert!(m.apply_list(LOCAL, Ok(rows.clone())));
+        assert!(!m.apply_list(LOCAL, Ok(rows)), "nothing new to draw");
+        assert_eq!(m.starting(), [LOCAL]);
+        assert_eq!(m.counts(), [7, 1, 1, 5]);
     }
 
     #[test]
@@ -465,11 +508,11 @@ mod tests {
     fn control_success_triggers_refresh() {
         let mut m = PluginsModel::new(false);
         m.apply_list(LOCAL, Ok(rows()));
-        assert!(m.begin_control(LOCAL, "agent", "restart"));
+        assert!(m.begin_control(LOCAL, "agent"));
         assert!(m.finish_control(LOCAL, "agent", &Ok(())));
         assert!(m.sections[0].busy.is_empty());
         // a failed restart also refreshes: the plugin may have changed anyway
-        assert!(m.begin_control(LOCAL, "agent", "restart"));
+        assert!(m.begin_control(LOCAL, "agent"));
         assert!(m.finish_control(LOCAL, "agent", &Err("HTTP 422".into())));
         m.begin_refresh();
         assert_eq!(m.sections[0].state, SectionState::Loading);

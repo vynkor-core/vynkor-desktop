@@ -355,7 +355,7 @@ impl StoreModel {
             return if item.update {
                 state_text(item)
             } else {
-                crate::plugins::state_line(&row.state)
+                row.state_line()
             };
         }
         if item.installed.is_some() {

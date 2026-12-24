@@ -1843,17 +1843,32 @@ msgstr "На них опираются другие плагины."
 msgid "These should be running. Start one, or open it to see its log."
 msgstr "Эти плагины должны работать. Запустите плагин или откройте его, чтобы посмотреть журнал."
 
-msgid "If you stop it, it starts again with Vynkor or when something needs it."
-msgstr "После остановки он снова запустится вместе с Vynkor или когда понадобится."
+msgid "If you stop it, it stays off until you start it or something needs it."
+msgstr "После остановки он не запустится, пока вы его не включите или он не понадобится."
 
 msgid "Starts by itself when the assistant needs it."
 msgstr "Запускается сам, когда нужен ассистенту."
 
-msgid "It should be running. The log below may say why it is not."
-msgstr "Плагин должен работать. Причина может быть в журнале ниже."
+msgid "It should be running. The log below may say more."
+msgstr "Плагин должен работать. Подробности могут быть в журнале ниже."
 
-msgid "Starts again with Vynkor."
-msgstr "Запустится снова вместе с Vynkor."
+msgid "It is not ready yet."
+msgstr "Он ещё не готов к работе."
+
+msgid "It stays off until you start it."
+msgstr "Не запустится, пока вы его не включите."
+
+msgid "Crashed with code {}"
+msgstr "Сбой, код {}"
+
+msgid "Crashed ({})"
+msgstr "Сбой ({})"
+
+msgid "Could not start: {}"
+msgstr "Не запустился: {}"
+
+msgid "{}. Starting again"
+msgstr "{}. Запускается снова"
 
 msgid "Open in the Store"
 msgstr "Открыть в магазине"

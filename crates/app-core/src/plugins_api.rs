@@ -80,6 +80,19 @@ pub struct PluginRow {
     pub device_id: String,
     #[serde(default)]
     pub permissions: Vec<String>,
+    /// why it is `failed`, or crashed before it was started again
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<Failure>,
+}
+
+/// a kernel before 0.1.17 sends none and calls every such plugin `stopped`
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
+pub struct Failure {
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -588,8 +601,9 @@ mod tests {
         Json(serde_json::json!([
             {"plugin_id":"agent","state":"registered","registered_at":1,
              "permissions":["PERMISSION_IPC_SEND"],"device_id":"local","last_seen":0},
-            {"plugin_id":"chats","state":"registered","registered_at":2,
-             "permissions":[],"device_id":"local","last_seen":0}
+            {"plugin_id":"chats","state":"failed","registered_at":0,
+             "permissions":[],"device_id":"local","last_seen":0,
+             "failure":{"message":"exited with code 3","exit_code":3,"at":1}}
         ]))
         .into_response()
     }
@@ -667,6 +681,9 @@ mod tests {
         assert_eq!(rows[0].id, "agent");
         assert_eq!(rows[0].state, "registered");
         assert_eq!(rows[0].permissions, ["PERMISSION_IPC_SEND"]);
+        assert_eq!(rows[0].failure, None);
+        let why = rows[1].failure.as_ref().unwrap();
+        assert_eq!((why.exit_code, why.signal), (Some(3), None));
         assert_eq!(seen.lock().unwrap()[0], "GET /plugins Bearer tok");
     }
 

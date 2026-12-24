@@ -722,6 +722,8 @@ struct PluginsGlue {
     filter: RefCell<(i32, String)>,
     was_open: std::cell::Cell<bool>,
     dirty: std::cell::Cell<bool>,
+    /// when to ask again for a list with a plugin that is starting
+    again_at: std::cell::Cell<Option<std::time::Instant>>,
 }
 
 enum PluginsMsg {
@@ -748,6 +750,7 @@ impl PluginsGlue {
             filter: RefCell::default(),
             was_open: std::cell::Cell::new(false),
             dirty: std::cell::Cell::new(true),
+            again_at: std::cell::Cell::new(None),
         };
         let (model, h, sock, tx) = (
             g.model.clone(),
@@ -765,7 +768,7 @@ impl PluginsGlue {
             move |scope, id, action| {
                 let (scope, id, action) = (scope.to_string(), id.to_string(), action.to_string());
                 // a second click while the request runs does nothing
-                if !model.borrow_mut().begin_control(&scope, &id, &action) {
+                if !model.borrow_mut().begin_control(&scope, &id) {
                     return;
                 }
                 if let Some(w) = weak.upgrade() {
@@ -841,10 +844,32 @@ impl PluginsGlue {
             self.dirty.set(true);
         }
         self.was_open.set(open);
+        if open
+            && self
+                .again_at
+                .get()
+                .is_some_and(|t| t <= std::time::Instant::now())
+        {
+            self.again_at.set(None);
+            for scope in self.model.borrow().starting() {
+                request_list(&self.handle, &self.socket, &self.tx, scope);
+            }
+        }
         while let Ok(msg) = self.rx.try_recv() {
+            if let PluginsMsg::List(scope, r) = msg {
+                let mut model = self.model.borrow_mut();
+                if model.apply_list(&scope, r) {
+                    self.dirty.set(true);
+                }
+                if !model.starting().is_empty() {
+                    let soon = std::time::Instant::now() + Duration::from_secs(2);
+                    self.again_at.set(Some(soon));
+                }
+                continue;
+            }
             self.dirty.set(true);
             match msg {
-                PluginsMsg::List(scope, r) => self.model.borrow_mut().apply_list(&scope, r),
+                PluginsMsg::List(..) => {}
                 PluginsMsg::Control(scope, id, r) => {
                     if self
                         .logs_for
@@ -979,9 +1004,9 @@ fn plugin_row(section: &plugins::Section, r: &plugins::Row) -> PluginRowData {
         id: r.id.as_str().into(),
         group: app_ui::groups::of(&r.id, "").into(),
         name: name.into(),
-        state: plugins::state_line(&r.state).into(),
+        state: r.state_line().into(),
         kind: plugins::chip_kind(&r.state),
-        alert: section.needs_attention(r),
+        alert: r.needs_attention(),
         device: r.device.as_str().into(),
         description: description.into(),
         version: r.version.as_str().into(),
@@ -1050,7 +1075,7 @@ fn plugin_groups(s: &plugins::Section, filter: i32, query: &str) -> Vec<PluginGr
         .rows()
         .iter()
         .filter(|r| plugins::matches_filter(&r.state, filter) && plugins::matches_query(r, query))
-        .partition(|r| s.needs_attention(r));
+        .partition(|r| r.needs_attention());
     let mut out = Vec::new();
     if !broken.is_empty() {
         let hint = tr("These should be running. Start one, or open it to see its log.");

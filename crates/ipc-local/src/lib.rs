@@ -420,7 +420,7 @@ pub enum Response {
     Error {
         message: String,
     },
-    /// the plugins of `scope`; each row is `{id, state, device_id, permissions}`
+    /// the plugins of `scope`; each row is `{id, state, device_id, permissions, failure?}`
     Plugins {
         scope: String,
         rows: Vec<serde_json::Value>,
