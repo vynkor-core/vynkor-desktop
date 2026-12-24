@@ -94,7 +94,7 @@ jobs:
           ./target/release/vynkor-desktop --version
           APPIMAGE_EXTRACT_AND_RUN=1 out/*.AppImage --version
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: vynkor-desktop-${{ env.VERSION }}
           path: out/

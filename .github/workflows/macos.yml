@@ -32,7 +32,7 @@ jobs:
           brew list protobuf >/dev/null 2>&1 || brew install protobuf
       - name: Test, build and package natively
         run: bash packaging/macos/build.sh --test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: vynkor-macos-${{ matrix.arch }}
           path: dist/macos/*.zip
