@@ -10,7 +10,6 @@
     }
   },
   "buttons": {
-    "refresh": { "refresh": true },
-    "read": { "say": "Read me the news headlines", "speak": true }
+    "refresh": { "refresh": true }
   }
 }

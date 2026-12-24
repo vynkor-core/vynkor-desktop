@@ -371,6 +371,7 @@ fn main() -> anyhow::Result<()> {
                 });
             }
             w.set_listening(listening);
+            w.set_speaking(m.connected && m.voice == "speaking");
             show_home(&w, &m, c, t);
             {
                 use slint::Model;

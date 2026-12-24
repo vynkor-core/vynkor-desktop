@@ -1208,6 +1208,21 @@ fn the_window_answers_clicks_and_keys() -> Result<()> {
     assert_eq!(talk.borrow().as_slice(), [true]);
     space(|text| WindowEvent::KeyReleased { text });
     assert_eq!(talk.borrow().as_slice(), [true, false]);
+    // Escape hushes the answer, and is nobody's business otherwise
+    let hushed = Rc::new(std::cell::Cell::new(0));
+    let count = hushed.clone();
+    window.on_voice_cancel(move || count.set(count.get() + 1));
+    let escape = || {
+        let text: SharedString = slint::platform::Key::Escape.into();
+        software.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        software.dispatch_event(WindowEvent::KeyReleased { text });
+    };
+    escape();
+    assert_eq!(hushed.get(), 0);
+    window.set_speaking(true);
+    escape();
+    assert_eq!(hushed.get(), 1);
+    window.set_speaking(false);
     // held while the window loses the keyboard: the recording ends too
     space(|text| WindowEvent::KeyPressed { text });
     software.dispatch_event(WindowEvent::WindowActiveChanged(false));

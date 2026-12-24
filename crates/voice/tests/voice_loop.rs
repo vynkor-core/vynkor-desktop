@@ -586,6 +586,25 @@ async fn cancel_recording_discards_capture() {
     assert!(r.notes().is_empty());
 }
 
+#[tokio::test]
+async fn cancel_while_speaking_hushes_it_and_ends_the_talk() {
+    let mut r = rig();
+    r.audio.hold.store(true, Ordering::SeqCst);
+    r.audio.script.lock().unwrap().push_back((800, 2500));
+    r.hear("tell me a story");
+    r.reply(AgentReply::Answer("One. Two. Three.".into()));
+    tap(&r).await;
+    r.wait(VoicePhase::Speaking).await;
+    r.tx.send(VoiceCmd::PttCancel).await.unwrap();
+    r.wait(VoicePhase::Idle).await;
+    assert_eq!(r.audio.stops.load(Ordering::SeqCst), 1);
+    let played = r.audio.played.lock().unwrap().len();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(r.audio.played.lock().unwrap().len(), played);
+    assert_eq!(*r.phase.borrow(), VoicePhase::Idle);
+    assert_eq!(r.audio.captures.load(Ordering::SeqCst), 1);
+}
+
 /// one tap, then nothing is pressed any more
 async fn tap(r: &Rig) {
     r.tx.send(VoiceCmd::PttStart).await.unwrap();

@@ -319,6 +319,10 @@ impl State {
             VoiceCmd::PttCancel => {
                 if self.capture.take().is_some() {
                     self.rest();
+                } else if self.current() == VoicePhase::Speaking {
+                    // hushed: it does not listen again either
+                    self.barge_in();
+                    self.rest();
                 }
             }
             VoiceCmd::HandsFree => self.hands_free(),

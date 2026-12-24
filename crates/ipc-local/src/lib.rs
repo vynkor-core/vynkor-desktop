@@ -90,6 +90,7 @@ pub enum Request {
     /// push-to-talk from a shortcut that runs a command: start, or stop when listening
     PttToggle,
     /// Discard current voice capture without transcription.
+    /// drops the recording, or silences the answer being read out
     PttCancel,
     /// answers a pending confirmation
     Confirm {

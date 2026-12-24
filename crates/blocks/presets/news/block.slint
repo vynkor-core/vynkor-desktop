@@ -12,7 +12,6 @@ export component Block inherits Rectangle {
             spacing: 8px;
             VerticalLayout { alignment: center; Icon { source: Icons.rss-feed; } }
             Label { text: "News"; font-weight: 600; vertical-alignment: center; }
-            IconBtn { icon: Icons.mic; clicked => { root.press("read"); } }
             IconBtn { icon: Icons.refresh; clicked => { root.press("refresh"); } }
         }
         if root.articles.length == 0: Caption {

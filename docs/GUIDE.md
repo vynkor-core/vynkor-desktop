@@ -82,7 +82,8 @@ newer.
 
 Hold the shortcut and talk, it records until you let go. Or tap it and talk: a pause of 1.2
 seconds sends the phrase, and after the answer the app listens again, so the talk goes on
-without the keyboard. Eight seconds of silence end it, and so does another tap. The circle on
+without the keyboard. Eight seconds of silence end it, and so does another tap. Escape in the window drops the recording or silences the answer.
+The circle on
 Home and the space bar there work the same way. Settings, Voice turns off the sending by a
 pause and the listening after an answer (`desktop.voice.auto_stop`, `conversation`; the pause
 is `auto_stop_ms`). A desktop that does not report the release of a key gets a plain switch:
