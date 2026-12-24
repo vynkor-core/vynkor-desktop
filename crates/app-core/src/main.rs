@@ -814,6 +814,9 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         Some(Source::Host(link.clone()))
     };
 
+    // before the first status text and the first notification
+    blocks::lang::follow(&theme::look_change::Files::config());
+    platform::set_russian(blocks::lang::current() == blocks::lang::Lang::Ru);
     let mut tray = platform.tray_events();
     if let Some(e) = &cfg.local_error {
         platform.notify("Vynkor", e, true);

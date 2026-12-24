@@ -37,8 +37,8 @@
   },
   "texts": {
     "nothing": {
-      "en": "No forecast right now",
-      "ru": "Прогноза сейчас нет"
+      "en": "No forecast right now. Is your place set in Plugins, Weather?",
+      "ru": "Прогноза сейчас нет. Место указано в «Плагины» → «Погода»?"
     }
   }
 }

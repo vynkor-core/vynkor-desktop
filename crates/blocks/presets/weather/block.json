@@ -96,8 +96,8 @@
       "ru": "км/ч"
     },
     "nothing": {
-      "en": "No weather right now",
-      "ru": "Погоды сейчас нет"
+      "en": "No weather right now. Is your place set in Plugins, Weather?",
+      "ru": "Погоды сейчас нет. Место указано в «Плагины» → «Погода»?"
     }
   }
 }
