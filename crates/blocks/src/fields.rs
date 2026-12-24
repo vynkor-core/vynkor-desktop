@@ -157,30 +157,9 @@ where
                 Err(_) => String::new(),
             }
         }
-        TimeFormat::Relative => relative(t.signed_duration_since(now.clone()).num_seconds()),
-    }
-}
-
-fn relative(secs: i64) -> String {
-    let mins = secs.abs() / 60;
-    if mins == 0 {
-        return "now".into();
-    }
-    let span = if mins < 60 {
-        format!("{mins} min")
-    } else if mins < 24 * 60 {
-        match mins % 60 {
-            0 => format!("{} h", mins / 60),
-            m => format!("{} h {m} min", mins / 60),
+        TimeFormat::Relative => {
+            crate::lang::current().relative(t.signed_duration_since(now.clone()).num_seconds())
         }
-    } else {
-        let d = mins / (24 * 60);
-        format!("{d} {}", if d == 1 { "day" } else { "days" })
-    };
-    if secs > 0 {
-        format!("in {span}")
-    } else {
-        format!("{span} ago")
     }
 }
 

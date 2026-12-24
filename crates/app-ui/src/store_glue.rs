@@ -253,6 +253,7 @@ impl StoreGlue {
             catalog as i32,
             installed as i32,
             updates as i32,
+            crate::blocks_glue::offered().count() as i32,
         ])));
         st.set_base_missing(m.missing_base() as i32);
         st.set_query(m.query.as_str().into());

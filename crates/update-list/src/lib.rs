@@ -52,6 +52,26 @@ pub fn deb_key() -> String {
     format!("linux-{}-deb", std::env::consts::ARCH)
 }
 
+/// the text of a `{payload, signature}` file, once its signature for `purpose` is good
+pub fn signed_text(list: &[u8], pinned: &str, purpose: &str) -> anyhow::Result<String> {
+    #[derive(Deserialize)]
+    struct Signed {
+        payload: String,
+        signature: String,
+    }
+    let signed: Signed = serde_json::from_slice(list).context("the update list is damaged")?;
+    let (public, signature) = unhex(pinned)
+        .zip(unhex(&signed.signature))
+        .ok_or_else(|| anyhow!("the update list is not signed"))?;
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, public)
+        .verify(
+            format!("{purpose}{}", signed.payload).as_bytes(),
+            &signature,
+        )
+        .map_err(|_| anyhow!("the update list has a wrong signature"))?;
+    Ok(signed.payload)
+}
+
 /// the entry `key` of the signed list; None when nothing was published for it
 pub fn parse(
     list: &[u8],
@@ -60,26 +80,11 @@ pub fn parse(
     key: &str,
 ) -> anyhow::Result<Option<Release>> {
     #[derive(Deserialize)]
-    struct Signed {
-        payload: String,
-        signature: String,
-    }
-    #[derive(Deserialize)]
     struct List {
         files: std::collections::HashMap<String, serde_json::Value>,
     }
-    let signed: Signed = serde_json::from_slice(list).context("the update list is damaged")?;
-    let (public, signature) = unhex(pinned)
-        .zip(unhex(&signed.signature))
-        .ok_or_else(|| anyhow!("the update list is not signed"))?;
-    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, public)
-        .verify(
-            format!("{PURPOSE}{}", signed.payload).as_bytes(),
-            &signature,
-        )
-        .map_err(|_| anyhow!("the update list has a wrong signature"))?;
-    let mut entries: List =
-        serde_json::from_str(&signed.payload).context("the update list is damaged")?;
+    let text = signed_text(list, pinned, PURPOSE)?;
+    let mut entries: List = serde_json::from_str(&text).context("the update list is damaged")?;
     let Some(entry) = entries.files.remove(key) else {
         return Ok(None);
     };

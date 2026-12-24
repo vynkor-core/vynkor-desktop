@@ -1,0 +1,27 @@
+{
+  "version": 3,
+  "about": {
+    "en": "The temperature, the sky and the wind now",
+    "ru": "Температура, небо и ветер сейчас"
+  },
+  "sample": {
+    "en": {
+      "temp": 3.6,
+      "feels": 0.4,
+      "wind": 14,
+      "unit": "km/h",
+      "code": 2,
+      "high": 5.2,
+      "low": -1.3
+    },
+    "ru": {
+      "temp": 3.6,
+      "feels": 0.4,
+      "wind": 14,
+      "unit": "km/h",
+      "code": 2,
+      "high": 5.2,
+      "low": -1.3
+    }
+  }
+}

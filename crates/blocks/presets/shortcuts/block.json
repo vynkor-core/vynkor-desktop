@@ -1,9 +1,38 @@
 {
-  "title": "Shortcuts",
+  "title": {
+    "en": "Shortcuts",
+    "ru": "Быстрые вопросы"
+  },
   "card": "none",
+  "texts": {
+    "today-is": {
+      "en": "What's on today?",
+      "ru": "Что сегодня?"
+    },
+    "mail-is": {
+      "en": "Mail",
+      "ru": "Почта"
+    },
+    "chats-is": {
+      "en": "Chats",
+      "ru": "Чаты"
+    }
+  },
   "buttons": {
-    "today": { "say": "What's on today?" },
-    "mail": { "say": "Any important mail?" },
-    "chats": { "open": "chats" }
+    "today": {
+      "say": {
+        "en": "What's on today?",
+        "ru": "Что у меня сегодня?"
+      }
+    },
+    "mail": {
+      "say": {
+        "en": "Any important mail?",
+        "ru": "Есть важные письма?"
+      }
+    },
+    "chats": {
+      "open": "chats"
+    }
   }
 }

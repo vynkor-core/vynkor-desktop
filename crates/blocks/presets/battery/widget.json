@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "about": {
+    "en": "The battery and whether it is charging",
+    "ru": "Заряд батареи и идёт ли зарядка"
+  },
+  "sample": {
+    "en": {
+      "percent": 72,
+      "state": "discharging"
+    },
+    "ru": {
+      "percent": 72,
+      "state": "discharging"
+    }
+  }
+}

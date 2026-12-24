@@ -1,26 +1,51 @@
-import { Label, Caption, Divider } from "vynkor";
+import { Head, Icons, Label, Caption, Divider } from "vynkor";
 
+// the day in one card: the date and the temperature, the next events, open tasks
 export component Block inherits Rectangle {
-    in property <string> weather-summary;
+    in property <string> weekday;
+    in property <string> now-date;
+    // empty until the weather answered
+    in property <string> sky;
+    in property <float> temp;
     in property <[{title: string, at: string}]> events;
     in property <[{title: string}]> tasks;
     in property <bool> loading;
-    in property <string> error;
-    callback press(string);
+    in property <string> events-name;
+    in property <string> tasks-name;
+    in property <string> free;
+    in property <string> done;
 
     VerticalLayout {
-        spacing: 8px;
-        Label { text: "Morning briefing"; font-weight: 600; }
-        if root.weather-summary != "": Caption { text: root.weather-summary; wrap: word-wrap; }
-        if root.loading: Caption { text: "Loading…"; }
-        if root.error != "": Caption { text: root.error; wrap: word-wrap; }
+        spacing: 10px;
+        Head {
+            icon: Icons.light-mode;
+            text: root.weekday + ", " + root.now-date;
+            note: root.sky != "" ? round(root.temp) + "°" : "";
+        }
         Divider { }
-        Caption { text: "Upcoming events"; }
-        for event in root.events: Label { text: event.at + "  " + event.title; overflow: elide; }
-        if !root.loading && root.error == "" && root.events.length == 0: Caption { text: "No upcoming events"; }
+        Caption { text: root.events-name; }
+        for e in root.events: HorizontalLayout {
+            spacing: 12px;
+            Caption {
+                text: e.at;
+                width: 44px;
+                vertical-alignment: center;
+            }
+            Label {
+                text: e.title;
+                wrap: no-wrap;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+        if root.events.length == 0: Label { text: root.loading ? "…" : root.free; }
         Divider { }
-        Caption { text: "Recent open tasks"; }
-        for task in root.tasks: Label { text: task.title; overflow: elide; }
-        if !root.loading && root.error == "" && root.tasks.length == 0: Caption { text: "No open tasks"; }
+        Caption { text: root.tasks-name; }
+        for t in root.tasks: Label {
+            text: t.title;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+        if root.tasks.length == 0: Label { text: root.loading ? "…" : root.done; }
     }
 }

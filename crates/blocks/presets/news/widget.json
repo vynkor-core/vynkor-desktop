@@ -1,0 +1,33 @@
+{
+  "version": 3,
+  "about": {
+    "en": "Unread headlines from your feeds",
+    "ru": "Непрочитанные заголовки из ваших лент"
+  },
+  "sample": {
+    "en": {
+      "articles": [
+        {
+          "title": "Night trains return to the Alps this winter",
+          "when": "2 h ago"
+        },
+        {
+          "title": "A new map of the ocean floor, in 3D",
+          "when": "5 h ago"
+        }
+      ]
+    },
+    "ru": {
+      "articles": [
+        {
+          "title": "Ночные поезда возвращаются в Альпы этой зимой",
+          "when": "2 ч назад"
+        },
+        {
+          "title": "Новая трёхмерная карта океанского дна",
+          "when": "5 ч назад"
+        }
+      ]
+    }
+  }
+}

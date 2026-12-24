@@ -1,26 +1,34 @@
-import { Look, Label, Caption, Divider, Icon, Icons, IconBtn } from "vynkor";
+import { Look, Head, Icons, Label, Caption, Divider } from "vynkor";
 
 // unread headlines from the RSS plugin
 export component Block inherits Rectangle {
     in property <[{title: string, when: string}]> articles;
     in property <bool> loading;
-    callback press(string);
+    in property <string> error;
+    in property <string> name;
+    in property <string> read;
+    in property <string> nothing;
 
     VerticalLayout {
         spacing: 10px;
-        HorizontalLayout {
-            spacing: 8px;
-            VerticalLayout { alignment: center; Icon { source: Icons.rss-feed; } }
-            Label { text: "News"; font-weight: 600; vertical-alignment: center; }
-            IconBtn { icon: Icons.refresh; clicked => { root.press("refresh"); } }
+        Head {
+            icon: Icons.rss-feed;
+            text: root.name;
         }
         if root.articles.length == 0: Caption {
-            text: root.loading ? "Fetching…" : "Nothing new";
+            text: root.loading ? "…" : root.error != "" ? root.nothing : root.read;
         }
         for a[i] in root.articles: VerticalLayout {
-            spacing: 6px;
-            if i > 0: Divider { }
-            Label { text: a.title; max-height: 2 * Look.text-body * 1.4; overflow: elide; }
+            spacing: 4px;
+            if i > 0: VerticalLayout {
+                padding-bottom: 6px;
+                Divider { }
+            }
+            Label {
+                text: a.title;
+                max-height: 2 * Look.text-body * 1.4;
+                overflow: elide;
+            }
             Caption { text: a.when; }
         }
     }

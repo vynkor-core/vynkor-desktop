@@ -17,9 +17,10 @@ pub const BLOCK_REMOVE: &str = "block_remove";
 pub const BLOCK_SOURCES: &str = "block_sources";
 pub const BLOCK_GUIDE: &str = "block_guide";
 pub const BLOCK_PRESETS: &str = "block_presets";
+pub const BLOCK_UPDATE: &str = "block_update";
 pub const BLOCK_ADD: &str = "block_add";
 pub const BLOCK_REFRESH: &str = "block_refresh";
-pub const ACTIONS: [&str; 9] = [
+pub const ACTIONS: [&str; 10] = [
     BLOCK_LIST,
     BLOCK_GET,
     BLOCK_PUT,
@@ -27,6 +28,7 @@ pub const ACTIONS: [&str; 9] = [
     BLOCK_GUIDE,
     BLOCK_PRESETS,
     BLOCK_ADD,
+    BLOCK_UPDATE,
     BLOCK_REFRESH,
     BLOCK_SOURCES,
 ];
@@ -36,7 +38,7 @@ const RISK_LOW: i32 = 1;
 /// a sample answer longer than this is cut and given as text
 const SAMPLE_MAX: usize = 4 * 1024;
 
-const PUT_HELP: &str = r#"Create or replace a free block: a small Slint component shown as a card in the «Today» column of the desktop app's home screen. Applies at once; the user can undo it. Read block_guide once before your first block (components, theme colors, card styles, pictures, time formats, examples), and call block_sources to see the data. A preset (block_presets, block_add) is often the better start.
+const PUT_HELP: &str = r#"Create or replace a widget (block): a small Slint component shown as a card in the «Today» column of the desktop app's home screen. Applies at once; the user can undo it. Read block_guide once before your first block (components, theme colors, card styles, pictures, time formats, examples), and call block_sources to see the data. A preset (block_presets, block_add) is often the better start.
 slint: `export component Block inherits Rectangle {` exactly, no background on its root, only `import { ... } from "vynkor";`. Inputs are `in property` named like the spec's fields (text/time→string, number→float, bool→bool, image→image, list→[{...: string}]) or built-ins (now-time, now-date, weekday, minute, status, last-reply, last-chat-title, error, loading). Buttons: `callback press(string);` and root.press("<name>"). Slint has no else: `if a: Label { }` `if !a: Label { }` `for x in list: Tile { }`, always with a colon and one element. Colors from Card (ink, ink-soft, tile, line, accent) and Theme, sizes from Look; never hard-code them.
 spec: {"title", "card": plain|tonal|accent|outline|none, "sources": {name: {action, params, every}}, "fields": {name: {from, path, type: text|number|bool|time|image|list, format?, item?}}, "images": {name: "file.png"}, "buttons": {name: {action}|{say, speak?}|{open}|{refresh: true}}}.
 files: the pictures `images` names, {"file.png": {"path": "/abs"} | {"base64": "..."}}.
@@ -45,9 +47,11 @@ On a mistake nothing changes and the error says line:column: what is wrong; fix 
 pub fn specs() -> Vec<ActionSpec> {
     let id = json!({"type": "string", "description": "Block id: lowercase letters, digits and dashes, e.g. \"weather\""});
     let summary = json!({"type": "string", "description": "What changes, in a few words in the user's language, shown with an Undo button"});
-    let ready: Vec<String> = blocks::PRESETS
+    let en = blocks::lang::Lang::En;
+    let ready: Vec<String> = blocks::Catalog::load(&Files::config())
+        .0
         .iter()
-        .map(|p| format!("{} ({})", p.name, p.about))
+        .map(|p| format!("{} ({})", p.name, p.about.pick(en)))
         .collect();
     let spec = |name: &str, description: &str, schema: Value| ActionSpec {
         name: name.into(),
@@ -59,12 +63,12 @@ pub fn specs() -> Vec<ActionSpec> {
     vec![
         spec(
             BLOCK_LIST,
-            "List the free blocks on the desktop app's home screen: id, title, place in «Today», whether it works and what is wrong",
+            "List the widgets (blocks) on the desktop app's home screen: id, title, place in «Today», whether it works and what is wrong, and the ready-made one it was copied from",
             json!({"type": "object", "properties": {}}),
         ),
         spec(
             BLOCK_GET,
-            "Read a free block's Slint code and spec, to change it",
+            "Read a widget's Slint code and spec, to change it",
             json!({"type": "object", "properties": {"id": id}, "required": ["id"]}),
         ),
         spec(
@@ -81,12 +85,12 @@ pub fn specs() -> Vec<ActionSpec> {
         ),
         spec(
             BLOCK_REMOVE,
-            "Remove a free block from the desktop app's home screen; the user can undo it",
+            "Remove a widget from the desktop app's home screen; the user can undo it",
             json!({"type": "object", "properties": {"id": id, "summary": summary}, "required": ["id", "summary"]}),
         ),
         spec(
             BLOCK_GUIDE,
-            "How to write free blocks for the desktop app's home screen: the Slint library, theme and card colors, card styles, pictures, time formats, buttons and examples. Read it before writing a block",
+            "How to write widgets (blocks) for the desktop app's home screen: the Slint library, theme and card colors, card styles, pictures, time formats, buttons and examples. Read it before writing a block",
             json!({"type": "object", "properties": {}}),
         ),
         spec(
@@ -97,7 +101,7 @@ pub fn specs() -> Vec<ActionSpec> {
         spec(
             BLOCK_ADD,
             &format!(
-                "Put a ready-made block on the desktop app's home screen. Try this first: one call for each thing the user wants to see (tasks and weather: two calls), nothing to read before it. The user can undo it; change it later with block_get and block_put. Presets: {}",
+                "Put a ready-made widget (block) on the desktop app's home screen. Try this first: one call for each thing the user wants to see (tasks and weather: two calls), nothing to read before it. The user can undo it; change it later with block_get and block_put. Presets: {}",
                 ready.join("; ")
             ),
             json!({"type": "object", "properties": {
@@ -109,13 +113,21 @@ pub fn specs() -> Vec<ActionSpec> {
             }, "required": ["preset"]}),
         ),
         spec(
+            BLOCK_UPDATE,
+            "Replace a widget on home that was copied from a ready-made one with its new version (block_list shows original.new_version). One the user changed loses the changes: to keep them, move them into the new version block_get gives, save that with block_put, then call this with keep: true. The user can undo it",
+            json!({"type": "object", "properties": {
+                "id": id,
+                "keep": {"type": "boolean", "description": "Leave the widget as it is and stop offering this version"}
+            }, "required": ["id"]}),
+        ),
+        spec(
             BLOCK_REFRESH,
-            "Fetch a free block's data now instead of waiting for its schedule (all blocks when id is absent)",
+            "Fetch a widget's data now instead of waiting for its schedule (all blocks when id is absent)",
             json!({"type": "object", "properties": {"id": id}}),
         ),
         spec(
             BLOCK_SOURCES,
-            "What data a free block may read (plugin actions, how often, a sample answer to write paths against) and what its buttons may do",
+            "What data a widget may read (plugin actions, how often, a sample answer to write paths against) and what its buttons may do",
             json!({"type": "object", "properties": {}}),
         ),
     ]
@@ -192,6 +204,14 @@ struct RefreshParams {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct UpdateParams {
+    id: String,
+    #[serde(default)]
+    keep: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RemoveParams {
     id: String,
     summary: String,
@@ -238,7 +258,7 @@ fn list(files: &Files) -> Value {
             Ok(b) => {
                 let problem = blocks::compile(&b.slint, &b.spec).err();
                 json!({"id": b.id, "title": b.spec.title, "place": place(files, &b.id),
-                    "works": problem.is_none(), "problem": problem})
+                    "works": problem.is_none(), "problem": problem, "original": origin(files, &b.id)})
             }
             Err((id, why)) => json!({"id": id, "title": null, "place": place(files, &id),
                 "works": false, "problem": why}),
@@ -295,70 +315,70 @@ fn sources(sample: &dyn Fn(&str) -> Option<Value>) -> Value {
 /// the last answer seen from each source action, for `block_sources`
 pub type Samples = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Value>>>;
 
-fn presets() -> Value {
-    let rows: Vec<Value> = blocks::PRESETS
+fn presets(files: &Files) -> Value {
+    let rows: Vec<Value> = blocks::Catalog::load(files)
+        .0
         .iter()
         .map(|p| {
-            json!({"name": p.name, "title": p.parsed_spec().title, "about": p.about,
-                "plugin": p.plugin, "needs_image": p.needs_image})
+            json!({"name": p.name, "title": p.title(), "about": p.about(),
+                "plugins": p.plugins(), "needs_image": p.needs_image})
         })
         .collect();
     json!({ "presets": rows })
 }
 
-/// the plugin that answers a source action
-fn source_plugin(action: &str) -> Option<&'static str> {
-    Some(match action.split('_').next()? {
-        "weather" => "weather",
-        "event" => "calendar",
-        "task" | "tasks" => "tasks",
-        "rss" => "rss",
-        "metrics" => "metrics",
-        "sys" => "system",
-        "media" => "media",
-        "note" => "notes",
-        "uptime" => "uptime",
-        _ => return None,
-    })
+/// what is known of the original of widget `id`, for the assistant
+fn origin(files: &Files, id: &str) -> Value {
+    let catalog = blocks::Catalog::load(files);
+    match blocks::origin::status(files, &catalog, id) {
+        None => Value::Null,
+        Some(s) => json!({"preset": s.origin.name, "changed": s.changed,
+            "new_version": s.newer.is_some()}),
+    }
 }
 
 /// adds to a reply of `block_add` or `block_presets` what only the app knows: which
 /// plugins are here. A block without its plugin is an empty card
-pub fn note_plugins(action: &str, params: &[u8], reply: &mut Value, here: &dyn Fn(&str) -> bool) {
+pub fn note_plugins(
+    files: &Files,
+    action: &str,
+    params: &[u8],
+    reply: &mut Value,
+    here: &dyn Fn(&str) -> bool,
+) {
     match action {
         BLOCK_PRESETS => {
             for row in reply["presets"].as_array_mut().into_iter().flatten() {
-                if let Some(p) = row["plugin"].as_str() {
-                    let installed = here(p);
-                    row["installed"] = installed.into();
-                }
+                let all = row["plugins"].as_array().cloned().unwrap_or_default();
+                row["installed"] =
+                    (all.is_empty() || all.iter().any(|p| p.as_str().is_some_and(here))).into();
             }
         }
         BLOCK_ADD | BLOCK_PUT if reply["error"].is_null() => {
             let params: Value = serde_json::from_slice(params).unwrap_or_default();
             let needs: Vec<&str> = match params["preset"].as_str() {
-                Some(name) => blocks::preset(name)
-                    .and_then(|p| p.plugin)
-                    .into_iter()
-                    .collect(),
+                Some(name) => blocks::Catalog::load(files)
+                    .get(name)
+                    .map(|p| p.plugins())
+                    .unwrap_or_default(),
                 None => params["spec"]["sources"]
                     .as_object()
                     .into_iter()
                     .flat_map(|s| s.values())
-                    .filter_map(|s| source_plugin(s["action"].as_str()?))
+                    .filter_map(|s| blocks::source_plugin(s["action"].as_str()?))
                     .collect(),
             };
-            if let Some(p) = needs.into_iter().find(|p| !here(p)) {
-                reply["missing_plugin"] = p.into();
-                reply["note"] = format!("the block is on home but stays empty: the `{p}` plugin is not installed. Tell the user to install it from the Store screen").into();
+            if let Some(p) = needs.first().filter(|_| !needs.iter().any(|p| here(p))) {
+                reply["missing_plugin"] = (*p).into();
+                reply["note"] = format!("the widget is on home but stays empty: the `{p}` plugin is not installed. Tell the user so; the widget itself has a button that opens it in the Store").into();
             }
         }
         _ => {}
     }
 }
 
-/// put preset `name` on home as block `id`; `image` is the user's picture
-/// for presets that show one
+/// put a copy of the ready-made widget `name` on home as `id`; `image` is the user's
+/// picture for one that shows it
 pub fn add(
     files: &Files,
     name: &str,
@@ -368,8 +388,9 @@ pub fn add(
     by: &str,
     summary: Option<&str>,
 ) -> Result<theme::look_change::Entry, String> {
-    let p = blocks::preset(name).ok_or_else(|| {
-        let names: Vec<&str> = blocks::PRESETS.iter().map(|p| p.name).collect();
+    let catalog = blocks::Catalog::load(files);
+    let p = catalog.get(name).ok_or_else(|| {
+        let names: Vec<&str> = catalog.0.iter().map(|p| p.name.as_str()).collect();
         format!("no preset {name:?}; there are {}", names.join(", "))
     })?;
     if files.blocks.join(id).is_dir() {
@@ -377,38 +398,20 @@ pub fn add(
             "a block {id:?} is already there; give another \"id\" or change it with block_put"
         ));
     }
-    let (spec, uploads) = match (p.needs_image, image) {
-        (true, None) => {
-            return Err(format!(
-                "preset {name:?} shows a picture: give \"image\", an absolute path"
-            ))
-        }
-        (true, Some(path)) => {
-            let ext = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(str::to_ascii_lowercase)
-                .filter(|e| blocks::IMAGE_TYPES.contains(&e.as_str()))
-                .ok_or_else(|| {
-                    format!("image {}: use a png, jpg or svg picture", path.display())
-                })?;
-            if !path.is_absolute() {
-                return Err(format!("image {}: give an absolute path", path.display()));
-            }
-            let file = format!("{name}.{ext}");
-            let uploads: blocks::Uploads =
-                [(file.clone(), blocks::ImageData::Path(path.to_path_buf()))]
-                    .into_iter()
-                    .collect();
-            (blocks::presets::spec_with_image(p, &file), uploads)
-        }
-        (false, _) => (p.spec.to_string(), blocks::Uploads::new()),
-    };
-    let title = p.parsed_spec().title;
-    let summary = summary
-        .map(str::to_string)
-        .unwrap_or_else(|| format!("Added block «{title}»"));
-    blocks::store::put_with(files, id, p.slint, &spec, &uploads, position, by, &summary)
+    let summary = summary.map(str::to_string).unwrap_or_else(|| {
+        blocks::lang::current()
+            .pick("Added the widget “{}”", "Добавлен виджет «{}»")
+            .replace("{}", &p.title())
+    });
+    blocks::origin::install(files, p, id, position, image, by, &summary)
+}
+
+/// the undo line for taking widget `id` off home
+pub fn removed_text(files: &Files, id: &str) -> String {
+    let title = blocks::store::get(files, id).map_or_else(|_| id.to_string(), |b| b.spec.title);
+    blocks::lang::current()
+        .pick("Removed the widget “{}”", "Убран виджет «{}»")
+        .replace("{}", &title)
 }
 
 /// `name`, or `name-2`, `name-3`, ... when a block has it already
@@ -426,15 +429,15 @@ pub fn free_id(files: &Files, name: &str) -> String {
 }
 
 /// `vynkor-desktop block presets`
-pub fn presets_text() -> String {
+pub fn presets_text(files: &Files) -> String {
     let mut out = String::new();
-    for p in blocks::PRESETS {
-        let needs = match (p.plugin, p.needs_image) {
+    for p in blocks::Catalog::load(files).0 {
+        let needs = match (p.plugins(), p.needs_image) {
             (_, true) => " (needs --image)".to_string(),
-            (Some(pl), false) => format!(" (plugin: {pl})"),
-            (None, false) => String::new(),
+            (pl, false) if !pl.is_empty() => format!(" (plugins: {})", pl.join(", ")),
+            _ => String::new(),
         };
-        out.push_str(&format!("{:<12} {}{needs}\n", p.name, p.about));
+        out.push_str(&format!("{:<12} {}{needs}\n", p.name, p.about()));
     }
     out
 }
@@ -444,7 +447,7 @@ pub fn list_text(files: &Files) -> String {
     let v = list(files);
     let rows = v["blocks"].as_array().cloned().unwrap_or_default();
     if rows.is_empty() {
-        return "no free blocks\n".into();
+        return "no widgets\n".into();
     }
     let mut out = String::new();
     for r in rows {
@@ -515,7 +518,17 @@ pub fn handle(
             )
             .map_err(|e| e.to_string())?;
             let spec: Value = serde_json::from_str(&spec_text).map_err(|e| e.to_string())?;
-            Ok((json!({"id": b.id, "slint": b.slint, "spec": spec}), None))
+            let mut reply = json!({"id": b.id, "slint": b.slint, "spec": spec,
+                "original": origin(files, &p.id)});
+            if reply["original"]["new_version"] == true {
+                // for moving the user's changes into it
+                let name = reply["original"]["preset"].as_str().unwrap_or_default();
+                if let Some(new) = blocks::Catalog::load(files).get(name) {
+                    reply["new_version"] = json!({"slint": new.slint,
+                        "spec": serde_json::from_str::<Value>(&new.spec).unwrap_or_default()});
+                }
+            }
+            Ok((reply, None))
         }
         BLOCK_PUT => {
             let p: PutParams = parse(&params)?;
@@ -551,7 +564,7 @@ pub fn handle(
         }
         BLOCK_PRESETS => {
             parse::<NoParams>(&params)?;
-            Ok((presets(), None))
+            Ok((presets(files), None))
         }
         BLOCK_ADD => {
             let p: AddParams = parse(&params)?;
@@ -572,6 +585,19 @@ pub fn handle(
                 reply["note"] = n.into();
             }
             Ok((reply, Some(Notice::Changed(entry))))
+        }
+        BLOCK_UPDATE => {
+            let p: UpdateParams = parse(&params)?;
+            let catalog = blocks::Catalog::load(files);
+            if p.keep {
+                blocks::origin::keep(files, &catalog, &p.id)?;
+                return Ok((json!({"id": p.id, "kept": true}), None));
+            }
+            let e = blocks::origin::update(files, &catalog, &p.id, "assistant")?;
+            Ok((
+                json!({"changed": e.summary, "id": p.id, "undo": crate::look_actions::LOOK_UNDO}),
+                Some(Notice::Changed(e)),
+            ))
         }
         BLOCK_REFRESH => {
             let p: RefreshParams = parse(&params)?;
@@ -659,10 +685,11 @@ export component Block inherits Rectangle {
 
     #[test]
     fn a_block_without_its_plugin_says_so() {
+        let (_d, f) = tmp();
         let here = |p: &str| p == "tasks";
         let note = |action: &str, params: Value| {
             let mut r = json!({"id": "x"});
-            note_plugins(action, params.to_string().as_bytes(), &mut r, &here);
+            note_plugins(&f, action, params.to_string().as_bytes(), &mut r, &here);
             r["missing_plugin"].clone()
         };
         assert_eq!(note(BLOCK_ADD, json!({"preset": "weather"})), "weather");
@@ -671,15 +698,9 @@ export component Block inherits Rectangle {
         let own = |a: &str| json!({"spec": {"sources": {"s": {"action": a}}}});
         assert_eq!(note(BLOCK_PUT, own("weather_now")), "weather");
         assert_eq!(note(BLOCK_PUT, own("task_list")), Value::Null);
+        assert_eq!(note(BLOCK_ADD, json!({"preset": "briefing"})), Value::Null);
         for s in blocks::SOURCES {
-            assert!(source_plugin(s).is_some(), "{s}");
-        }
-        for p in blocks::PRESETS {
-            for s in p.parsed_spec().sources.values() {
-                if let Some(plugin) = p.plugin {
-                    assert_eq!(source_plugin(&s.action), Some(plugin), "{}", p.name);
-                }
-            }
+            assert!(blocks::source_plugin(s).is_some(), "{s}");
         }
     }
 
@@ -688,12 +709,12 @@ export component Block inherits Rectangle {
         let (_d, f) = tmp();
         let (v, _) = call(&f, BLOCK_PRESETS, json!({})).unwrap();
         let rows = v["presets"].as_array().unwrap();
-        assert_eq!(rows.len(), blocks::PRESETS.len());
+        assert_eq!(rows.len(), blocks::builtin().len());
         let photo = rows.iter().find(|r| r["name"] == "photo").unwrap();
         assert_eq!(photo["needs_image"], true);
         assert!(rows
             .iter()
-            .any(|r| r["name"] == "weather" && r["plugin"] == "weather"));
+            .any(|r| r["name"] == "weather" && r["plugins"][0] == "weather"));
     }
 
     #[test]
@@ -928,7 +949,7 @@ export component Block inherits Rectangle {
     #[test]
     fn list_text_shows_works_and_problem() {
         let (_d, f) = tmp();
-        assert_eq!(list_text(&f), "no free blocks\n");
+        assert_eq!(list_text(&f), "no widgets\n");
         put(&f, "w", CODE).unwrap();
         let t = list_text(&f);
         assert!(t.starts_with("w  Weather  on home, place 1  works"), "{t}");

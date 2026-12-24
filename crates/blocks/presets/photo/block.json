@@ -1,5 +1,10 @@
 {
-  "title": "Photo",
+  "title": {
+    "en": "Photo",
+    "ru": "Фото"
+  },
   "card": "none",
-  "images": { "photo": "photo.png" }
+  "images": {
+    "photo": "photo.png"
+  }
 }

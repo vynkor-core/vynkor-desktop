@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "about": {
+    "en": "The playing track with its cover and controls",
+    "ru": "Что играет, обложка и управление"
+  },
+  "sample": {
+    "en": {
+      "song": "Clair de Lune",
+      "artist": "Claude Debussy",
+      "state": "Playing",
+      "cover": ""
+    },
+    "ru": {
+      "song": "Лунный свет",
+      "artist": "Клод Дебюсси",
+      "state": "Playing",
+      "cover": ""
+    }
+  }
+}

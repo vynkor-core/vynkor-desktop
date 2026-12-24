@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use crate::lang::Lang;
+
 /// plugin actions a block may read from: low risk and read-only
 pub const SOURCES: &[&str] = &[
     "weather_now",
@@ -56,6 +58,45 @@ pub const MAX_IMAGES: usize = 6;
 /// file types a block picture may be
 pub const IMAGE_TYPES: &[&str] = &["png", "jpg", "jpeg", "svg"];
 const MAX_TITLE: usize = 60;
+/// words a widget brings in several languages
+const MAX_TEXTS: usize = 24;
+
+/// one text, or the same text in several languages (`{"en": .., "ru": ..}`)
+#[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize)]
+#[serde(untagged)]
+pub enum Words {
+    One(String),
+    Many(BTreeMap<String, String>),
+}
+
+impl Words {
+    pub fn pick(&self, lang: Lang) -> &str {
+        match self {
+            Words::One(s) => s,
+            Words::Many(m) => m
+                .get(lang.code())
+                .or_else(|| m.get("en"))
+                .or_else(|| m.values().next())
+                .map_or("", String::as_str),
+        }
+    }
+}
+
+/// the plugin that answers a source action
+pub fn source_plugin(action: &str) -> Option<&'static str> {
+    Some(match action.split('_').next()? {
+        "weather" => "weather",
+        "event" => "calendar",
+        "task" | "tasks" => "tasks",
+        "rss" => "rss",
+        "metrics" => "metrics",
+        "sys" => "system",
+        "media" => "media",
+        "note" => "notes",
+        "uptime" => "uptime",
+        _ => return None,
+    })
+}
 const MIN_EVERY: Duration = Duration::from_secs(60);
 const MIN_EVERY_WEATHER: Duration = Duration::from_secs(10 * 60);
 
@@ -68,6 +109,22 @@ pub struct BlockSpec {
     pub buttons: BTreeMap<String, Button>,
     /// property name → picture file (in the blocks' picture store)
     pub images: BTreeMap<String, String>,
+    /// property name → a text in the window's language
+    pub texts: BTreeMap<String, String>,
+}
+
+impl BlockSpec {
+    /// the plugins its sources ask, each once
+    pub fn plugins(&self) -> Vec<&'static str> {
+        let mut all: Vec<_> = self
+            .sources
+            .values()
+            .filter_map(|s| source_plugin(&s.action))
+            .collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
 }
 
 /// what the card around a block looks like
@@ -206,9 +263,11 @@ impl Screen {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawSpec {
-    title: String,
+    title: Words,
     #[serde(default)]
     card: Option<String>,
+    #[serde(default)]
+    texts: BTreeMap<String, Words>,
     #[serde(default)]
     images: BTreeMap<String, String>,
     #[serde(default)]
@@ -267,7 +326,7 @@ struct RawField {
 #[serde(deny_unknown_fields)]
 struct RawButton {
     action: Option<String>,
-    say: Option<String>,
+    say: Option<Words>,
     open: Option<String>,
     #[serde(default)]
     speak: Option<bool>,
@@ -333,6 +392,11 @@ fn pointer(p: &str) -> bool {
 
 /// read and check a `block.json`; the error names the key at fault
 pub fn parse_spec(json: &str) -> Result<BlockSpec, String> {
+    parse_spec_in(json, crate::lang::current())
+}
+
+/// [`parse_spec`] with the language given
+pub fn parse_spec_in(json: &str, lang: Lang) -> Result<BlockSpec, String> {
     if json.len() > MAX_SPEC {
         return Err(format!(
             "block.json is {} bytes, the limit is {MAX_SPEC}",
@@ -340,7 +404,7 @@ pub fn parse_spec(json: &str) -> Result<BlockSpec, String> {
         ));
     }
     let raw: RawSpec = serde_json::from_str(json).map_err(|e| format!("block.json: {e}"))?;
-    let title = raw.title.trim().to_string();
+    let title = raw.title.pick(lang).trim().to_string();
     if title.is_empty() || title.chars().count() > MAX_TITLE {
         return Err(format!("title must be 1..={MAX_TITLE} characters"));
     }
@@ -497,8 +561,8 @@ pub fn parse_spec(json: &str) -> Result<BlockSpec, String> {
                 }
                 Button::Action(a)
             }
-            (None, Some(s), None, None) if !s.trim().is_empty() => Button::Say {
-                text: s.trim().to_string(),
+            (None, Some(s), None, None) if !s.pick(lang).trim().is_empty() => Button::Say {
+                text: s.pick(lang).trim().to_string(),
                 speak: b.speak.unwrap_or(false),
             },
             (None, None, Some(o), None) => Button::Open(
@@ -511,6 +575,20 @@ pub fn parse_spec(json: &str) -> Result<BlockSpec, String> {
             }
         };
         buttons.insert(name, button);
+    }
+
+    if raw.texts.len() > MAX_TEXTS {
+        return Err(format!("at most {MAX_TEXTS} texts per block"));
+    }
+    let mut texts = BTreeMap::new();
+    for (name, words) in raw.texts {
+        if !valid_name(&name) || BUILTINS.contains(&name.as_str()) || name == "press" {
+            return Err(format!("text name {name:?} is not a valid name"));
+        }
+        if fields.contains_key(&name) || raw.images.contains_key(&name) {
+            return Err(format!("{name:?} is both a text and a field or an image"));
+        }
+        texts.insert(name, words.pick(lang).to_string());
     }
 
     if raw.images.len() > MAX_IMAGES {
@@ -534,6 +612,7 @@ pub fn parse_spec(json: &str) -> Result<BlockSpec, String> {
     }
 
     Ok(BlockSpec {
+        texts,
         title,
         card,
         sources,

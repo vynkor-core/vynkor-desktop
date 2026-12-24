@@ -1,0 +1,43 @@
+{
+  "version": 2,
+  "about": {
+    "en": "Open tasks and when they are due",
+    "ru": "Открытые задачи и их сроки"
+  },
+  "sample": {
+    "en": {
+      "total": 7,
+      "tasks": [
+        {
+          "title": "Buy a gift for Ira",
+          "due": "in 2 h"
+        },
+        {
+          "title": "Pay for the internet",
+          "due": "in 1 day"
+        },
+        {
+          "title": "Book a table for Friday",
+          "due": ""
+        }
+      ]
+    },
+    "ru": {
+      "total": 7,
+      "tasks": [
+        {
+          "title": "Купить подарок Ире",
+          "due": "через 2 ч"
+        },
+        {
+          "title": "Оплатить интернет",
+          "due": "через 1 день"
+        },
+        {
+          "title": "Заказать столик на пятницу",
+          "due": ""
+        }
+      ]
+    }
+  }
+}

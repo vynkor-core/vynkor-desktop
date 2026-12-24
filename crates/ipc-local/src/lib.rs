@@ -38,6 +38,13 @@ pub enum Request {
     BlockAdd {
         preset: String,
     },
+    /// put the newest version of its original in place of widget `id`; `keep`: leave it as
+    /// it is and stop offering this version
+    BlockUpdate {
+        id: String,
+        #[serde(default)]
+        keep: bool,
+    },
     /// fetch a free block's data now (every block's when `id` is absent)
     BlockRefresh {
         #[serde(default)]
@@ -332,6 +339,9 @@ pub enum Event {
         error: String,
         #[serde(default)]
         loading: bool,
+        /// the plugin it shows, when none of its plugins is installed
+        #[serde(default)]
+        missing: String,
     },
 }
 

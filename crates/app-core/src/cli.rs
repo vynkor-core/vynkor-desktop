@@ -52,7 +52,7 @@ pub enum AppCmd {
         #[command(subcommand)]
         cmd: LookCmd,
     },
-    /// free blocks on the home screen, written by the assistant
+    /// widgets on the home screen, written by the assistant
     Block {
         #[command(subcommand)]
         cmd: BlockCmd,

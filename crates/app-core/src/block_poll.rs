@@ -49,6 +49,8 @@ pub struct BlockInputs {
     pub values: Value,
     pub error: String,
     pub loading: bool,
+    /// the plugin it needs, when none of its plugins is installed
+    pub missing: String,
 }
 
 #[derive(Default)]
@@ -201,8 +203,18 @@ impl Poller {
             values: Value::Object(values),
             error: errors.join("; "),
             loading,
+            missing: String::new(),
         }
     }
+}
+
+/// the plugin block `spec` waits for; a block with some of its plugins still shows those
+fn missing(spec: &BlockSpec, installed: &std::collections::HashSet<String>) -> String {
+    let needs = spec.plugins();
+    if needs.iter().any(|p| installed.contains(*p)) {
+        return String::new();
+    }
+    needs.first().map(|p| p.to_string()).unwrap_or_default()
 }
 
 /// `fut`, or an error when it takes longer than [`CALL_TIMEOUT`]
@@ -273,11 +285,13 @@ pub async fn press(
         .map(|_| ())
 }
 
-/// one round: call what is due, then the inputs of every block
+/// one round: call what is due, then the inputs of every block; `installed`: the ids of
+/// the plugins here
 pub async fn tick(
     poller: &std::sync::Mutex<Poller>,
     link: &crate::agent_link::AgentLink,
     files: &Files,
+    installed: &std::collections::HashSet<String>,
 ) -> Vec<(String, BlockInputs)> {
     let blocks: Vec<blocks::Block> = blocks::store::list(files)
         .into_iter()
@@ -309,7 +323,13 @@ pub async fn tick(
     };
     blocks
         .iter()
-        .map(|b| (b.id.clone(), p.values(&b.spec)))
+        .map(|b| {
+            let inputs = BlockInputs {
+                missing: missing(&b.spec, installed),
+                ..p.values(&b.spec)
+            };
+            (b.id.clone(), inputs)
+        })
         .collect()
 }
 
@@ -568,5 +588,18 @@ mod tests {
         )
         .unwrap();
         assert!(press_action(&f, "m", "pause").is_err());
+    }
+
+    #[test]
+    fn a_block_waits_only_when_none_of_its_plugins_is_here() {
+        let of = |name: &str| {
+            let c = blocks::Catalog::builtin();
+            c.get(name).unwrap().parsed().unwrap()
+        };
+        let here = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect();
+        assert_eq!(missing(&of("weather"), &here(&["tasks"])), "weather");
+        assert_eq!(missing(&of("weather"), &here(&["weather"])), "");
+        assert_eq!(missing(&of("briefing"), &here(&["tasks"])), "");
+        assert_eq!(missing(&of("clock"), &here(&[])), "");
     }
 }

@@ -1,35 +1,42 @@
-import { Look, Label, Caption, Chip, Divider, Icons, Btn } from "vynkor";
+import { Head, Icons, Label, Caption, Divider } from "vynkor";
 
 // the next events of the day: times come formatted from block.json
 export component Block inherits Rectangle {
-    in property <string> next;
     in property <string> next-in;
     in property <[{title: string, at: string}]> events;
     in property <bool> loading;
-    callback press(string);
+    in property <string> error;
+    in property <string> name;
+    in property <string> free;
+    in property <string> nothing;
 
     VerticalLayout {
         spacing: 10px;
-        HorizontalLayout {
-            spacing: 8px;
-            Label { text: "Plans"; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-            if root.next != "": Chip { text: root.next-in; strong: true; icon: Icons.schedule; }
+        Head {
+            icon: Icons.calendar-month;
+            text: root.name;
+            note: root.next-in;
         }
         if root.events.length == 0: Caption {
-            text: root.loading ? "Looking at the calendar…" : "Nothing planned for today";
+            text: root.loading ? "…" : root.error != "" ? root.nothing : root.free;
         }
         for e[i] in root.events: VerticalLayout {
-            spacing: 8px;
+            spacing: 10px;
             if i > 0: Divider { }
             HorizontalLayout {
                 spacing: 12px;
-                Caption { text: e.at; width: 44px; vertical-alignment: center; }
-                Label { text: e.title; wrap: no-wrap; overflow: elide; }
+                Caption {
+                    text: e.at;
+                    width: 44px;
+                    vertical-alignment: center;
+                }
+                Label {
+                    text: e.title;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
             }
-        }
-        HorizontalLayout {
-            alignment: start;
-            Btn { text: "Plan my day"; tonal: true; clicked => { root.press("plan"); } }
         }
     }
 }

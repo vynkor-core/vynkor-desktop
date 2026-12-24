@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "about": {
+    "en": "A picture of yours",
+    "ru": "Ваша картинка"
+  },
+  "needs_image": true,
+  "sample": {
+    "en": {},
+    "ru": {}
+  }
+}

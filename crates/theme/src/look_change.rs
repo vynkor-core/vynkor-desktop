@@ -78,10 +78,14 @@ pub struct BlockBefore {
     pub id: String,
     pub slint: Option<String>,
     pub spec: Option<String>,
+    /// which ready-made one it is a copy of (`origin.json`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 pub const BLOCK_SLINT: &str = "block.slint";
 pub const BLOCK_SPEC: &str = "block.json";
+pub const BLOCK_ORIGIN: &str = "origin.json";
 
 /// what to change; everything is checked before any file is written
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -273,7 +277,14 @@ fn put_back_block(files: &Files, b: &BlockBefore) -> Result<()> {
         &Before {
             text: b.spec.clone(),
         },
-    )
+    )?;
+    // only for a widget that was removed: an update that is undone keeps the new
+    // origin, so the old version counts as the user's and stays
+    let origin = dir.join(BLOCK_ORIGIN);
+    match &b.origin {
+        Some(t) if !origin.exists() => write_atomic(&origin, t),
+        _ => Ok(()),
+    }
 }
 
 /// record `look.json` and block `id` as they are, run `write` (which changes
@@ -294,6 +305,7 @@ pub fn apply_block(
         id: id.to_string(),
         slint: read_text(&dir.join(BLOCK_SLINT))?,
         spec: read_text(&dir.join(BLOCK_SPEC))?,
+        origin: read_text(&dir.join(BLOCK_ORIGIN))?,
     };
     let mut entries = history(files);
     let now = SystemTime::now()

@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "about": {
+    "en": "Questions to ask with one click",
+    "ru": "Вопросы ассистенту в одно нажатие"
+  },
+  "sample": {
+    "en": {},
+    "ru": {}
+  }
+}

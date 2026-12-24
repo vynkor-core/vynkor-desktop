@@ -690,7 +690,7 @@ export component SettingsScreen inherits Rectangle {
                         title: @tr("Home screen");
                         SettingRow {
                             label: @tr("Today column");
-                            hint: @tr("Suggestions, the last chat and your blocks");
+                            hint: @tr("Suggestions, the last chat and your widgets");
                             Choice {
                                 labels: [@tr("Left"), @tr("Right"), @tr("Hidden")];
                                 current: Look.home-layout != "split" || Look.today == "hidden" ? 2 : Look.today == "left" ? 0 : 1;
@@ -712,31 +712,51 @@ export component SettingsScreen inherits Rectangle {
                         }
                     }
                     if root.group == 2: Card {
-                        title: @tr("Blocks");
+                        title: @tr("Widgets");
                         Hint {
                             text: Look.home-layout == "split" && Look.today != "hidden"
-                                ? @tr("Small cards in the Today column. Add one here, or ask the assistant for your own: “a block with my tasks and the weather”.")
-                                : @tr("Blocks live in the Today column, which is hidden now.");
+                                ? @tr("Small cards in the Today column. Take a ready-made one, or ask the assistant for your own: “a widget with my tasks and the weather”.")
+                                : @tr("Widgets live in the Today column, which is hidden now.");
                         }
-                        for b in Blocks.slots: SettingRow {
-                            visible: b.id != "";
-                            height: b.id != "" ? 40px : 0px;
-                            label: b.title;
-                            Btn {
-                                text: @tr("Remove");
-                                clicked => { Blocks.remove(b.id); }
+                        if Blocks.error != "": Notice {
+                            expandable: false;
+                            title: @tr("The widget was not changed");
+                            raw: Blocks.error;
+                        }
+                        for b in Blocks.own: VerticalLayout {
+                            spacing: 8px;
+                            SettingRow {
+                                label: b.title;
+                                hint: b.newer ? @tr("The original has a new version. Taking it drops your changes; the assistant can move them over.") : "";
+                                Btn {
+                                    text: @tr("Remove");
+                                    clicked => { Blocks.remove(b.id); }
+                                }
+                            }
+                            if b.newer: HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Btn {
+                                    text: @tr("Move my changes");
+                                    tonal: true;
+                                    clicked => { Blocks.merge(b.id); }
+                                }
+                                Btn {
+                                    text: @tr("Take the new one");
+                                    clicked => { Blocks.update(b.id); }
+                                }
+                                Btn {
+                                    text: @tr("Keep mine");
+                                    clicked => { Blocks.keep(b.id); }
+                                }
                             }
                         }
-                    }
-                    if root.group == 2: Card {
-                        title: @tr("Ready-made blocks");
-                        for p in Blocks.presets: SettingRow {
-                            label: p.title;
-                            hint: p.about;
+                        HorizontalLayout {
+                            alignment: start;
                             Btn {
-                                text: @tr("Add");
+                                text: @tr("Choose widgets");
                                 tonal: true;
-                                clicked => { Blocks.add(p.name); }
+                                clicked => { Blocks.browse(); }
                             }
                         }
                     }

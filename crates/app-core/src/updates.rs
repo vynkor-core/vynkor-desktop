@@ -120,6 +120,30 @@ pub struct Updater {
     announce: Announce,
 }
 
+/// where updates come from, and the key they are signed with
+pub(crate) fn source() -> (String, String) {
+    // to try an update out; a release has one source and one key
+    let test = |name: &str, real: &str| {
+        std::env::var(name)
+            .ok()
+            .filter(|_| cfg!(debug_assertions))
+            .unwrap_or_else(|| real.to_string())
+    };
+    (
+        test("VYNKOR_UPDATE_ORIGIN", ORIGIN),
+        test("VYNKOR_UPDATE_KEY", UPDATE_KEY),
+    )
+}
+
+pub(crate) fn client() -> anyhow::Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .user_agent("vynkor-desktop")
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(60))
+        .build()?)
+}
+
 impl Updater {
     /// `restart`: the app stops and starts again when it is notified;
     /// `announce` gets the version that waits to be installed
@@ -128,20 +152,13 @@ impl Updater {
         restart: Arc<Notify>,
         announce: impl Fn(&str) + Send + Sync + 'static,
     ) -> Updater {
-        // to try an update out; a release has one source and one key
-        let test = |name: &str, real: &str| {
-            std::env::var(name)
-                .ok()
-                .filter(|_| cfg!(debug_assertions))
-                .unwrap_or_else(|| real.to_string())
-        };
-        let origin = test("VYNKOR_UPDATE_ORIGIN", ORIGIN);
+        let (origin, key) = source();
         Updater {
             package: Package::detect(),
             version: env!("CARGO_PKG_VERSION").into(),
             url: format!("{origin}updates.json"),
             origin,
-            key: test("VYNKOR_UPDATE_KEY", UPDATE_KEY),
+            key,
             dir: data_dir.join("updates"),
             state: Mutex::new(State::Unknown),
             busy: tokio::sync::Mutex::new(()),
@@ -170,7 +187,7 @@ impl Updater {
         self.dir.join("manual")
     }
 
-    fn auto(&self) -> bool {
+    pub fn auto(&self) -> bool {
         !self.manual().exists()
     }
 
@@ -303,18 +320,8 @@ impl Updater {
         }
     }
 
-    fn client(&self) -> anyhow::Result<reqwest::Client> {
-        Ok(reqwest::Client::builder()
-            .user_agent("vynkor-desktop")
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(10))
-            .read_timeout(Duration::from_secs(60))
-            .build()?)
-    }
-
     async fn fetch_list(&self) -> anyhow::Result<Option<Release>> {
-        let mut resp = self
-            .client()?
+        let mut resp = client()?
             .get(&self.url)
             .send()
             .await
@@ -358,8 +365,7 @@ impl Updater {
         }
         std::fs::create_dir_all(&self.dir)?;
         self.set(State::Downloading(release.clone(), 0));
-        let mut resp = self
-            .client()?
+        let mut resp = client()?
             .get(&release.url)
             .send()
             .await

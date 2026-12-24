@@ -1,20 +1,29 @@
-import { Look, Btn } from "vynkor";
+import { Btn } from "vynkor";
 
 // a few questions to ask with one click, straight on the background
 export component Block inherits Rectangle {
+    in property <string> today-is;
+    in property <string> mail-is;
+    in property <string> chats-is;
     callback press(string);
 
-    VerticalLayout {
+    HorizontalLayout {
         spacing: 8px;
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: start;
-            Btn { text: "What's on today?"; tonal: true; clicked => { root.press("today"); } }
-            Btn { text: "Mail"; clicked => { root.press("mail"); } }
+        alignment: start;
+        Btn {
+            text: root.today-is;
+            tonal: true;
+            clicked => { root.press("today"); }
         }
-        HorizontalLayout {
-            alignment: start;
-            Btn { text: "Open chats"; clicked => { root.press("chats"); } }
+        Btn {
+            text: root.mail-is;
+            tonal: true;
+            clicked => { root.press("mail"); }
+        }
+        Btn {
+            text: root.chats-is;
+            tonal: true;
+            clicked => { root.press("chats"); }
         }
     }
 }

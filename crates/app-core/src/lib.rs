@@ -31,3 +31,4 @@ pub mod ui_events;
 pub mod ui_proc;
 pub mod updates;
 pub mod voice;
+pub mod widgets;

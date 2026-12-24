@@ -223,6 +223,7 @@ async fn handle(
         },
         Ok(Request::BlockAdd { preset }) => match &blocks {
             Some(b) => {
+                blocks::lang::follow(&b.files);
                 let id = crate::block_actions::free_id(&b.files, &preset);
                 match crate::block_actions::add(&b.files, &preset, &id, None, None, "you", None) {
                     Ok(e) => {
@@ -252,9 +253,40 @@ async fn handle(
                 message: "blocks are not available here".into(),
             },
         },
+        Ok(Request::BlockUpdate { id, keep }) => match &blocks {
+            Some(b) => {
+                blocks::lang::follow(&b.files);
+                let catalog = blocks::Catalog::load(&b.files);
+                let done = if keep {
+                    blocks::origin::keep(&b.files, &catalog, &id).map(|()| None)
+                } else {
+                    blocks::origin::update(&b.files, &catalog, &id, "you").map(Some)
+                };
+                match done {
+                    Ok(None) => Response::Ok {
+                        message: "kept".into(),
+                    },
+                    Ok(Some(e)) => {
+                        hub.publish(ipc_local::Event::Look {
+                            id: e.id,
+                            summary: e.summary.clone(),
+                            undone: false,
+                        });
+                        b.refresher.wake.notify_one();
+                        Response::Ok { message: e.summary }
+                    }
+                    Err(message) => Response::Error { message },
+                }
+            }
+            None => Response::Error {
+                message: "blocks are not available here".into(),
+            },
+        },
         Ok(Request::BlockRemove { id }) => match &blocks {
             Some(b) => {
-                match blocks::store::remove(&b.files, &id, "you", &format!("Removed block {id}")) {
+                blocks::lang::follow(&b.files);
+                let summary = crate::block_actions::removed_text(&b.files, &id);
+                match blocks::store::remove(&b.files, &id, "you", &summary) {
                     Ok(e) => {
                         hub.publish(ipc_local::Event::Look {
                             id: e.id,

@@ -1,12 +1,103 @@
 {
-  "title": "Weather",
+  "title": {
+    "en": "Weather",
+    "ru": "Погода"
+  },
   "card": "tonal",
   "sources": {
-    "w": { "action": "weather_now", "every": "15m" }
+    "w": {
+      "action": "weather_now",
+      "every": "15m"
+    },
+    "d": {
+      "action": "weather_forecast",
+      "params": {
+        "days": 1
+      },
+      "every": "1h"
+    }
   },
   "fields": {
-    "temp": { "from": "w", "path": "/current/temperature_2m", "type": "number" },
-    "feels": { "from": "w", "path": "/current/apparent_temperature", "type": "number" },
-    "wind": { "from": "w", "path": "/current/wind_speed_10m", "type": "number" }
+    "temp": {
+      "from": "w",
+      "path": "/current/temperature_2m",
+      "type": "number"
+    },
+    "feels": {
+      "from": "w",
+      "path": "/current/apparent_temperature",
+      "type": "number"
+    },
+    "wind": {
+      "from": "w",
+      "path": "/current/wind_speed_10m",
+      "type": "number"
+    },
+    "unit": {
+      "from": "w",
+      "path": "/current_units/wind_speed_10m",
+      "type": "text"
+    },
+    "code": {
+      "from": "w",
+      "path": "/current/weather_code",
+      "type": "number"
+    },
+    "high": {
+      "from": "d",
+      "path": "/daily/temperature_2m_max/0",
+      "type": "number"
+    },
+    "low": {
+      "from": "d",
+      "path": "/daily/temperature_2m_min/0",
+      "type": "number"
+    }
+  },
+  "texts": {
+    "clear": {
+      "en": "Clear",
+      "ru": "Ясно"
+    },
+    "cloudy": {
+      "en": "Partly cloudy",
+      "ru": "Переменная облачность"
+    },
+    "overcast": {
+      "en": "Overcast",
+      "ru": "Пасмурно"
+    },
+    "fog": {
+      "en": "Fog",
+      "ru": "Туман"
+    },
+    "rain": {
+      "en": "Rain",
+      "ru": "Дождь"
+    },
+    "snow": {
+      "en": "Snow",
+      "ru": "Снег"
+    },
+    "storm": {
+      "en": "Thunderstorm",
+      "ru": "Гроза"
+    },
+    "feels-like": {
+      "en": "Feels like",
+      "ru": "Ощущается как"
+    },
+    "wind-is": {
+      "en": "Wind",
+      "ru": "Ветер"
+    },
+    "kmh": {
+      "en": "km/h",
+      "ru": "км/ч"
+    },
+    "nothing": {
+      "en": "No weather right now",
+      "ru": "Погоды сейчас нет"
+    }
   }
 }

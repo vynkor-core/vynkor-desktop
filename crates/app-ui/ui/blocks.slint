@@ -1,8 +1,8 @@
 import { Theme } from "theme.slint";
 import { Look } from "look.slint";
-import { Btn } from "widgets.slint";
+import { Btn, Hint, Notice } from "widgets.slint";
 
-// one free block for a «Today» card; `id` empty: the card is not a block
+// one widget for a «Today» card; `id` empty: the card is not a block
 export struct BlockSlot {
     id: string,
     title: string,
@@ -13,22 +13,49 @@ export struct BlockSlot {
     factory: component-factory,
     // the card style from block.json: plain, tonal, accent, outline, none
     card: string,
+    // the plugin it needs, when that is not installed
+    missing: string,
 }
 
-// a ready-made block Settings offers
+// a ready-made widget in the Store, shown with made-up data
 export struct BlockPreset {
     name: string,
     title: string,
     about: string,
+    // the id of its first copy on home; empty: not there
+    on-home: string,
+    // false while its preview is still being built
+    ready: bool,
+    factory: component-factory,
+    card: string,
 }
 
-// the free blocks, aligned with the «Today» cards (Rust fills both)
+// a widget on home, for Settings
+export struct OwnBlock {
+    id: string,
+    title: string,
+    // the user's version differs from the original, which has a newer one
+    newer: bool,
+}
+
+// the widgets, aligned with the «Today» cards (Rust fills both)
 export global Blocks {
     in-out property <[BlockSlot]> slots;
     in-out property <[BlockPreset]> presets;
+    in-out property <[OwnBlock]> own;
+    // the last change did not work
+    in-out property <string> error;
     callback remove(string);
     callback restore(string);
     callback add(string);
+    // take the new version of the original, or stay with one's own
+    callback update(string);
+    callback keep(string);
+    // the assistant moves the user's changes into the new version
+    callback merge(string);
+    // the Store: its widgets, or the page of one plugin
+    callback browse();
+    callback open-plugin(string);
 }
 
 // a block written by the assistant, in a card like the others; `card` picks
@@ -64,7 +91,7 @@ export component BrokenBlockCard inherits Rectangle {
         padding: 18px;
         spacing: 10px;
         Text {
-            text: @tr("Block “{}” isn't working", root.slot.title);
+            text: @tr("Widget “{}” isn't working", root.slot.title);
             font-family: Look.font-display;
             font-weight: 500;
             font-size: Look.text-body;
@@ -91,6 +118,146 @@ export component BrokenBlockCard inherits Rectangle {
                 tonal: true;
                 clicked => { Blocks.restore(root.slot.id); }
             }
+        }
+    }
+}
+
+// a widget whose plugin is not installed: what it needs and where to get it
+export component MissingPluginCard inherits Rectangle {
+    in property <BlockSlot> slot;
+    border-radius: Look.r-card;
+    background: Theme.surface-container-low;
+    height: box.preferred-height;
+    box := HorizontalLayout {
+        padding: 18px;
+        padding-left: 20px;
+        spacing: 14px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: root.slot.title;
+                font-family: Look.font-display;
+                font-weight: 500;
+                font-size: Look.text-body;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+            Text {
+                text: @tr("Needs the “{}” plugin", root.slot.missing);
+                font-size: Look.text-small;
+                color: Theme.on-surface-variant;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Btn {
+                text: @tr("Install");
+                tonal: true;
+                clicked => { Blocks.open-plugin(root.slot.missing); }
+            }
+        }
+    }
+}
+
+// one ready-made widget: how it looks on home, and the button that puts it there
+component ShelfCard inherits Rectangle {
+    in property <BlockPreset> item;
+    border-radius: Look.r-card;
+    border-width: 1px;
+    border-color: Theme.outline-variant;
+    clip: true;
+    VerticalLayout {
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            background: Theme.surface-container-lowest;
+            if root.item.ready: BlockCard {
+                x: 16px;
+                y: max(16px, (parent.height - self.height) / 2);
+                width: parent.width - 32px;
+                factory: root.item.factory;
+                card: root.item.card;
+            }
+            // a picture of the widget, its buttons do nothing here
+            TouchArea { }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.outline-variant;
+        }
+        HorizontalLayout {
+            padding: 14px;
+            padding-left: 18px;
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: root.item.title;
+                    font-family: Look.font-display;
+                    font-weight: 500;
+                    font-size: Look.text-body + 1px;
+                    color: Theme.on-surface;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.item.about;
+                    font-size: Look.text-small;
+                    color: Theme.on-surface-variant;
+                    wrap: word-wrap;
+                    height: Look.text-small * 2.75;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn {
+                    text: root.item.on-home != "" ? @tr("Remove") : @tr("Add");
+                    tonal: root.item.on-home == "";
+                    clicked => {
+                        if (root.item.on-home != "") {
+                            Blocks.remove(root.item.on-home);
+                        } else {
+                            Blocks.add(root.item.name);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// the Store's widgets
+export component WidgetShelf inherits VerticalLayout {
+    in property <length> inner-width;
+    property <length> gap: 14px;
+    property <int> cols: max(1, floor((root.inner-width + root.gap) / (330px + root.gap)));
+    property <length> card-w: (root.inner-width - (root.cols - 1) * root.gap) / root.cols;
+    property <length> card-h: 352px;
+    spacing: 16px;
+    Hint {
+        text: Look.home-layout == "split" && Look.today != "hidden"
+            ? @tr("Small cards for the Today column on Home. Want something else, or a photo? Ask the assistant: “make a widget with my tasks and the weather”.")
+            : @tr("Widgets live in the Today column, which is hidden now.");
+    }
+    if Blocks.error != "": Notice {
+        expandable: false;
+        title: @tr("The widget was not changed");
+        raw: Blocks.error;
+    }
+    if Blocks.presets.length == 0: Hint { text: @tr("Nothing matches. Try other words or another tab."); }
+    Rectangle {
+        height: max(0px, ceil(Blocks.presets.length / root.cols) * (root.card-h + root.gap) - root.gap);
+        for item[i] in Blocks.presets: ShelfCard {
+            x: mod(i, root.cols) * (root.card-w + root.gap);
+            y: floor(i / root.cols) * (root.card-h + root.gap);
+            width: root.card-w;
+            height: root.card-h;
+            item: item;
         }
     }
 }
