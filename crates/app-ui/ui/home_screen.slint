@@ -1,4 +1,3 @@
-import { Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Look } from "look.slint";
 import { CookieOrb, SphereOrb } from "orb.slint";
@@ -202,7 +201,6 @@ export component HomeScreen inherits Rectangle {
     in property <string> last-chat-title;
     in property <[string]> cards;
     callback talk(bool);
-    callback cancel-capture();
     callback ask(string);
     callback open-last-chat();
     callback open-devices();
@@ -235,13 +233,6 @@ export component HomeScreen inherits Rectangle {
                 font-size: Look.text-body;
                 color: root.connected ? Theme.on-surface-variant : Theme.error;
                 horizontal-alignment: root.split ? left : center;
-            }
-            if root.connected && root.listening: HorizontalLayout {
-                alignment: root.split ? start : center;
-                Button {
-                    text: @tr("Cancel recording");
-                    clicked => { root.cancel-capture(); }
-                }
             }
         }
 

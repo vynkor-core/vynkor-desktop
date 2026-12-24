@@ -90,9 +90,9 @@ impl MainModel {
         }
         match self.voice.as_str() {
             "" | "idle" => tr("Tap the circle or press Space to talk"),
-            "listening" => tr("Listening…"),
+            "listening" => tr("Listening… Esc to cancel"),
             "thinking" => tr("Thinking…"),
-            "speaking" => tr("Speaking…"),
+            "speaking" => tr("Speaking… Esc to stop"),
             "awaiting_confirmation" => tr("Waiting for yes or no"),
             v if v.starts_with("downloading") => trf(
                 "Voice: {}",
