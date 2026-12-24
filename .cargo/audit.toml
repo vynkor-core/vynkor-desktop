@@ -1,0 +1,18 @@
+[advisories]
+ignore = [
+  # rsa: timing side channel on private-key operations; no fixed release for
+  # the 0.9 line. Comes with jsonwebtoken, HS256 only.
+  "RUSTSEC-2023-0071",
+  # crypto-bigint, curve25519-dalek: come with jsonwebtoken, which is used with
+  # HS256 only; no key of these algorithms exists here.
+  "RUSTSEC-2026-0387",
+  "RUSTSEC-2026-0620",
+  # zip 2.6: build script of sherpa-onnx-sys, unpacks its own release archive;
+  # not in the shipped binary.
+  "RUSTSEC-2026-0367",
+  "RUSTSEC-2026-0368",
+  "RUSTSEC-2026-0369",
+  "RUSTSEC-2026-0429",
+  "RUSTSEC-2026-0545",
+  "RUSTSEC-2026-0548",
+]
