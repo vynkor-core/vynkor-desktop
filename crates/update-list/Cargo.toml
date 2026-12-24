@@ -1,0 +1,18 @@
+[package]
+name = "update-list"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The signed list of updates, and the root helper that installs a .deb from it"
+
+# few dependencies on purpose: the helper runs as root
+[dependencies]
+anyhow.workspace = true
+ring = "0.17.14"
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[[bin]]
+name = "vynkor-install-update"
+path = "src/bin/install.rs"

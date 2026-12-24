@@ -7,7 +7,7 @@ Each file is a finished package, known by its name:
     Vynkor-<version>-x86_64.AppImage        vynkor-desktop_<version>_amd64.deb
     Vynkor-<version>-macos-<arch>.zip
 Packages that are not named keep their entry from the live list, whose
-signature must be good. The format is read by crates/app-core/src/updates.rs.
+signature must be good. The format is read by crates/update-list.
 The hex Ed25519 seed of the update key is read from stdin and written nowhere.
 """
 
@@ -21,7 +21,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-# as in crates/app-core/src/updates.rs
+# as in crates/update-list/src/lib.rs
 UPDATE_KEY = "958811eb84e171c630325874f48ab2e18e099f1d206301eb2be60c7f2edb35f1"
 PURPOSE = "vynkor-desktop-update-v1\n"
 BASE = "https://dl.vynkor.win/desktop"

@@ -69,7 +69,7 @@ jobs:
       - name: Build
         run: |
           rm -rf target/sherpa-onnx-prebuilt && cargo clean --release -p sherpa-onnx-sys
-          cargo build --release --locked -p app-core -p app-ui -p vynkor-voice-worker
+          cargo build --release --locked -p app-core -p app-ui -p vynkor-voice-worker -p update-list
           ls -la target/release/vynkor-desktop target/release/vynkor-ui target/release/vynkor-voice-worker
 
       - name: .deb

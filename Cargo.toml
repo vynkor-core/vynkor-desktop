@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/app-core", "crates/app-ui", "crates/blocks", "crates/ipc-local", "crates/platform", "crates/theme", "crates/voice", "crates/voice-worker"]
+members = ["crates/app-core", "crates/app-ui", "crates/blocks", "crates/ipc-local", "crates/platform", "crates/theme", "crates/update-list", "crates/voice", "crates/voice-worker"]
 
 [workspace.package]
 version = "0.3.4"
