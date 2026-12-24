@@ -20,7 +20,7 @@ pub use audio::{AudioIo, CaptureHandle, CpalAudio};
 pub use levels::LevelMeter;
 pub use pcm::{to_mono_16k, Pcm};
 pub use provider::{SttProvider, SttSession, TtsProvider};
-pub use sentence::split_sentences;
+pub use sentence::{plain_text, split_sentences};
 pub use voice_loop::{
     Agent, AgentReply, Notifier, VoiceCmd, VoiceLoop, VoiceLoopConfig, VoicePhase,
 };

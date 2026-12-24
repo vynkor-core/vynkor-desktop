@@ -93,8 +93,8 @@ Example `look_change`:
   `look.json` (20 newest).
 - The window shows «Look changed: <summary>» with **Undo** for 8 seconds. Settings → Appearance →
   «Changes by the assistant» lists the last 8; undoing an older one also undoes the newer ones.
-- The agent only sees actions on its allowlist: add `look_get,look_change,look_undo` to
-  `AGENT_PLUGIN_ALLOWED_ACTIONS` in the agent's config.
+- The app gives these actions to the agent by itself; Settings → Permissions turns them off or
+  makes the assistant ask first.
 - Changes made in Settings or with `look set` are not in the history.
 - Free blocks, pieces of interface the assistant writes for «Today», have their own actions:
   see [BLOCKS.md](BLOCKS.md). Their changes share this history and «Undo».

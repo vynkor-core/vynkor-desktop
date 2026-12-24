@@ -17,6 +17,8 @@ restart: on-failure
 max_restarts: 5
 sandbox: false
 env:
+  # The desktop app writes this list itself, from Settings, Permissions; what is
+  # already here is taken over the first time.
   # What the assistant may call. Default-deny: anything not listed here is
   # never dispatched, whatever a plugin offers. One plugin per line; the
   # spaces after commas are ignored.

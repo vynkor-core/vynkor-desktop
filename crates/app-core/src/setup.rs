@@ -38,6 +38,8 @@ pub struct Setup {
     )>,
     /// the running voice: it takes a change at once
     voice: Option<watch::Sender<Option<config::VoiceInput>>>,
+    /// the actions the link does without asking
+    always: crate::access::Always,
     /// what the running app started with, to tell whether a restart would change anything
     started: Started,
     /// saved since the start and read only at the next one (a pairing, the AI's key)
@@ -80,6 +82,7 @@ impl Setup {
             updater: None,
             hotkey: None,
             voice: None,
+            always: Default::default(),
             started: Started {
                 role: cfg.desktop.role,
                 voice: cfg.desktop.voice.clone(),
@@ -114,6 +117,44 @@ impl Setup {
     pub fn with_plugins_reload(mut self, reload: Arc<Notify>) -> Self {
         self.plugins_reload = Some(reload);
         self
+    }
+
+    /// the set the agent link reads, kept in line with the choices
+    pub fn with_always(mut self, always: crate::access::Always) -> Self {
+        self.always = always;
+        self
+    }
+
+    fn access(&self, req: &ipc_local::Request) -> Result<Response, String> {
+        use ipc_local::Request;
+        let _w = self.writing();
+        let cfg = self.current().map_err(|e| format!("{e:#}"))?;
+        let modes = match req {
+            Request::AccessSet { modes } => Some(Some(
+                serde_json::from_value(modes.clone()).map_err(|e| format!("modes: {e}"))?,
+            )),
+            Request::AccessReset => Some(None),
+            _ => None,
+        };
+        if let Some(modes) = modes {
+            crate::access::change(&cfg, modes)?;
+            if crate::access::sync(&cfg, &self.always)? && !self.reload_plugins() {
+                self.owe_restart();
+            }
+        }
+        crate::access::view(&cfg).map(|data| Response::Access { data })
+    }
+
+    /// a plugin came or went: the assistant gets or loses its actions
+    fn sync_access(&self) {
+        let _w = self.writing();
+        let done = self
+            .current()
+            .map_err(|e| format!("{e:#}"))
+            .and_then(|cfg| crate::access::sync(&cfg, &self.always));
+        if let Err(e) = done {
+            tracing::warn!(error = %e, "the assistant's permissions were not updated");
+        }
     }
 
     /// ask the kernel to pick up plugins.d; false = only a restart will
@@ -288,6 +329,9 @@ impl Setup {
             }
             Request::AiApply { choice } => self.ai_apply(choice).await,
             Request::AiTest => ai_test(voice).await,
+            Request::AccessGet | Request::AccessSet { .. } | Request::AccessReset => {
+                self.access(req).unwrap_or_else(err)
+            }
             Request::SettingsGet => self.settings_get(),
             Request::SettingsSet { patch } => self.settings_set(patch),
             Request::Restart => self.request_restart(),
@@ -371,6 +415,7 @@ impl Setup {
                 kept_dropin,
                 missing,
             }) => {
+                self.sync_access();
                 let mut message = if self.reload_plugins() {
                     format!("installed {slug} {version}, starting it")
                 } else {
@@ -449,6 +494,9 @@ impl Setup {
                     }
                 }
             }
+        }
+        if !done.is_empty() {
+            self.sync_access();
         }
         let mut message = if done.is_empty() {
             "nothing to install".to_string()
@@ -697,6 +745,8 @@ pub fn settings_json(cfg: &LoadedConfig) -> Value {
                 || v.tts.server().is_some(),
             "language": v.stt.language,
             "vad": v.vad,
+            "auto_stop": v.auto_stop,
+            "conversation": v.conversation,
             "models": speech_models(cfg),
         },
         "onboarding": config::onboarding_step(cfg),

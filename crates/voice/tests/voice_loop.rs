@@ -23,6 +23,8 @@ struct FakeAudio {
     /// the capture is digital silence instead of a tone
     silent: AtomicBool,
     captures: AtomicUsize,
+    /// what the next captures hear, in ms of (loud, quiet); the rest get `mic`
+    script: Mutex<VecDeque<(usize, usize)>>,
     played: Mutex<Vec<Pcm>>,
     /// keep "playing" until stop_playback (barge-in tests)
     hold: AtomicBool,
@@ -37,6 +39,19 @@ impl AudioIo for FakeAudio {
         }
         self.captures.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::unbounded_channel();
+        if let Some((loud, quiet)) = self.script.lock().unwrap().pop_front() {
+            let pcm = (0..16 * (loud + quiet))
+                .map(|i| match i / 16 {
+                    // the sound of listening and the room come first
+                    ms if (500..500 + loud).contains(&ms) => {
+                        0.2 * (std::f32::consts::TAU * 200.0 * i as f32 / 16_000.0).sin()
+                    }
+                    _ => 0.0,
+                })
+                .collect();
+            tx.send(pcm).unwrap();
+            return Ok(CaptureHandle::new(rx, move || drop(tx)));
+        }
         let n = *self.mic.lock().unwrap();
         let silent = self.silent.load(Ordering::SeqCst);
         let pcm = (0..n)
@@ -569,4 +584,103 @@ async fn cancel_recording_discards_capture() {
     r.wait(VoicePhase::Idle).await;
     assert!(r.spoken().is_empty());
     assert!(r.notes().is_empty());
+}
+
+/// one tap, then nothing is pressed any more
+async fn tap(r: &Rig) {
+    r.tx.send(VoiceCmd::PttStart).await.unwrap();
+    r.tx.send(VoiceCmd::HandsFree).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_tap_sends_the_phrase_after_a_pause_and_listens_again() {
+    let mut r = rig();
+    // a question, another one, and then silence
+    r.audio
+        .script
+        .lock()
+        .unwrap()
+        .extend([(1000, 2500), (800, 2500), (0, 9000)]);
+    r.hear("one");
+    r.hear("two");
+    r.reply(AgentReply::Answer("First.".into()));
+    r.reply(AgentReply::Answer("Second.".into()));
+    tap(&r).await;
+    let spoken = async {
+        while r.spoken().len() < 2 || *r.phase.borrow() != VoicePhase::Idle {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), spoken)
+        .await
+        .expect("the talk went on and ended by itself");
+    assert_eq!(*r.agent.turns.lock().unwrap(), ["one", "two"]);
+    assert_eq!(r.audio.captures.load(Ordering::SeqCst), 3);
+    assert!(r.notes().is_empty(), "silence is no error: {:?}", r.notes());
+    // the talk is over: a new press starts another one
+    r.wait(VoicePhase::Idle).await;
+}
+
+#[tokio::test]
+async fn a_held_key_is_not_cut_off_and_does_not_listen_again() {
+    let mut r = rig();
+    r.audio.script.lock().unwrap().push_back((800, 5000));
+    r.hear("one");
+    r.reply(AgentReply::Answer("First.".into()));
+    r.tx.send(VoiceCmd::PttStart).await.unwrap();
+    r.wait(VoicePhase::Listening).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(*r.phase.borrow(), VoicePhase::Listening);
+    r.tx.send(VoiceCmd::PttStop).await.unwrap();
+    r.wait(VoicePhase::Idle).await;
+    assert_eq!(r.audio.captures.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn without_auto_stop_a_tap_waits_for_the_next_press() {
+    let mut r = rig_with(VoiceLoopConfig {
+        auto_stop: None,
+        ..Default::default()
+    });
+    r.audio.script.lock().unwrap().push_back((800, 5000));
+    r.hear("one");
+    r.reply(AgentReply::Answer("First.".into()));
+    tap(&r).await;
+    r.wait(VoicePhase::Listening).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(*r.phase.borrow(), VoicePhase::Listening);
+    r.tx.send(VoiceCmd::PttStop).await.unwrap();
+    r.wait(VoicePhase::Idle).await;
+    assert_eq!(r.audio.captures.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_confirmation_can_be_answered_by_voice_with_no_press() {
+    let mut r = rig();
+    r.audio
+        .script
+        .lock()
+        .unwrap()
+        .extend([(1000, 2500), (400, 2500), (0, 9000)]);
+    r.hear("delete the note");
+    r.hear("да");
+    r.reply(AgentReply::NeedsConfirmation {
+        goal_id: "g#1".into(),
+        tool: "note_delete".into(),
+    });
+    r.reply(AgentReply::Answer("Done.".into()));
+    tap(&r).await;
+    let done = async {
+        while r.spoken().last().map(String::as_str) != Some("Done.") {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), done)
+        .await
+        .unwrap();
+    assert_eq!(
+        *r.agent.resumes.lock().unwrap(),
+        [("g#1".to_string(), true)]
+    );
+    r.wait(VoicePhase::Idle).await;
 }

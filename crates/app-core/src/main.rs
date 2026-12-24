@@ -617,6 +617,16 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
     };
     // before the kernel: a second app on the same socket must not start one
     let ctl_server = CtlServer::bind(&ctl::socket_path(&cfg.desktop)?)?;
+    // the kernel reads the agent's settings once, so they come first
+    let always = app_core::access::Always::default();
+    let cfg = match app_core::access::sync(&cfg, &always) {
+        Ok(false) => cfg,
+        Ok(true) => config::load(&cfg.path)?,
+        Err(e) => {
+            warn!(error = %e, "the assistant's permissions were not updated");
+            cfg
+        }
+    };
     let mut kernel = match KernelHandle::start(&cfg).await {
         Ok(k) => k,
         Err(e) => {
@@ -678,9 +688,10 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         let samples = samples.clone();
         let refresher = refresher.clone();
         let files = theme::look_change::Files::config();
+        let main_config = cfg.path.clone();
         link.on_action(move |action, params| {
             use app_core::look_actions::Notice;
-            let (reply, notice) = if action.starts_with("block_") {
+            let (mut reply, notice) = if action.starts_with("block_") {
                 let samples = samples.clone();
                 let out = app_core::block_actions::handle(&files, action, params, &move |a| {
                     samples.lock().ok()?.get(a).cloned()
@@ -695,6 +706,10 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
             } else {
                 app_core::look_actions::handle(&files, action, params)?
             };
+            app_core::block_actions::note_plugins(action, params, &mut reply, &|id| {
+                config::load(&main_config)
+                    .is_ok_and(|c| c.kernel.plugins.iter().any(|p| p.id == id))
+            });
             if let Some(n) = notice {
                 let (e, undone) = match n {
                     Notice::Changed(e) => (e, false),
@@ -709,6 +724,10 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
             serde_json::to_vec(&reply).map_err(|e| e.to_string())
         });
     }
+
+    *link.always().lock().unwrap_or_else(|e| e.into_inner()) =
+        std::mem::take(&mut *always.lock().unwrap_or_else(|e| e.into_inner()));
+    let always = link.always();
 
     let platform = platform::native();
     let notifier: app_core::history::sync::Notifier = {
@@ -818,6 +837,7 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
     let hotkey = platform.hotkey(trigger_rx, toggle);
     tokio::spawn(ptt::run(hotkey.events, voice.clone()));
     let setup = app_core::setup::Setup::new(&cfg)
+        .with_always(always)
         .with_plugins_reload(kernel.reload.clone())
         .with_hotkey(trigger, hotkey.status)
         .with_voice(voice_input);

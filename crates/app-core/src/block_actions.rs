@@ -211,9 +211,9 @@ fn look(files: &Files) -> theme::Look {
 fn hidden_note(files: &Files) -> Option<&'static str> {
     let l = look(files);
     if l.home_layout == theme::HomeLayout::Center {
-        Some("home.layout is center, so the Today column with the blocks is not shown; set home.layout to split with look_set if the user wants to see them")
+        Some("home.layout is center, so the Today column with the blocks is not shown; set home.layout to split with look_change if the user wants to see them")
     } else if l.today == theme::TodaySide::Hidden {
-        Some("home.today is hidden, so the Today column with the blocks is not shown; set home.today to right or left with look_set if the user wants to see them")
+        Some("home.today is hidden, so the Today column with the blocks is not shown; set home.today to right or left with look_change if the user wants to see them")
     } else {
         None
     }
@@ -297,6 +297,31 @@ fn presets() -> Value {
         })
         .collect();
     json!({ "presets": rows })
+}
+
+/// adds to a reply of `block_add` or `block_presets` what only the app knows: which
+/// plugins are here. A block without its plugin is an empty card
+pub fn note_plugins(action: &str, params: &[u8], reply: &mut Value, here: &dyn Fn(&str) -> bool) {
+    match action {
+        BLOCK_PRESETS => {
+            for row in reply["presets"].as_array_mut().into_iter().flatten() {
+                if let Some(p) = row["plugin"].as_str() {
+                    let installed = here(p);
+                    row["installed"] = installed.into();
+                }
+            }
+        }
+        BLOCK_ADD => {
+            let preset = serde_json::from_slice::<Value>(params)
+                .ok()
+                .and_then(|p| blocks::preset(p["preset"].as_str()?));
+            if let Some(p) = preset.and_then(|p| p.plugin).filter(|p| !here(p)) {
+                reply["missing_plugin"] = p.into();
+                reply["note"] = format!("the block is on home but stays empty: the `{p}` plugin is not installed. Tell the user to install it from the Store screen").into();
+            }
+        }
+        _ => {}
+    }
 }
 
 /// put preset `name` on home as block `id`; `image` is the user's picture

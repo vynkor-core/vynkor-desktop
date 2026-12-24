@@ -14,11 +14,11 @@ import { StoreScreen, StoreState, StoreItemData, StoreSectionData, StoreGroup } 
 export { PluginSectionData, PluginGroupData, PluginRowData, PluginFact, StoreState, StoreItemData, StoreSectionData, StoreGroup }
 import { ChatsScreen, ChatRowData, BubbleData } from "chats_screen.slint";
 import { SettingsScreen } from "settings_screen.slint";
-import { SettingsState, Swatch, LookChange } from "settings_state.slint";
+import { SettingsState, Swatch, LookChange, AccessRow, AccessGroup, AccessLog } from "settings_state.slint";
 import { OnboardingScreen, OnboardingState } from "onboarding.slint";
 import { AccountState, UsageBarData, UsageRowData, UsageTotal } from "account.slint";
 export { AccountState, UsageBarData, UsageRowData, UsageTotal }
-export { SettingsState, Swatch, LookChange, OnboardingState }
+export { SettingsState, Swatch, LookChange, OnboardingState, AccessRow, AccessGroup, AccessLog }
 
 export { ChatRowData, BubbleData }
 
@@ -51,7 +51,8 @@ export component AppWindow inherits Window {
     in property <[string]> today-cards;
     in property <string> last-chat-id;
     in property <string> last-chat-title;
-    callback circle-clicked();
+    // the talk key (the circle, the space bar): pressed, let go
+    callback talk(bool);
     callback voice-cancel();
     // the snackbar: «Look changed: … — Undo» after the assistant changed the look
     in property <string> snack-text;
@@ -120,10 +121,10 @@ export component AppWindow inherits Window {
     in property <string> approval-prompt;
     callback chat-resume(string, bool);
     callback chat-delete();
-    callback approval-history();
-    in property <[string]> approval-rows;
-    in property <string> approval-note;
-    in property <bool> approval-loading;
+    // the bare names of the actions, and what exactly is to be done with them
+    in property <string> approval-action;
+    in property <string> voice-action;
+    in property <string> decision-details;
 
     // `auto`: a drawer when there is room, a rail when not
     // a drawer only when the screen beside it still fits two columns (home splits at 760px)
@@ -146,7 +147,32 @@ export component AppWindow inherits Window {
         focus-on-click: false;
         focus-on-tab-navigation: false;
         init => { self.focus(); }
+        property <bool> talking;
+        // the window lost the keyboard: the release will never come
+        changed has-focus => {
+            if (!self.has-focus && self.talking) {
+                self.talking = false;
+                root.talk(false);
+            }
+        }
+        key-released(event) => {
+            if (event.text == " " && self.talking) {
+                self.talking = false;
+                root.talk(false);
+                return accept;
+            }
+            return reject;
+        }
         key-pressed(event) => {
+            if (event.text == " " && root.screen == 0 && !root.onboarding-open && !Device.menu-open
+                && root.approval-goal == "" && root.voice-goal == ""
+                && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta) {
+                if (!event.repeat && !self.talking) {
+                    self.talking = true;
+                    root.talk(true);
+                }
+                return accept;
+            }
             if (event.text == Key.Escape && Device.menu-open) {
                 Device.menu-open = false;
                 return accept;
@@ -209,7 +235,7 @@ export component AppWindow inherits Window {
                         last-chat-title: root.last-chat-title;
                         cards: root.today-cards;
                         cancel-capture => { root.voice-cancel(); }
-                        orb-clicked => { root.circle-clicked(); }
+                        talk(down) => { root.talk(down); }
                         ask(t) => {
                             root.screen = 1;
                             root.chat-new();
@@ -224,10 +250,6 @@ export component AppWindow inherits Window {
                 }
                 if root.screen == 1: Enter {
                     ChatsScreen {
-                        approval-rows: root.approval-rows;
-                        approval-note: root.approval-note;
-                        approval-loading: root.approval-loading;
-                        history => { root.approval-history(); }
                         rows: root.chat-rows;
                         bubbles: root.chat-bubbles;
                         open-id: root.chat-open-id;
@@ -362,7 +384,7 @@ export component AppWindow inherits Window {
     }
     if (root.approval-goal != "" || root.voice-goal != "") && !root.onboarding-open: Scrim {
         Rectangle {
-            width: min(parent.width - 48px, 464px);
+            width: min(parent.width - 48px, 540px);
             height: content.preferred-height;
             background: Theme.surface-container-high;
             border-radius: Look.r-sheet;
@@ -408,9 +430,33 @@ export component AppWindow inherits Window {
                     font-weight: 600;
                     color: Theme.on-surface;
                 }
+                if root.decision-details != "": Rectangle {
+                    border-radius: Look.r-tile;
+                    background: Theme.surface-container-highest;
+                    height: details.preferred-height;
+                    details := VerticalLayout {
+                        padding: 14px;
+                        Text {
+                            text: root.decision-details;
+                            wrap: word-wrap;
+                            font-size: Look.text-small + 1px;
+                            color: Theme.on-surface;
+                        }
+                    }
+                }
                 HorizontalLayout {
                     alignment: end;
                     spacing: 10px;
+                    if Device.host: Btn {
+                        enabled: root.armed-id == root.decision-id;
+                        text: @tr("Always allow");
+                        clicked => {
+                            if (root.armed-id == root.decision-id) {
+                                SettingsState.access-set(root.approval-goal != "" ? root.approval-action : root.voice-action, 0);
+                                root.decide(true);
+                            }
+                        }
+                    }
                     Btn {
                         enabled: root.armed-id == root.decision-id;
                         text: @tr("Deny");

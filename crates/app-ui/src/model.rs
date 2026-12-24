@@ -89,7 +89,7 @@ impl MainModel {
             return tr("Reconnecting…");
         }
         match self.voice.as_str() {
-            "" | "idle" => tr("Tap the circle to talk"),
+            "" | "idle" => tr("Tap the circle or press Space to talk"),
             "listening" => tr("Listening…"),
             "thinking" => tr("Thinking…"),
             "speaking" => tr("Speaking…"),

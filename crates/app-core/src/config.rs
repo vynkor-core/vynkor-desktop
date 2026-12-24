@@ -49,6 +49,15 @@ pub struct VoiceConfig {
     /// minimum voiced time (ms) for a capture to count as speech
     #[serde(default = "default_vad_min_speech_ms")]
     pub vad_min_speech_ms: u64,
+    /// after a tap (not a held key) a pause sends what was said
+    #[serde(default = "yes")]
+    pub auto_stop: bool,
+    /// that pause (ms)
+    #[serde(default = "default_auto_stop_ms")]
+    pub auto_stop_ms: u64,
+    /// listen again after each answer until nobody replies (with `auto_stop`)
+    #[serde(default = "yes")]
+    pub conversation: bool,
 }
 
 impl Default for VoiceConfig {
@@ -59,6 +68,9 @@ impl Default for VoiceConfig {
             idle_unload_secs: default_idle_unload(),
             vad: default_vad(),
             vad_min_speech_ms: default_vad_min_speech_ms(),
+            auto_stop: true,
+            auto_stop_ms: default_auto_stop_ms(),
+            conversation: true,
         }
     }
 }
@@ -69,6 +81,14 @@ fn default_idle_unload() -> u64 {
 
 fn default_vad() -> bool {
     true
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn default_auto_stop_ms() -> u64 {
+    1200
 }
 
 fn default_vad_min_speech_ms() -> u64 {

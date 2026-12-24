@@ -67,7 +67,21 @@ pub enum Request {
     Ptt {
         start: bool,
     },
+    /// the key was tapped, not held: the talk goes on by itself from here
+    PttHandsFree,
     ApprovalHistory,
+    /// what exactly the agent asks to do in goal `goal_id`: `History` with `{tool, params}`
+    ApprovalDetails {
+        goal_id: String,
+    },
+    /// what the assistant may do: `Access`
+    AccessGet,
+    /// `{action: "allow" | "ask" | "off"}`; answers with `Access`
+    AccessSet {
+        modes: serde_json::Value,
+    },
+    /// back to the defaults; answers with `Access`
+    AccessReset,
     VoiceApproval,
     VoiceDecision {
         goal_id: String,
@@ -432,6 +446,11 @@ pub enum Response {
     },
     /// the settings, as `{role, hotkey, voice, onboarding, first_run, versions}`
     Settings {
+        data: serde_json::Value,
+    },
+    /// `{here, groups: [{id, name, actions: [{name, description, mode, critical}]}]}`;
+    /// not `here`: the assistant runs on another computer
+    Access {
         data: serde_json::Value,
     },
     Models {

@@ -13,7 +13,7 @@ use tracing::{info, warn};
 use crate::audio::{AudioIo, CaptureHandle};
 use crate::pcm::STT_RATE;
 use crate::provider::{SttProvider, TtsProvider};
-use crate::vad::{has_speech, VadConfig};
+use crate::vad::{has_speech, Endpoint, Heard, VadConfig};
 
 #[async_trait::async_trait]
 pub trait Agent: Send + Sync {
@@ -42,6 +42,9 @@ pub enum VoiceCmd {
     PttStart,
     PttStop,
     PttCancel,
+    /// the key was tapped, not held: the capture ends by itself after a pause, and once
+    /// the answer is out the loop listens again
+    HandsFree,
     /// a typed turn (ctl); `speak` also reads the answer out
     Say {
         text: String,
@@ -82,6 +85,10 @@ pub struct VoiceLoopConfig {
     pub vad_min_speech: Duration,
     /// models are dropped after this long without a turn
     pub idle_unload: Duration,
+    /// the pause that ends a phrase nobody holds a key for; None: a second press does
+    pub auto_stop: Option<Duration>,
+    /// listen again after an answer, so that a talk needs one press (with `auto_stop`)
+    pub conversation: bool,
 }
 
 impl Default for VoiceLoopConfig {
@@ -92,6 +99,8 @@ impl Default for VoiceLoopConfig {
             vad: true,
             vad_min_speech: VadConfig::default().min_speech,
             idle_unload: Duration::from_secs(300),
+            auto_stop: Some(Duration::from_millis(1200)),
+            conversation: true,
         }
     }
 }
@@ -101,6 +110,13 @@ pub const UNHEARD: &str = "Didn't catch that";
 /// at most one "didn't catch that" popup per this window
 const UNHEARD_EVERY: Duration = Duration::from_secs(60);
 const PLAYBACK_POLL: Duration = Duration::from_millis(50);
+/// how long a capture nobody holds a key for waits for the first word
+const NO_SPEECH: Duration = Duration::from_secs(8);
+/// no capture is longer than this
+const MAX_CAPTURE: Duration = Duration::from_secs(60);
+/// the sound of listening, and the end of the answer when it listens again, are in the
+/// room at first: not a word of the person's
+const ECHO: usize = STT_RATE as usize * 4 / 10;
 
 pub struct VoiceLoop;
 
@@ -134,6 +150,7 @@ impl VoiceLoop {
             pending: None,
             last_unheard: None,
             unload_at: None,
+            listen_until: None,
             ev_tx,
         };
         tokio::spawn(state.run(rx, ev_rx));
@@ -163,6 +180,45 @@ struct Pending {
 struct Capture {
     handle: CaptureHandle,
     samples: Vec<f32>,
+    /// set for a tapped capture: it listens for the end of the phrase
+    end: Option<Endpoint>,
+    /// tapped rather than held, whether or not it ends by itself
+    tapped: bool,
+    /// the loop started it after an answer: silence is a fine reply
+    follow_up: bool,
+}
+
+impl Capture {
+    fn new(handle: CaptureHandle) -> Self {
+        Capture {
+            handle,
+            samples: Vec::new(),
+            end: None,
+            tapped: false,
+            follow_up: false,
+        }
+    }
+
+    /// more audio; true: the phrase is over, or nobody said anything
+    fn hear(&mut self, chunk: Vec<f32>) -> bool {
+        let from = ECHO.saturating_sub(self.samples.len()).min(chunk.len());
+        let done = self.end.as_mut().is_some_and(|e| {
+            e.feed(&chunk[from..]);
+            match e.heard() {
+                Heard::Nothing(t) => t >= NO_SPEECH,
+                Heard::Speaking => false,
+                Heard::Finished => true,
+            }
+        });
+        self.samples.extend(chunk);
+        done
+    }
+
+    fn silent(&self) -> bool {
+        self.end
+            .as_ref()
+            .is_some_and(|e| matches!(e.heard(), Heard::Nothing(_)))
+    }
 }
 
 enum Input {
@@ -176,6 +232,8 @@ enum Input {
 struct Turn {
     id: u64,
     task: JoinHandle<()>,
+    /// listen again when it is over
+    converse: bool,
     /// set under the lock together with stop_playback, so a sentence
     /// synthesized after a barge-in is never queued
     cancelled: Arc<Mutex<bool>>,
@@ -185,7 +243,8 @@ enum Ev {
     Phase(u64, VoicePhase),
     Pending(Option<Pending>),
     Unheard(u64),
-    Done(u64),
+    /// the turn is over; true: it said something the person may want to reply to
+    Done(u64, bool),
 }
 
 struct State {
@@ -197,6 +256,7 @@ struct State {
     pending: Option<Pending>,
     last_unheard: Option<Instant>,
     unload_at: Option<Instant>,
+    listen_until: Option<Instant>,
     ev_tx: mpsc::UnboundedSender<Ev>,
 }
 
@@ -208,6 +268,7 @@ impl State {
     ) {
         loop {
             let unload_at = self.unload_at;
+            let listen_until = self.listen_until.filter(|_| self.capture.is_some());
             tokio::select! {
                 cmd = cmds.recv() => match cmd {
                     Some(c) => self.on_cmd(c),
@@ -215,8 +276,8 @@ impl State {
                 },
                 chunk = next_chunk(&mut self.capture) => match chunk {
                     Some(c) => {
-                        if let Some(cap) = self.capture.as_mut() {
-                            cap.samples.extend(c);
+                        if self.capture.as_mut().is_some_and(|cap| cap.hear(c)) {
+                            self.stop_listening();
                         }
                     }
                     // the mic went away mid-capture: decode what we have
@@ -226,6 +287,7 @@ impl State {
                     }
                 },
                 Some(ev) = evs.recv() => self.on_ev(ev),
+                _ = sleep_until(listen_until) => self.stop_listening(),
                 _ = sleep_until(unload_at) => {
                     self.unload_at = None;
                     if self.turn.is_none() && self.capture.is_none() {
@@ -256,14 +318,10 @@ impl State {
             VoiceCmd::PttStop => self.stop_listening(),
             VoiceCmd::PttCancel => {
                 if self.capture.take().is_some() {
-                    self.unload_at = Some(Instant::now() + self.deps.cfg.idle_unload);
-                    self.set_phase(if self.pending.is_some() {
-                        VoicePhase::AwaitingConfirmation
-                    } else {
-                        VoicePhase::Idle
-                    });
+                    self.rest();
                 }
             }
+            VoiceCmd::HandsFree => self.hands_free(),
             VoiceCmd::Say { text, speak, reply } => {
                 if self.busy() {
                     let _ = reply.send(AgentReply::Failed(
@@ -288,6 +346,10 @@ impl State {
                 approve,
                 reply,
             } => {
+                // a click answers before the voice does
+                if self.pending.is_some() {
+                    self.capture = None;
+                }
                 if self.busy() {
                     let _ = reply.send(AgentReply::Failed(
                         "busy: another turn is in progress".into(),
@@ -311,6 +373,61 @@ impl State {
         self.capture.is_some() || self.turn.is_some()
     }
 
+    /// nothing is going on any more
+    fn rest(&mut self) {
+        self.unload_at = Some(Instant::now() + self.deps.cfg.idle_unload);
+        self.set_phase(if self.pending.is_some() {
+            VoicePhase::AwaitingConfirmation
+        } else {
+            VoicePhase::Idle
+        });
+    }
+
+    fn endpoint(&self) -> Option<Endpoint> {
+        let cfg = &self.deps.cfg;
+        cfg.auto_stop
+            .map(|pause| Endpoint::new(STT_RATE, pause, cfg.vad_min_speech))
+    }
+
+    fn hands_free(&mut self) {
+        let end = self.endpoint();
+        if let Some(cap) = self.capture.as_mut().filter(|c| !c.tapped) {
+            cap.tapped = true;
+            cap.end = end;
+            // what came in before the key was let go may already hold the whole phrase
+            let before = std::mem::take(&mut cap.samples);
+            if cap.hear(before) {
+                self.stop_listening();
+            }
+        }
+    }
+
+    fn listen(&mut self, cap: Capture) {
+        self.unload_at = None;
+        self.listen_until = Some(Instant::now() + MAX_CAPTURE);
+        self.capture = Some(cap);
+        self.set_phase(VoicePhase::Listening);
+    }
+
+    /// the answer is out: the person's turn, with no key pressed
+    fn listen_again(&mut self) {
+        match self.deps.audio.start_capture() {
+            Ok(handle) => {
+                let end = self.endpoint();
+                self.listen(Capture {
+                    end,
+                    tapped: true,
+                    follow_up: true,
+                    ..Capture::new(handle)
+                });
+            }
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "microphone unavailable, the talk is over");
+                self.rest();
+            }
+        }
+    }
+
     fn start_listening(&mut self) {
         match self.current() {
             VoicePhase::Listening | VoicePhase::Thinking => return,
@@ -323,13 +440,7 @@ impl State {
         }
         self.unload_at = None;
         match self.deps.audio.start_capture() {
-            Ok(handle) => {
-                self.capture = Some(Capture {
-                    handle,
-                    samples: Vec::new(),
-                });
-                self.set_phase(VoicePhase::Listening);
-            }
+            Ok(handle) => self.listen(Capture::new(handle)),
             Err(e) => {
                 warn!(error = %format!("{e:#}"), "microphone unavailable");
                 let msg = self.deps.phrases.mic_unavailable(&format!("{e:#}"));
@@ -344,6 +455,11 @@ impl State {
 
     fn stop_listening(&mut self) {
         if let Some(cap) = self.capture.take() {
+            if cap.follow_up && cap.silent() {
+                info!("nothing more was said, the talk is over");
+                self.rest();
+                return;
+            }
             self.begin(Input::Audio(cap), true, None);
         }
     }
@@ -372,17 +488,22 @@ impl State {
             cancelled: cancelled.clone(),
         };
         let pending = self.pending.clone();
+        let cfg = &self.deps.cfg;
+        let converse = cfg.conversation
+            && cfg.auto_stop.is_some()
+            && matches!(&input, Input::Audio(cap) if cap.tapped);
         self.set_phase(match input {
             Input::Announce(_) => VoicePhase::Speaking,
             _ => VoicePhase::Thinking,
         });
         let task = tokio::spawn(async move {
-            ctx.run(input, pending, speak, reply).await;
-            let _ = ctx.ev.send(Ev::Done(ctx.id));
+            let said = ctx.run(input, pending, speak, reply).await;
+            let _ = ctx.ev.send(Ev::Done(ctx.id, said));
         });
         self.turn = Some(Turn {
             id,
             task,
+            converse,
             cancelled,
         });
     }
@@ -403,14 +524,13 @@ impl State {
                     self.deps.notifier.notify("Vynkor", UNHEARD);
                 }
             }
-            Ev::Done(id) if live(id, self) => {
-                self.turn = None;
-                self.unload_at = Some(Instant::now() + self.deps.cfg.idle_unload);
-                self.set_phase(if self.pending.is_some() {
-                    VoicePhase::AwaitingConfirmation
+            Ev::Done(id, said) if live(id, self) => {
+                let converse = self.turn.take().is_some_and(|t| t.converse);
+                if converse && said {
+                    self.listen_again();
                 } else {
-                    VoicePhase::Idle
-                });
+                    self.rest();
+                }
             }
             _ => {}
         }
@@ -464,12 +584,12 @@ impl TurnCtx {
         pending: Option<Pending>,
         speak: bool,
         reply: Option<oneshot::Sender<AgentReply>>,
-    ) {
+    ) -> bool {
         let d = &self.deps;
         let answer = match input {
             Input::Announce(text) => {
                 self.speak(&text).await;
-                return;
+                return false;
             }
             Input::Text(text) => d.agent.typed_turn(&text).await,
             Input::Confirm(approve) => match &pending {
@@ -478,7 +598,7 @@ impl TurnCtx {
             },
             Input::Audio(cap) => {
                 let Some(text) = self.recognize(cap).await else {
-                    return;
+                    return false;
                 };
                 match pending {
                     Some(p) => match yes_no(&text) {
@@ -491,7 +611,7 @@ impl TurnCtx {
                                 ..p
                             })));
                             self.speak(&prompt).await;
-                            return;
+                            return true;
                         }
                         None => {
                             info!(heard = %text, "unclear confirmation again, declining");
@@ -503,7 +623,7 @@ impl TurnCtx {
             }
         };
         let (say, next) = match &answer {
-            AgentReply::Answer(t) => (t.clone(), None),
+            AgentReply::Answer(t) => (crate::plain_text(t), None),
             AgentReply::NeedsConfirmation { goal_id, tool } => (
                 d.phrases.confirm(tool),
                 Some(Pending {
@@ -522,6 +642,7 @@ impl TurnCtx {
             }
         };
         self.send(Ev::Pending(next));
+        let goes_on = !matches!(answer, AgentReply::Cancelled | AgentReply::Failed(_));
         if let Some(r) = reply {
             let _ = r.send(answer);
         }
@@ -533,11 +654,19 @@ impl TurnCtx {
                 d.notifier.notify("Vynkor", &say);
             }
         }
+        goes_on
     }
 
     /// None: nothing usable was heard (already reported)
     async fn recognize(&self, mut cap: Capture) -> Option<String> {
         let d = &self.deps;
+        let follow_up = cap.follow_up;
+        let unheard = || {
+            // after an answer nobody has to say anything
+            if !follow_up {
+                self.send(Ev::Unheard(self.id));
+            }
+        };
         cap.handle.stop();
         while let Some(c) = cap.handle.chunks.recv().await {
             cap.samples.extend(c);
@@ -545,7 +674,7 @@ impl TurnCtx {
         let heard = Duration::from_secs_f64(cap.samples.len() as f64 / STT_RATE as f64);
         if heard < d.cfg.min_audio {
             info!(?heard, "capture too short, skipping the turn");
-            self.send(Ev::Unheard(self.id));
+            unheard();
             return None;
         }
         if d.cfg.vad
@@ -558,7 +687,7 @@ impl TurnCtx {
             )
         {
             info!("no speech detected, skipping STT");
-            self.send(Ev::Unheard(self.id));
+            unheard();
             return None;
         }
         let (stt, lang, samples) = (d.stt.clone(), d.cfg.language.clone(), cap.samples);
@@ -573,7 +702,7 @@ impl TurnCtx {
         match text {
             Ok(t) if t.trim().is_empty() => {
                 info!("nothing recognised");
-                self.send(Ev::Unheard(self.id));
+                unheard();
                 None
             }
             Ok(t) => {

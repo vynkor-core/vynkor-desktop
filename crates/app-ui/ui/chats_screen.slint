@@ -159,11 +159,6 @@ export component ChatsScreen inherits Rectangle {
     callback cancel();
     callback resume(string, bool);
     callback delete-chat();
-    callback history();
-    property <bool> show-history: false;
-    in property <[string]> approval-rows;
-    in property <string> approval-note;
-    in property <bool> approval-loading;
 
     background: Theme.surface;
     property <bool> confirm-delete: false;
@@ -191,7 +186,7 @@ export component ChatsScreen inherits Rectangle {
                     spacing: 8px;
                     padding-left: 6px;
                     Text {
-                        text: root.show-history ? @tr("Approvals") : @tr("Chats");
+                        text: @tr("Chats");
                         color: Theme.on-surface;
                         font-family: Look.font-display;
                         font-weight: 500;
@@ -213,53 +208,13 @@ export component ChatsScreen inherits Rectangle {
                         fab := TouchArea {
                             clicked => {
                                 root.show-list = false;
-                                root.show-history = false;
                                 root.new-chat();
                             }
                             mouse-cursor: pointer;
                         }
                     }
                 }
-                HorizontalLayout {
-                    spacing: 6px;
-                    Pill {
-                        label: root.show-history ? @tr("Chats") : @tr("Agent approvals");
-                        filled: false;
-                        horizontal-stretch: 1;
-                        clicked => {
-                            root.show-history = !root.show-history;
-                            if root.show-history { root.history(); }
-                        }
-                    }
-                    if root.show-history: IconButton {
-                        icon: @image-url("icons/refresh.svg");
-                        clicked => { root.history(); }
-                    }
-                }
-                if root.show-history: VerticalLayout {
-                    spacing: 10px;
-                    Text {
-                        text: root.approval-loading ? @tr("Loading…") : root.approval-note;
-                        color: Theme.on-surface-variant;
-                        font-size: Look.text-small;
-                        wrap: word-wrap;
-                    }
-                    ListView {
-                        vertical-stretch: 1;
-                        for entry in root.approval-rows: VerticalLayout {
-                            padding-bottom: 8px;
-                            Rectangle {
-                                background: Theme.surface;
-                                border-radius: 18px;
-                                VerticalLayout {
-                                    padding: 14px;
-                                    Text { text: entry; wrap: word-wrap; color: Theme.on-surface; font-size: Look.text-small + 1px; }
-                                }
-                            }
-                        }
-                    }
-                }
-                if !root.show-history: VerticalLayout {
+                VerticalLayout {
                     spacing: 12px;
                 Rectangle {
                     height: 46px;

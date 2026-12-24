@@ -234,7 +234,10 @@ A mistake changes nothing. The error says `line:column: what is wrong`. When «T
 (`home.layout` is `center`, or `home.today` is `hidden`), `block_put`, `block_add` and
 `block_list` answer `"visible": false` with a `note` naming the key to change.
 
-Add the nine names to `AGENT_PLUGIN_ALLOWED_ACTIONS` in the agent's config.
+The app gives these actions to the agent by itself, and raises its `AGENT_PLUGIN_AI_MAX_TOKENS`
+to 4096 and `AGENT_PLUGIN_MAX_STEPS` to 10, which a block needs. Settings → Permissions turns
+them off. A ready-made block whose plugin is not installed is put on Home empty, and the reply
+says so (`missing_plugin`).
 A full reference config with every desktop action is in
 [`docs/config/agent.yaml`](config/agent.yaml).
 

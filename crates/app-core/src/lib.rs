@@ -1,5 +1,6 @@
 //! app-core as a library: the binary and the integration tests share it.
 
+pub mod access;
 pub mod account;
 pub mod agent_link;
 pub mod ai_setup;
