@@ -25,9 +25,9 @@ off too. Nothing about the computer is sent. From a terminal: `vynkor-desktop ct
   for the permissions again.
 - Anything else, such as a build from source, only says that there is a new version.
 
-The list holds the size and SHA-256 of each package and is signed with the Ed25519 key of the
-plugin store, which is not on any server. A list with another signature, a file that differs
-from it and an older version are refused.
+The list holds the size and SHA-256 of each package and is signed with an Ed25519 key of its
+own, which is on no server and not in CI; the plugin store has another one. A list with
+another signature, a file that differs from it and an older version are refused.
 
 To offer a release, publish the packages first (`packaging/publish-r2.sh`,
 `packaging/macos/publish-r2.sh`), then run `packaging/publish-updates.sh <packages>` with the

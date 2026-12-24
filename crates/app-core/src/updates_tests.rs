@@ -37,7 +37,7 @@ fn only_a_list_signed_for_updates_counts() {
     // nothing published for this kind of package
     assert_eq!(parse(&good, &public, origin, "other").unwrap(), None);
     // another key, and the same key's signature of a text without the purpose
-    assert!(parse(&good, STORE_KEY, origin, "k").is_err());
+    assert!(parse(&good, UPDATE_KEY, origin, "k").is_err());
     let payload = list(origin, "1.2.3", b"abc").to_string();
     let bare =
         json!({"signature": hex(pair().sign(payload.as_bytes()).as_ref()), "payload": payload});
@@ -52,6 +52,16 @@ fn only_a_list_signed_for_updates_counts() {
     assert!(parse(&elsewhere, &public, origin, "k").is_err());
     let odd = signed(&list(origin, "latest", b"abc"));
     assert!(parse(&odd, &public, origin, "k").is_err());
+}
+
+/// signed by `packaging/sign-updates.py` with the real key: the two halves fit
+#[test]
+fn the_pinned_key_accepts_a_list_from_the_signing_script() {
+    let list = include_bytes!("../testdata/updates-0.3.4.json");
+    for kind in ["linux-x86_64-appimage", "linux-x86_64-deb"] {
+        let r = parse(list, UPDATE_KEY, ORIGIN, kind).unwrap().unwrap();
+        assert_eq!(r.version, "0.3.4");
+    }
 }
 
 #[test]
