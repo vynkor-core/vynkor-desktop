@@ -20,8 +20,8 @@ const MAX_STEPS: &str = "AGENT_PLUGIN_MAX_STEPS";
 /// `block_put` carries a whole Slint file, and a smaller cap cuts it in half. Only what
 /// is written is paid for
 const BLOCK_TOKENS: u32 = 4096;
-/// guide, sources, put, a fix or two
-const BLOCK_STEPS: u32 = 10;
+/// guide, sources, presets, two or three blocks and a few fixes to each
+const BLOCK_STEPS: u32 = 20;
 
 /// plumbing for other plugins or for the app, not tools for the assistant
 const INTERNAL: [&str; 17] = [
