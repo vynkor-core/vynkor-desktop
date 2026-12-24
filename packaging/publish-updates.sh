@@ -6,13 +6,13 @@
 # Run it on the maintainer's computer after the packages are on dl.vynkor.win
 # (packaging/publish-r2.sh, packaging/macos/publish-r2.sh), with the same files.
 # Until then only new downloads get the new version. gpg asks for the
-# passphrase of the store key; the key never goes to CI.
-# Env: R2_* as publish-r2.sh; VYNKOR_SIGNING_KEY_GPG (~/.sign/vynkor_sign.gpg).
+# passphrase of the update key; the key never goes to CI, unlike the store's.
+# Env: R2_* as publish-r2.sh; VYNKOR_UPDATE_KEY_GPG (~/.sign/vynkor_update.gpg).
 # Needs rclone, curl, python3 with cryptography.
 set -euo pipefail
 [[ $# -gt 0 ]] || { sed -n '2,/^set/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 : "${R2_ACCOUNT_ID:?}" "${R2_ACCESS_KEY_ID:?}" "${R2_SECRET_ACCESS_KEY:?}"
-key=${VYNKOR_SIGNING_KEY_GPG:-$HOME/.sign/vynkor_sign.gpg}
+key=${VYNKOR_UPDATE_KEY_GPG:-$HOME/.sign/vynkor_update.gpg}
 [[ -f $key ]] || { echo "error: no encrypted key at $key" >&2; exit 1; }
 base=https://dl.vynkor.win/desktop
 here=$(cd "$(dirname "$0")" && pwd)

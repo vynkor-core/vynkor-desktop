@@ -2,8 +2,9 @@
 //! day, downloads the new version and installs it when the person says so.
 //! Nothing about this computer is sent.
 //!
-//! The list is signed with the key of the plugin store, which stays offline:
-//! whoever gets hold of the file storage still cannot hand out another program.
+//! The list is signed with a key of its own, which is on no server and not in
+//! CI (the plugin store's key is): whoever gets hold of the file storage or of
+//! the store's key still cannot hand out another program.
 
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -20,8 +21,8 @@ use tokio::sync::Notify;
 use tracing::{info, warn};
 
 const ORIGIN: &str = "https://dl.vynkor.win/desktop/";
-/// the public half of the store key, as in vynkor-plugins `scripts/sign-release.py`
-const STORE_KEY: &str = "6ee352d706eaf5b5114a1252fb76bb8a2bfbf177b0e4c8e9c21f73b9019083ee";
+/// the public half of the update key, as in `packaging/sign-updates.py`
+const UPDATE_KEY: &str = "958811eb84e171c630325874f48ab2e18e099f1d206301eb2be60c7f2edb35f1";
 /// goes before the signed text, so that no other signature of this key fits here
 const PURPOSE: &str = "vynkor-desktop-update-v1\n";
 const FIRST_LOOK: Duration = Duration::from_secs(30);
@@ -213,7 +214,7 @@ impl Updater {
             version: env!("CARGO_PKG_VERSION").into(),
             url: format!("{origin}updates.json"),
             origin,
-            key: test("VYNKOR_UPDATE_KEY", STORE_KEY),
+            key: test("VYNKOR_UPDATE_KEY", UPDATE_KEY),
             dir: data_dir.join("updates"),
             state: Mutex::new(State::Unknown),
             busy: tokio::sync::Mutex::new(()),

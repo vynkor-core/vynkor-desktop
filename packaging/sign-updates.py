@@ -8,7 +8,7 @@ Each file is a finished package, known by its name:
     Vynkor-<version>-macos-<arch>.zip
 Packages that are not named keep their entry from the live list, whose
 signature must be good. The format is read by crates/app-core/src/updates.rs.
-The hex Ed25519 seed of the store key is read from stdin and written nowhere.
+The hex Ed25519 seed of the update key is read from stdin and written nowhere.
 """
 
 import hashlib
@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 # as in crates/app-core/src/updates.rs
-STORE_KEY = "6ee352d706eaf5b5114a1252fb76bb8a2bfbf177b0e4c8e9c21f73b9019083ee"
+UPDATE_KEY = "958811eb84e171c630325874f48ab2e18e099f1d206301eb2be60c7f2edb35f1"
 PURPOSE = "vynkor-desktop-update-v1\n"
 BASE = "https://dl.vynkor.win/desktop"
 VERSION = r"(\d+\.\d+\.\d+)"
@@ -62,8 +62,8 @@ def main():
     key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(seed))
     public = key.public_key()
     raw = public.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-    if raw.hex() != STORE_KEY:
-        fail("this is not the store key, no app would accept the list")
+    if raw.hex() != UPDATE_KEY:
+        fail("this is not the update key, no app would accept the list")
 
     listed = {}
     if live.stat().st_size:
