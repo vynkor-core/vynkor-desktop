@@ -1,0 +1,54 @@
+import { Theme, Card, Head, Icons, Label, Caption, Divider } from "vynkor";
+
+// watched sites with a dot: accent answers, error color does not
+export component Block inherits Rectangle {
+    in property <[{url: string, up: string}]> sites;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> name;
+    in property <string> works;
+    in property <string> down;
+    in property <string> empty;
+    in property <string> nothing;
+
+    VerticalLayout {
+        spacing: 10px;
+        Head {
+            icon: Icons.language;
+            text: root.name;
+        }
+        if root.sites.length == 0: Caption {
+            text: root.loading ? "…" : root.error != "" ? root.nothing : root.empty;
+        }
+        for s[i] in root.sites: VerticalLayout {
+            spacing: 10px;
+            if i > 0: Divider { }
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: s.up == "true" ? Card.accent : s.up == "false" ? Theme.error : Card.line;
+                    }
+                }
+                Label {
+                    text: s.url;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                Caption {
+                    text: s.up == "true" ? root.works : s.up == "false" ? root.down : "";
+                    color: s.up == "false" ? Theme.error : Card.ink-soft;
+                    wrap: no-wrap;
+                    horizontal-stretch: 0;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

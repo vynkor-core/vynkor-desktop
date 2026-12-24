@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "min_app": "0.4.0",
+  "about": {
+    "en": "The next event and how long until it",
+    "ru": "Ближайшее событие и сколько до него осталось"
+  },
+  "sample": {
+    "en": {
+      "name": "Call with Ira about the trip",
+      "left": "in 25 min",
+      "when": "Wed, 10:00"
+    },
+    "ru": {
+      "name": "Созвон с Ирой о поездке",
+      "left": "через 25 мин",
+      "when": "Ср, 10:00"
+    }
+  }
+}

@@ -38,7 +38,11 @@ pub async fn run_status(
         let state = diagnose(role, &s, &host, &facts);
         match tracker.observe(Instant::now(), &state) {
             Some(Notify::Loss { title, body }) => platform.notify(&title, &body, true),
-            Some(Notify::Restored { body }) => platform.notify("Connection restored", &body, false),
+            Some(Notify::Restored { body }) => {
+                let title =
+                    blocks::lang::current().pick("Connection restored", "Связь восстановлена");
+                platform.notify(title, &body, false)
+            }
             None => {}
         }
         out.send_replace(state);
@@ -135,26 +139,37 @@ pub fn diagnose(role: AppRole, s: &BridgeStatus, host: &str, facts: &LocalFacts)
         transport,
         host: host.to_string(),
     };
+    let l = blocks::lang::current();
     if role == AppRole::Host {
-        return state(Health::Ok, "Host is running".into(), String::new(), None);
+        return state(
+            Health::Ok,
+            l.pick("Host is running", "Vynkor работает").into(),
+            String::new(),
+            None,
+        );
     }
     match s {
         BridgeStatus::Connected { transport } => state(
             Health::Ok,
-            format!("Connected to {host}"),
+            l.fill("Connected to {}", "Подключено к {}", host),
             String::new(),
             Some(*transport),
         ),
         BridgeStatus::Connecting { transport } => state(
             Health::Connecting,
-            "Connecting…".into(),
+            l.pick("Connecting…", "Подключение…").into(),
             String::new(),
             Some(*transport),
         ),
         BridgeStatus::Disabled => state(
             Health::Down,
-            "Bridge is not configured".into(),
-            "The config has no bridge section.".into(),
+            l.pick("Bridge is not configured", "Подключение не настроено")
+                .into(),
+            l.pick(
+                "The config has no bridge section.",
+                "В настройках нет раздела bridge.",
+            )
+            .into(),
             None,
         ),
         BridgeStatus::Failed { kind, detail, .. } => {
@@ -171,38 +186,66 @@ fn failure_copy(
     facts: &LocalFacts,
 ) -> (&'static str, String) {
     use BridgeFailure::*;
+    let l = blocks::lang::current();
     let network = matches!(kind, Unreachable | NoRoute | Timeout);
     if network && host_is_tailnet(host) && !facts.tailscale_up {
         return (
-            "Tailscale is not running",
-            format!("Host {host} is on your Tailscale network. Start Tailscale."),
+            l.pick("Tailscale is not running", "Tailscale не запущен"),
+            l.fill(
+                "Host {} is on your Tailscale network. Start Tailscale.",
+                "Компьютер {} в вашей сети Tailscale. Запустите Tailscale.",
+                host,
+            ),
         );
     }
     match kind {
         Unreachable => (
-            "Host unreachable",
-            format!("Cannot connect to {host}. Check that the host is on."),
+            l.pick("Host unreachable", "Компьютер недоступен"),
+            l.fill(
+                "Cannot connect to {}. Check that the host is on.",
+                "Нет связи с {}. Проверьте, что он включён.",
+                host,
+            ),
         ),
         NoRoute => (
-            "No network path to host",
-            format!("No route to {host}. Check the network or VPN."),
+            l.pick("No network path to host", "Нет пути до компьютера"),
+            l.fill(
+                "No route to {}. Check the network or VPN.",
+                "Нет маршрута до {}. Проверьте сеть или VPN.",
+                host,
+            ),
         ),
-        Timeout => ("Host not responding", format!("{host} stopped responding.")),
+        Timeout => (
+            l.pick("Host not responding", "Компьютер не отвечает"),
+            l.fill("{} stopped responding.", "{} перестал отвечать.", host),
+        ),
         Tls => (
-            "Host certificate mismatch",
-            format!(
-                "The certificate of {host} does not match the pinned one. Pair the device again."
+            l.pick("Host certificate mismatch", "Сертификат не совпадает"),
+            l.fill(
+                "The certificate of {} does not match the pinned one. Pair the device again.",
+                "Сертификат {} не совпадает с сохранённым. Привяжите устройство заново.",
+                host,
             ),
         ),
         Auth => (
-            "Host rejected this device",
-            "The secret or token is wrong. Pair the device again.".into(),
+            l.pick(
+                "Host rejected this device",
+                "Компьютер отклонил это устройство",
+            ),
+            l.pick(
+                "The secret or token is wrong. Pair the device again.",
+                "Неверный ключ. Привяжите устройство заново.",
+            )
+            .into(),
         ),
         Protocol => (
-            "Connection to host broken",
-            format!("Protocol error: {detail}"),
+            l.pick("Connection to host broken", "Связь прервалась"),
+            l.fill("Protocol error: {}", "Ошибка протокола: {}", detail),
         ),
-        Unsupported => ("Transport not supported", detail.to_string()),
+        Unsupported => (
+            l.pick("Transport not supported", "Способ связи не поддерживается"),
+            detail.to_string(),
+        ),
     }
 }
 

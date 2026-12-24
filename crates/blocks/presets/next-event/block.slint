@@ -1,0 +1,33 @@
+import { Look, Big, Label, Caption, Icons, Icon } from "vynkor";
+
+// one event, its countdown large
+export component Block inherits Rectangle {
+    in property <string> name;
+    in property <string> left;
+    in property <string> when;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> free;
+    in property <string> nothing;
+
+    VerticalLayout {
+        spacing: 6px;
+        if root.name == "": HorizontalLayout {
+            spacing: 10px;
+            Icon { source: Icons.event; }
+            Label { text: root.loading ? "…" : root.error != "" ? root.nothing : root.free; }
+        }
+        if root.name != "": Big {
+            text: root.left;
+            font-size: Look.text-title;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+        if root.name != "": Label {
+            text: root.name;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+        if root.name != "": Caption { text: root.when; }
+    }
+}

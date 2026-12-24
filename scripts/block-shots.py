@@ -25,7 +25,8 @@ WIDTH, HEIGHT = 1280, 900
 COL = (832 - 10, 70, 1252 + 10, HEIGHT - 20)
 
 PRESETS = ["clock", "day", "weather", "plans", "now-playing", "tasks",
-           "battery", "news", "shortcuts", "photo"]
+           "battery", "news", "shortcuts", "photo", "forecast", "next-event",
+           "notes", "computer", "sites"]
 DARK = ["weather", "plans", "now-playing", "tasks"]
 STYLES = ["plain", "tonal", "accent", "outline", "none"]
 

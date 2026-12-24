@@ -208,15 +208,22 @@ impl VoiceHandle {
                 let _ = tx.send(cmd).await;
             }
             None if start => {
+                let l = blocks::lang::current();
                 let why = match self.status() {
-                    VoiceStatus::Preparing(Some(p)) if p >= 100 => {
-                        "Voice models are unpacking".into()
+                    VoiceStatus::Preparing(Some(p)) if p >= 100 => l
+                        .pick("Voice models are unpacking", "Распаковываю модели голоса")
+                        .into(),
+                    VoiceStatus::Preparing(Some(p)) => l.fill(
+                        "Voice models are downloading ({}%)",
+                        "Скачиваю модели голоса ({}%)",
+                        &p.to_string(),
+                    ),
+                    VoiceStatus::Unavailable(e) => {
+                        l.fill("Voice is unavailable: {}", "Голос недоступен: {}", &e)
                     }
-                    VoiceStatus::Preparing(Some(p)) => {
-                        format!("Voice models are downloading ({p}%)")
-                    }
-                    VoiceStatus::Unavailable(e) => format!("Voice is unavailable: {e}"),
-                    _ => "Voice is still starting".into(),
+                    _ => l
+                        .pick("Voice is still starting", "Голос ещё запускается")
+                        .into(),
                 };
                 self.platform.notify("Vynkor", &why, false);
             }
@@ -359,7 +366,12 @@ pub fn start(
                     let e = format!("{e:#}");
                     warn!(error = %e, "voice unavailable");
                     if told.as_ref() != Some(&e) {
-                        platform.notify("Vynkor: voice unavailable", &e, true);
+                        platform.notify(
+                            blocks::lang::current()
+                                .pick("Vynkor: voice unavailable", "Vynkor: голос недоступен"),
+                            &e,
+                            true,
+                        );
                         told = Some(e.clone());
                     }
                     status_tx.send_replace(VoiceStatus::Unavailable(e));
@@ -680,7 +692,29 @@ struct PlatformNotifier(Arc<dyn Platform>);
 
 impl Notifier for PlatformNotifier {
     fn notify(&self, title: &str, body: &str) {
-        self.0.notify(title, body, title == ERROR_TITLE);
+        let error = title == ERROR_TITLE;
+        let l = blocks::lang::current();
+        let title = if error {
+            l.pick(ERROR_TITLE, "Vynkor: ошибка")
+        } else {
+            title
+        };
+        self.0.notify(title, &in_language(l, body), error);
+    }
+}
+
+/// the voice loop's own short notes, which it writes in English; an answer to
+/// read passes as it is
+fn in_language(l: blocks::lang::Lang, body: &str) -> String {
+    if l == blocks::lang::Lang::En {
+        return body.into();
+    }
+    if body == voice::voice_loop::UNHEARD {
+        return "Не расслышал".into();
+    }
+    match body.strip_prefix("That didn't work: ") {
+        Some(why) => format!("Не получилось: {why}"),
+        None => body.into(),
     }
 }
 
@@ -688,6 +722,19 @@ impl Notifier for PlatformNotifier {
 mod tests {
     use super::*;
     use crate::config::{SttModelType, TtsModelType};
+
+    #[test]
+    fn notes_of_the_voice_loop_in_russian() {
+        use blocks::lang::Lang;
+        let ru = |s: &str| in_language(Lang::Ru, s);
+        assert_eq!(ru(voice::voice_loop::UNHEARD), "Не расслышал");
+        assert_eq!(ru("That didn't work: no host"), "Не получилось: no host");
+        assert_eq!(ru("Sunny"), "Sunny");
+        assert_eq!(
+            in_language(Lang::En, "That didn't work: x"),
+            "That didn't work: x"
+        );
+    }
 
     #[test]
     fn a_held_key_toggles_once() {

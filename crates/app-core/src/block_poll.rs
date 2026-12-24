@@ -286,12 +286,12 @@ pub async fn press(
 }
 
 /// one round: call what is due, then the inputs of every block; `installed`: the ids of
-/// the plugins here
+/// the plugins here, None when that is not known
 pub async fn tick(
     poller: &std::sync::Mutex<Poller>,
     link: &crate::agent_link::AgentLink,
     files: &Files,
-    installed: &std::collections::HashSet<String>,
+    installed: Option<&std::collections::HashSet<String>>,
 ) -> Vec<(String, BlockInputs)> {
     let blocks: Vec<blocks::Block> = blocks::store::list(files)
         .into_iter()
@@ -325,7 +325,7 @@ pub async fn tick(
         .iter()
         .map(|b| {
             let inputs = BlockInputs {
-                missing: missing(&b.spec, installed),
+                missing: installed.map_or_else(String::new, |i| missing(&b.spec, i)),
                 ..p.values(&b.spec)
             };
             (b.id.clone(), inputs)

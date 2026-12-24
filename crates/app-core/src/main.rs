@@ -53,6 +53,14 @@ fn main() -> Result<()> {
         }
     }
 
+    // an app opened from Finder does not see what Homebrew installed (ffmpeg,
+    // pdftotext); nothing else runs yet, so the variable is safe to change
+    #[cfg(target_os = "macos")]
+    std::env::set_var(
+        "PATH",
+        with_homebrew(&std::env::var("PATH").unwrap_or_default()),
+    );
+
     let app = AppCli::parse_from(&argv);
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -62,6 +70,18 @@ fn main() -> Result<()> {
         .init();
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(dispatch(app))
+}
+
+/// `path` with the folders of Homebrew at the end, unless they are there
+#[cfg(any(target_os = "macos", test))]
+fn with_homebrew(path: &str) -> String {
+    let mut dirs: Vec<&str> = path.split(':').filter(|d| !d.is_empty()).collect();
+    for d in ["/usr/bin", "/bin", "/opt/homebrew/bin", "/usr/local/bin"] {
+        if !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    dirs.join(":")
 }
 
 async fn dispatch(app: AppCli) -> Result<()> {
@@ -440,10 +460,13 @@ async fn run_blocks(
             _ = changed.notified() => {}
         }
         blocks::lang::follow(&files);
+        platform::set_russian(blocks::lang::current() == blocks::lang::Lang::Ru);
         let installed = config::load(&main_config)
-            .map(|c| c.kernel.plugins.into_iter().map(|p| p.id).collect())
-            .unwrap_or_default();
-        for (id, inputs) in tick(&poller, &link, &files, &installed).await {
+            .ok()
+            // a client's widgets ask the host, whose plugins are not known here
+            .filter(|c| c.desktop.role == AppRole::Host)
+            .map(|c| c.kernel.plugins.into_iter().map(|p| p.id).collect());
+        for (id, inputs) in tick(&poller, &link, &files, installed.as_ref()).await {
             hub.publish(ipc_local::Event::BlockData {
                 id,
                 values: inputs.values,
@@ -721,8 +744,10 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
                 app_core::look_actions::handle(&files, action, params)?
             };
             app_core::block_actions::note_plugins(&files, action, params, &mut reply, &|id| {
-                config::load(&main_config)
-                    .is_ok_and(|c| c.kernel.plugins.iter().any(|p| p.id == id))
+                // unknown (a client, a broken file) is no reason to call it missing
+                config::load(&main_config).map_or(true, |c| {
+                    c.desktop.role == AppRole::Client || c.kernel.plugins.iter().any(|p| p.id == id)
+                })
             });
             if let Some(n) = notice {
                 let (e, undone) = match n {
@@ -789,6 +814,9 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         Some(Source::Host(link.clone()))
     };
 
+    // before the first status text and the first notification
+    blocks::lang::follow(&theme::look_change::Files::config());
+    platform::set_russian(blocks::lang::current() == blocks::lang::Lang::Ru);
     let mut tray = platform.tray_events();
     if let Some(e) = &cfg.local_error {
         platform.notify("Vynkor", e, true);
@@ -863,7 +891,12 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
             move |version| {
                 platform.notify(
                     "Vynkor",
-                    &format!("Vynkor {version} is ready. Open Vynkor to install it."),
+                    &blocks::lang::current()
+                        .pick(
+                            "Vynkor {} is ready. Open Vynkor to install it.",
+                            "Vynkor {} готов. Откройте Vynkor, чтобы установить.",
+                        )
+                        .replace("{}", version),
                     false,
                 )
             },
@@ -1001,7 +1034,11 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         warn!(error = %format!("{err:#}"), "restart failed");
         platform.notify(
             "Vynkor",
-            &format!("Vynkor could not restart: {err:#}"),
+            &blocks::lang::current().fill(
+                "Vynkor could not restart: {}",
+                "Vynkor не смог перезапуститься: {}",
+                &format!("{err:#}"),
+            ),
             true,
         );
         drop(platform);
@@ -1091,6 +1128,16 @@ async fn run_vyn(args: &[String], path: &std::path::Path) -> Result<()> {
 #[cfg(test)]
 mod start_error_tests {
     use super::*;
+
+    #[test]
+    fn homebrew_goes_last_and_once() {
+        let p = with_homebrew("/usr/bin:/bin:/usr/sbin");
+        assert_eq!(
+            p,
+            "/usr/bin:/bin:/usr/sbin:/opt/homebrew/bin:/usr/local/bin"
+        );
+        assert_eq!(with_homebrew(&p), p);
+    }
 
     #[test]
     fn a_restart_after_an_update_starts_the_new_program() {

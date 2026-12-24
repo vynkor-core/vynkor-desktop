@@ -48,7 +48,7 @@ impl ksni::Tray for VynTray {
             .into(),
             MenuItem::Separator,
             StandardItem {
-                label: "Open".into(),
+                label: crate::words("Open", "Открыть").into(),
                 activate: Box::new(|t: &mut Self| {
                     let _ = t.events.try_send(TrayEvent::Open);
                 }),
@@ -56,7 +56,7 @@ impl ksni::Tray for VynTray {
             }
             .into(),
             StandardItem {
-                label: "Quit".into(),
+                label: crate::words("Quit", "Выйти").into(),
                 activate: Box::new(|t: &mut Self| {
                     let _ = t.events.try_send(TrayEvent::Quit);
                 }),

@@ -13,6 +13,22 @@ mod macos;
 mod net;
 pub mod trigger;
 
+static RUSSIAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// the language of the tray menu
+pub fn set_russian(on: bool) {
+    RUSSIAN.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn words(en: &'static str, ru: &'static str) -> &'static str {
+    if RUSSIAN.load(std::sync::atomic::Ordering::Relaxed) {
+        ru
+    } else {
+        en
+    }
+}
+
 /// connection health as the tray shows it
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Health {

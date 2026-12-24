@@ -37,7 +37,7 @@ export component Block inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 Icon {
-                    source: root.known && root.code < 1 ? Icons.light-mode : root.known && root.code >= 95 ? Icons.bolt : Icons.cloud;
+                    source: root.known && root.code < 1 ? Icons.light-mode : !root.known || root.code < 50 ? Icons.cloud : root.code >= 95 ? Icons.bolt : (root.code >= 70 && root.code < 80) || root.code >= 85 ? Icons.ac-unit : Icons.rainy;
                     width: 40px;
                     height: 40px;
                 }

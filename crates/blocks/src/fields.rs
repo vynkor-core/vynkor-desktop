@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use chrono::{DateTime, TimeZone};
 
-use crate::spec::{FieldKind, TimeFormat};
+use crate::spec::{FieldKind, Item, TimeFormat};
 
 const MAX_ITEMS: usize = 50;
 const MAX_TEXT: usize = 2000;
@@ -89,26 +89,53 @@ where
         }),
         FieldKind::Time(f) => FieldValue::Text(time_text(v, f, &now)),
         FieldKind::Image => FieldValue::Text(image_path(v)),
-        FieldKind::List(item) => FieldValue::List(match v {
-            Some(Value::Array(rows)) => rows
-                .iter()
-                .take(MAX_ITEMS)
-                .map(|row| {
-                    item.iter()
-                        .map(|(name, it)| {
-                            let v = row.pointer(&it.path);
-                            let t = match &it.time {
-                                Some(f) => time_text(v, f, &now),
-                                None => text(v),
-                            };
-                            (name.clone(), t)
-                        })
-                        .collect()
-                })
-                .collect(),
-            _ => Vec::new(),
-        }),
+        FieldKind::List(item) => {
+            let turned = v.and_then(columns);
+            let rows = match (&turned, v) {
+                (Some(rows), _) => rows.as_slice(),
+                (None, Some(Value::Array(rows))) => rows.as_slice(),
+                _ => &[],
+            };
+            let value = |row: &Value, it: &Item| {
+                let v = row.pointer(&it.path);
+                match &it.time {
+                    Some(f) => time_text(v, f, &now),
+                    // `+ 0.0`: no "-0"
+                    None if it.round => match v.and_then(Value::as_f64) {
+                        Some(n) => format!("{}", n.round() + 0.0),
+                        None => text(v),
+                    },
+                    None => text(v),
+                }
+            };
+            FieldValue::List(
+                rows.iter()
+                    .take(MAX_ITEMS)
+                    .map(|row| {
+                        item.iter()
+                            .map(|(name, it)| (name.clone(), value(row, it)))
+                            .collect()
+                    })
+                    .collect(),
+            )
+        }
     }
+}
+
+/// an answer of columns (`{"time": [..], "max": [..]}`, as a forecast comes) as rows
+fn columns(v: &Value) -> Option<Vec<Value>> {
+    let cols: Vec<(&String, &Vec<Value>)> = v
+        .as_object()?
+        .iter()
+        .filter_map(|(k, c)| Some((k, c.as_array()?)))
+        .collect();
+    let len = cols.iter().map(|(_, c)| c.len()).max()?.min(MAX_ITEMS);
+    let row = |i: usize| {
+        cols.iter()
+            .filter_map(|(k, c)| Some(((*k).clone(), c.get(i)?.clone())))
+            .collect::<serde_json::Map<_, _>>()
+    };
+    Some((0..len).map(|i| Value::Object(row(i))).collect())
 }
 
 /// a moment: ms or s since 1970 (number or digits), RFC 3339, or a bare date
@@ -151,8 +178,10 @@ where
         TimeFormat::Pattern(p) => {
             use std::fmt::Write;
             let mut out = String::new();
-            // a bad pattern is refused when the spec is read; never panic here
-            match write!(out, "{}", t.format(p)) {
+            // names of days and months in the window's language; a bad pattern is
+            // refused when the spec is read; never panic here
+            let p = crate::lang::current().names(p, &t);
+            match write!(out, "{}", t.format(&p)) {
                 Ok(()) => out,
                 Err(_) => String::new(),
             }
@@ -218,6 +247,7 @@ mod tests {
                         Item {
                             path: b.to_string(),
                             time: None,
+                            round: false,
                         },
                     )
                 })
@@ -231,6 +261,29 @@ mod tests {
 
     fn pat(p: &str) -> FieldKind {
         FieldKind::Time(TimeFormat::Pattern(p.into()))
+    }
+
+    #[test]
+    fn columns_become_rows_and_numbers_lose_their_fraction() {
+        let item = |path: &str, round| Item {
+            path: path.into(),
+            time: None,
+            round,
+        };
+        let kind = FieldKind::List(BTreeMap::from([
+            ("hi".to_string(), item("/max", true)),
+            ("raw".to_string(), item("/max", false)),
+        ]));
+        let answer = serde_json::json!({"daily": {"max": [5.2, -0.4], "unit": "C"}});
+        let FieldValue::List(rows) = extract(&kind, &answer, "/daily") else {
+            panic!("not a list")
+        };
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            (rows[0]["hi"].as_str(), rows[0]["raw"].as_str()),
+            ("5", "5.2")
+        );
+        assert_eq!(rows[1]["hi"], "0");
     }
 
     #[test]
@@ -291,6 +344,7 @@ mod tests {
             Item {
                 path: "/summary".into(),
                 time: None,
+                round: false,
             },
         );
         k.insert(
@@ -298,6 +352,7 @@ mod tests {
             Item {
                 path: "/start_ms".into(),
                 time: Some(TimeFormat::Pattern("%H:%M".into())),
+                round: false,
             },
         );
         let ms = now().timestamp_millis() + 60 * 60_000;

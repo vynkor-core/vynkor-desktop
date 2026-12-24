@@ -259,7 +259,8 @@ impl ReviewWatch {
             }
             None => *self.seen.lock().unwrap_or_else(|e| e.into_inner()) = Some(id),
         }
-        (self.notifier)(NOTE_TITLE, NOTE_BODY);
+        let title = blocks::lang::current().pick(NOTE_TITLE, "Готов обзор истории");
+        (self.notifier)(title, NOTE_BODY);
     }
 }
 

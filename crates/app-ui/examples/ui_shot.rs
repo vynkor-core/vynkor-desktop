@@ -1162,7 +1162,8 @@ fn the_window_answers_clicks_and_keys() -> Result<()> {
     click(585., 395.);
     assert_eq!(decisions.borrow().len(), 1);
     advance(&software, &mut frame, width as usize, 500);
-    click(465., 395.);
+    // Deny stands between «Always allow» and «Allow once»
+    click(530., 395.);
     assert_eq!(
         decisions.borrow().last(),
         Some(&("voice", "v#2".into(), false))

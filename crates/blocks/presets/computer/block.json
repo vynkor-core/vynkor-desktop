@@ -1,0 +1,56 @@
+{
+  "title": {
+    "en": "Computer",
+    "ru": "Компьютер"
+  },
+  "sources": {
+    "m": {
+      "action": "metrics_latest",
+      "every": "1m"
+    },
+    "s": {
+      "action": "sys_info",
+      "every": "6h"
+    }
+  },
+  "fields": {
+    "memory": {
+      "from": "m",
+      "path": "/sample/mem_used_percent",
+      "type": "number"
+    },
+    "disk": {
+      "from": "m",
+      "path": "/sample/disk_used_percent",
+      "type": "number"
+    },
+    "at": {
+      "from": "m",
+      "path": "/sample/id",
+      "type": "text"
+    },
+    "host": {
+      "from": "s",
+      "path": "/hostname",
+      "type": "text"
+    }
+  },
+  "texts": {
+    "name": {
+      "en": "Computer",
+      "ru": "Компьютер"
+    },
+    "memory-is": {
+      "en": "Memory",
+      "ru": "Память"
+    },
+    "disk-is": {
+      "en": "Disk",
+      "ru": "Диск"
+    },
+    "nothing": {
+      "en": "No measurements yet",
+      "ru": "Замеров пока нет"
+    }
+  }
+}
