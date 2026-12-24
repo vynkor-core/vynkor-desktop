@@ -40,7 +40,7 @@ httparse = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 url = "2"
 # the plugin store: same registry, ledger and drop-ins as the `vynm` cli
-vynkor-manager = { git = "https://github.com/vynkor-core/vynkor-manager", rev = "5ccf599ab3ce80b404ab86194e5724cba1e72cbf" }
+vynkor-manager = { git = "https://github.com/vynkor-core/vynkor-manager", rev = "428746c03ef7d219705d8ba02e400bcbe943a039" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 tempfile.workspace = true
@@ -50,4 +50,4 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 axum = "0.8"
 axum-server = { version = "0.8", features = ["tls-rustls"] }
-zip = { version = "8", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }

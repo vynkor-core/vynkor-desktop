@@ -1,0 +1,9 @@
+# lets Vynkor put each plugin in a sandbox of its own (user namespaces), which
+# Ubuntu 23.10 and newer refuse to programs without a profile. It restricts nothing.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile vynkor-desktop /usr/bin/vynkor-desktop flags=(unconfined) {
+  userns,
+  include if exists <local/vynkor-desktop>
+}
