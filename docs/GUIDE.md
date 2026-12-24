@@ -20,7 +20,9 @@ off too. Nothing about the computer is sent. From a terminal: `vynkor-desktop ct
 `ctl update check`, `ctl update install`.
 
 - AppImage: the file is replaced where it lies.
-- .deb: `apt-get` installs the package; the system asks for the password (`pkexec`).
+- .deb: the system asks for the password (`pkexec`) and starts
+  `/usr/lib/vynkor-desktop/install-update` as root. It checks the signature, the version and
+  the package again on a copy only root can reach, then `apt-get` installs that copy.
 - macOS: `Vynkor.app` is replaced and opened again. Without an Apple certificate macOS then asks
   for the permissions again.
 - Anything else, such as a build from source, only says that there is a new version.

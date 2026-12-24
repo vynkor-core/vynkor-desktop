@@ -1,10 +1,6 @@
 //! The app updates itself. It looks at one signed file on dl.vynkor.win twice a
 //! day, downloads the new version and installs it when the person says so.
-//! Nothing about this computer is sent.
-//!
-//! The list is signed with a key of its own, which is on no server and not in
-//! CI (the plugin store's key is): whoever gets hold of the file storage or of
-//! the store's key still cannot hand out another program.
+//! Nothing about this computer is sent. The signed list is in `update-list`.
 
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -15,22 +11,14 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, ensure, Context};
 use ipc_local::Response;
-use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::json;
 use tokio::sync::Notify;
 use tracing::{info, warn};
+use update_list::{number, parse, Release, MAX_LIST, ORIGIN, UPDATE_KEY};
 
-const ORIGIN: &str = "https://dl.vynkor.win/desktop/";
-/// the public half of the update key, as in `packaging/sign-updates.py`
-const UPDATE_KEY: &str = "958811eb84e171c630325874f48ab2e18e099f1d206301eb2be60c7f2edb35f1";
-/// goes before the signed text, so that no other signature of this key fits here
-const PURPOSE: &str = "vynkor-desktop-update-v1\n";
 const FIRST_LOOK: Duration = Duration::from_secs(30);
 const EVERY: Duration = Duration::from_secs(12 * 60 * 60);
 const RETRY: Duration = Duration::from_secs(60 * 60);
-const MAX_LIST: usize = 64 * 1024;
-const MAX_FILE: u64 = 1024 * 1024 * 1024;
-
 /// how this copy of the app was installed
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Package {
@@ -91,74 +79,13 @@ impl Package {
     fn key(&self) -> String {
         let arch = std::env::consts::ARCH;
         match self {
-            Package::Deb => format!("linux-{arch}-deb"),
+            Package::Deb => update_list::deb_key(),
             _ if cfg!(target_os = "macos") => {
                 format!("macos-{}", if arch == "aarch64" { "arm64" } else { arch })
             }
             _ => format!("linux-{arch}-appimage"),
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-struct Release {
-    version: String,
-    url: String,
-    size: u64,
-    sha256: String,
-}
-
-fn number(version: &str) -> Option<(u64, u64, u64)> {
-    let mut parts = version.split('.').map(|p| p.parse().ok());
-    let v = (parts.next()??, parts.next()??, parts.next()??);
-    parts.next().is_none().then_some(v)
-}
-
-fn unhex(s: &str) -> Option<Vec<u8>> {
-    if !s.len().is_multiple_of(2) || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
-        .collect()
-}
-
-/// the entry `key` of the signed list; None when nothing was published for it
-fn parse(list: &[u8], pinned: &str, origin: &str, key: &str) -> anyhow::Result<Option<Release>> {
-    #[derive(Deserialize)]
-    struct Signed {
-        payload: String,
-        signature: String,
-    }
-    #[derive(Deserialize)]
-    struct List {
-        files: std::collections::HashMap<String, Value>,
-    }
-    let signed: Signed = serde_json::from_slice(list).context("the update list is damaged")?;
-    let (public, signature) = unhex(pinned)
-        .zip(unhex(&signed.signature))
-        .ok_or_else(|| anyhow!("the update list is not signed"))?;
-    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, public)
-        .verify(
-            format!("{PURPOSE}{}", signed.payload).as_bytes(),
-            &signature,
-        )
-        .map_err(|_| anyhow!("the update list has a wrong signature"))?;
-    let mut list: List =
-        serde_json::from_str(&signed.payload).context("the update list is damaged")?;
-    let Some(entry) = list.files.remove(key) else {
-        return Ok(None);
-    };
-    let release: Release = serde_json::from_value(entry).context("the update list is damaged")?;
-    ensure!(
-        number(&release.version).is_some()
-            && release.url.starts_with(origin)
-            && (1..=MAX_FILE).contains(&release.size)
-            && release.sha256.len() == 64,
-        "the update list is damaged"
-    );
-    Ok(Some(release))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -475,7 +402,7 @@ impl Updater {
             check(&file, &r)?;
             match package {
                 Package::AppImage(image) => replace_image(&file, &image).map(Some),
-                Package::Deb => install_deb(&file).map(Some),
+                Package::Deb => install_deb(&file, &r).map(Some),
                 Package::MacApp(app) => replace_mac_app(&file, &app).map(|()| None),
                 Package::Other => bail!("this copy of Vynkor cannot replace itself"),
             }
@@ -500,32 +427,8 @@ impl Updater {
 
 /// is this the file the list was signed for
 fn check(path: &Path, release: &Release) -> anyhow::Result<()> {
-    use std::io::Read;
     let mut file = std::fs::File::open(path)?;
-    ensure!(
-        file.metadata()?.len() == release.size,
-        "the download is not the signed file"
-    );
-    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
-    let mut buf = vec![0; 1 << 16];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hash.update(&buf[..n]);
-    }
-    let sum: String = hash
-        .finish()
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    ensure!(
-        sum.eq_ignore_ascii_case(&release.sha256),
-        "the download is not the signed file"
-    );
-    Ok(())
+    update_list::copy_checked(&mut file, &mut std::io::sink(), release)
 }
 
 /// the running copy keeps the old file open, so its name can go to the new one
@@ -545,17 +448,33 @@ fn replace_image(new: &Path, image: &Path) -> anyhow::Result<PathBuf> {
     Ok(image)
 }
 
-fn install_deb(file: &Path) -> anyhow::Result<PathBuf> {
-    let status = Command::new("pkexec")
-        .args(["/usr/bin/apt-get", "install", "-y"])
-        .arg(file)
-        .stdin(Stdio::null())
-        .status()
+const DEB_HELPER: &str = "/usr/lib/vynkor-desktop/install-update";
+
+/// The helper runs as root and checks the list and the package once more, on a
+/// copy of its own: other programs can write to our download folder.
+fn install_deb(file: &Path, release: &Release) -> anyhow::Result<PathBuf> {
+    let mut package = std::fs::File::open(file)?;
+    let mut helper = Command::new("pkexec")
+        .arg(DEB_HELPER)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .context("cannot ask for the password (pkexec)")?;
-    match status.code() {
+    // a refused password or a refused package closes the pipe: the exit code
+    // and the last line say more than the write error
+    if let Some(mut stdin) = helper.stdin.take() {
+        let _ = update_list::send(release, &mut package, &mut stdin);
+    }
+    let out = helper.wait_with_output()?;
+    match out.status.code() {
         Some(0) => Ok("/usr/bin/vynkor-desktop".into()),
         Some(126 | 127) => bail!("the installation was not allowed"),
-        _ => bail!("apt could not install the update"),
+        _ => {
+            let text = String::from_utf8_lossy(&out.stderr);
+            let why = text.lines().rfind(|l| !l.trim().is_empty());
+            bail!("{}", why.unwrap_or("the update was not installed").trim())
+        }
     }
 }
 

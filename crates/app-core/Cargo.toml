@@ -23,6 +23,7 @@ vynkor-ipc-local = { path = "../ipc-local" }
 vynkor-voice = { path = "../voice" }
 theme = { path = "../theme" }
 blocks = { path = "../blocks" }
+update-list = { path = "../update-list" }
 async-trait = "0.1"
 rusqlite = "0.41"
 rpassword = "7"

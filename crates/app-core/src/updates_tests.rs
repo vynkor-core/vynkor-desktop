@@ -1,5 +1,6 @@
 use super::*;
 use ring::signature::{Ed25519KeyPair, KeyPair};
+use serde_json::Value;
 use std::collections::HashMap;
 
 fn hex(b: &[u8]) -> String {
@@ -17,7 +18,7 @@ fn sha(b: &[u8]) -> String {
 fn signed(payload: &Value) -> Vec<u8> {
     let payload = payload.to_string();
     let signature = hex(pair()
-        .sign(format!("{PURPOSE}{payload}").as_bytes())
+        .sign(format!("{}{payload}", update_list::PURPOSE).as_bytes())
         .as_ref());
     serde_json::to_vec(&json!({"payload": payload, "signature": signature})).unwrap()
 }
@@ -25,52 +26,6 @@ fn signed(payload: &Value) -> Vec<u8> {
 fn list(origin: &str, version: &str, body: &[u8]) -> Value {
     json!({"files": {"k": {"version": version, "url": format!("{origin}a"),
         "size": body.len(), "sha256": sha(body)}}})
-}
-
-#[test]
-fn only_a_list_signed_for_updates_counts() {
-    let public = hex(pair().public_key().as_ref());
-    let origin = "https://x/desktop/";
-    let good = signed(&list(origin, "1.2.3", b"abc"));
-    let r = parse(&good, &public, origin, "k").unwrap().unwrap();
-    assert_eq!((r.version.as_str(), r.size), ("1.2.3", 3));
-    // nothing published for this kind of package
-    assert_eq!(parse(&good, &public, origin, "other").unwrap(), None);
-    // another key, and the same key's signature of a text without the purpose
-    assert!(parse(&good, UPDATE_KEY, origin, "k").is_err());
-    let payload = list(origin, "1.2.3", b"abc").to_string();
-    let bare =
-        json!({"signature": hex(pair().sign(payload.as_bytes()).as_ref()), "payload": payload});
-    assert!(parse(bare.to_string().as_bytes(), &public, origin, "k").is_err());
-    // changed after signing
-    let changed = String::from_utf8(good.clone())
-        .unwrap()
-        .replace("1.2.3", "9.2.3");
-    assert!(parse(changed.as_bytes(), &public, origin, "k").is_err());
-    // signed, but not from our address or not a version
-    let elsewhere = signed(&list("https://evil/", "1.2.3", b"abc"));
-    assert!(parse(&elsewhere, &public, origin, "k").is_err());
-    let odd = signed(&list(origin, "latest", b"abc"));
-    assert!(parse(&odd, &public, origin, "k").is_err());
-}
-
-/// signed by `packaging/sign-updates.py` with the real key: the two halves fit
-#[test]
-fn the_pinned_key_accepts_a_list_from_the_signing_script() {
-    let list = include_bytes!("../testdata/updates-0.3.4.json");
-    for kind in ["linux-x86_64-appimage", "linux-x86_64-deb"] {
-        let r = parse(list, UPDATE_KEY, ORIGIN, kind).unwrap().unwrap();
-        assert_eq!(r.version, "0.3.4");
-    }
-}
-
-#[test]
-fn versions_compare_as_numbers() {
-    assert!(number("0.3.10") > number("0.3.9"));
-    assert!(number("1.0.0") > number("0.99.99"));
-    for bad in ["", "1.2", "1.2.3.4", "1.2.x", "0.3.4~dev1"] {
-        assert_eq!(number(bad), None, "{bad}");
-    }
 }
 
 #[cfg(target_os = "linux")]
