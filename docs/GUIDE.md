@@ -102,10 +102,11 @@ hl.bind("SUPER + ALT + space", hl.dsp.global("io.github.vynkor_core.Vynkor:ptt")
 
 The window's Plugins screen lists the plugins of this computer and, in the client
 role, of the host, grouped by what they are for (`crates/app-ui/src/groups.rs`). A plugin
-that works sits on a scalloped shape, any other on a plain tile. The kernel starts every
-plugin that does not wait for a call, so one that is stopped, and was not stopped in this
-window, comes first under **Not running**. A plugin's page has its state, start, stop and
-restart, what it can do and may use, and the last 200 log lines. On the
+that works sits on a scalloped shape, any other on a plain tile. One that crashed or could
+not start comes first under **Not running**, with the reason. A plugin you stop stays off,
+also after a restart, until you start it; one that starts on demand still wakes when it is
+called. A plugin's page has its state, start, stop and restart, what it can do and may use,
+and the last 200 log lines. On the
 host it needs the grants `plugins.view`, `plugins.logs` and `plugins.control`
 (`vyn device grants <device_id> --add plugins.view`). The same from a terminal:
 

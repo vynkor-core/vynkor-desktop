@@ -92,8 +92,8 @@ component PluginTile inherits Rectangle {
                 overflow: elide;
             }
             Text {
-                text: root.item.kind == 3 ? root.item.state : root.item.description;
-                color: root.item.kind == 3 ? Theme.error : Theme.on-surface-variant;
+                text: root.item.alert || root.item.kind == 4 ? root.item.state : root.item.description;
+                color: root.item.alert ? Theme.error : Theme.on-surface-variant;
                 font-size: Look.text-small;
                 overflow: elide;
             }
@@ -196,22 +196,23 @@ component StatusPanel inherits Rectangle {
                 wrap: word-wrap;
             }
             Hint {
-                text: root.item.kind == 0 ? @tr("If you stop it, it starts again with Vynkor or when something needs it.")
+                text: root.item.kind == 0 ? @tr("If you stop it, it stays off until you start it or something needs it.")
                     : root.item.kind == 2 ? @tr("Starts by itself when the assistant needs it.")
-                    : root.item.alert ? @tr("It should be running. The log below may say why it is not.")
-                    : @tr("Starts again with Vynkor.");
+                    : root.item.alert ? @tr("It should be running. The log below may say more.")
+                    : root.item.kind == 4 ? @tr("It is not ready yet.")
+                    : @tr("It stays off until you start it.");
             }
         }
         if root.item.id != "": VerticalLayout {
             spacing: 8px;
-            Btn {
+            if root.item.kind != 4: Btn {
                 text: root.item.kind == 0 ? @tr("Restart") : @tr("Start");
                 filled: root.item.kind == 1 || root.item.kind == 3;
                 tonal: root.item.kind == 0 || root.item.kind == 2;
                 enabled: !root.item.busy;
                 clicked => { root.control(root.item.kind == 0 ? "restart" : "start"); }
             }
-            if root.item.kind == 0: Btn {
+            if root.item.kind == 0 || root.item.kind == 4: Btn {
                 text: @tr("Stop");
                 danger: true;
                 enabled: !root.item.busy;

@@ -225,7 +225,12 @@ fn sample_store(w: &AppWindow, empty: bool, view: i32) {
 }
 
 fn sample_plugins(w: &AppWindow) {
-    use app_ui::{groups, i18n::tr, plugins, store::plugin_copy};
+    use app_ui::{
+        groups,
+        i18n::{self, tr},
+        plugins,
+        store::plugin_copy,
+    };
     let row = |id: &str, state: &str, alert: bool| {
         let (name, about) = plugin_copy(id, "MQTT", "");
         PluginRowData {
@@ -240,7 +245,12 @@ fn sample_plugins(w: &AppWindow) {
             ..Default::default()
         }
     };
-    let broken = vec![row("email", "stopped", true)];
+    let mut email = row("email", "failed", true);
+    email.state = i18n::trf("Crashed with code {}", &[&1]).into();
+    let mut rss = row("rss", "starting", true);
+    let why = i18n::trf("Crashed ({})", &[&"SIGSEGV"]);
+    rss.state = i18n::trf("{}. Starting again", &[&why]).into();
+    let broken = vec![email, rss];
     let fine = vec![
         row("calendar", "running", false),
         row("notes", "stopped", false),

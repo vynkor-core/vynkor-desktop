@@ -7801,7 +7801,7 @@ dependencies = [
 [[package]]
 name = "vynkor"
 version = "0.1.16"
-source = "git+https://github.com/vynkor-core/vynkor?rev=637aca79cd825edb07bafef45f63b120ca53e8a4#637aca79cd825edb07bafef45f63b120ca53e8a4"
+source = "git+https://github.com/vynkor-core/vynkor?rev=6a0d5933bdd360004b68dec22cc6b902b635b758#6a0d5933bdd360004b68dec22cc6b902b635b758"
 dependencies = [
  "aes-gcm",
  "anyhow",

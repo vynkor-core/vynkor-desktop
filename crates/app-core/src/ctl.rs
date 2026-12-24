@@ -720,7 +720,7 @@ fn render_devices(rows: &[serde_json::Value], unreadable: u32) -> String {
     out.join("\n")
 }
 
-/// `id  state  device` per plugin
+/// `id  state  device` per plugin, and why it failed
 fn render_plugins(scope: &str, rows: &[serde_json::Value]) -> String {
     if rows.is_empty() {
         return format!("no plugins ({scope})");
@@ -728,8 +728,12 @@ fn render_plugins(scope: &str, rows: &[serde_json::Value]) -> String {
     let field = |r: &serde_json::Value, k: &str| printable(r[k].as_str().unwrap_or("?"));
     rows.iter()
         .map(|r| {
+            let why = match r["failure"]["message"].as_str() {
+                Some(message) => format!("  {}", printable(message)),
+                None => String::new(),
+            };
             format!(
-                "{}  {}  {}",
+                "{}  {}  {}{why}",
                 field(r, "id"),
                 field(r, "state"),
                 field(r, "device_id")

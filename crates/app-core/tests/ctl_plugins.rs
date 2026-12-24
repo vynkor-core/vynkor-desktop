@@ -24,6 +24,7 @@ fn row(id: &str, device: &str) -> PluginRow {
         state: "registered".into(),
         device_id: device.into(),
         permissions: vec![],
+        failure: None,
     }
 }
 
