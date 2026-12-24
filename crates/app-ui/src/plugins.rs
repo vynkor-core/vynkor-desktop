@@ -19,7 +19,8 @@ pub struct Row {
     pub description: String,
     pub version: String,
     pub permissions: Vec<String>,
-    pub actions: Vec<String>,
+    /// what it can do: the action's id and a sentence about it (may be empty)
+    pub actions: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +37,27 @@ pub struct Section {
     pub state: SectionState,
     /// plugin ids with a control request in flight
     pub busy: HashSet<String>,
+    /// stopped from this window: not a failure
+    pub stopped: HashSet<String>,
+}
+
+impl Section {
+    pub fn rows(&self) -> &[Row] {
+        match &self.state {
+            SectionState::Rows(rows) => rows,
+            _ => &[],
+        }
+    }
+
+    /// The kernel starts every plugin that does not wait for a call, and lists a
+    /// crashed one as plain «stopped». So one that nobody stopped here has a problem.
+    pub fn needs_attention(&self, row: &Row) -> bool {
+        match chip_kind(&row.state) {
+            FAILED => true,
+            STOPPED => row.state == "stopped" && !self.stopped.contains(&row.id),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,9 +104,27 @@ impl PluginsModel {
     }
 
     /// false when a request for this plugin is already running (a second click)
-    pub fn begin_control(&mut self, scope: &str, id: &str) -> bool {
-        self.section_mut(scope)
-            .is_some_and(|s| s.busy.insert(id.to_string()))
+    pub fn begin_control(&mut self, scope: &str, id: &str, action: &str) -> bool {
+        self.section_mut(scope).is_some_and(|s| {
+            let free = s.busy.insert(id.to_string());
+            if free && action == "stop" {
+                s.stopped.insert(id.to_string());
+            } else if free {
+                s.stopped.remove(id);
+            }
+            free
+        })
+    }
+
+    /// how many rows each filter shows, by its number
+    pub fn counts(&self) -> [usize; 4] {
+        let mut n = [0; 4];
+        for row in self.sections.iter().flat_map(Section::rows) {
+            for (filter, n) in n.iter_mut().enumerate() {
+                *n += usize::from(matches_filter(&row.state, filter as i32));
+            }
+        }
+        n
     }
 
     /// the control request ended; `true` = ask for the list again (the plugin's
@@ -110,6 +150,7 @@ fn section(scope: &'static str, title: &str) -> Section {
         title: title.to_string(),
         state: SectionState::Loading,
         busy: HashSet::new(),
+        stopped: HashSet::new(),
     }
 }
 
@@ -124,23 +165,54 @@ fn section_message(scope: &str, text: &str) -> String {
     text.to_string()
 }
 
-/// chip colour class: 0 running, 1 stopped, 2 lazy, 3 failed
+pub const STOPPED: i32 = 1;
+pub const FAILED: i32 = 3;
+
+/// 0 running, 1 stopped, 2 lazy, 3 failed
 pub fn chip_kind(state: &str) -> i32 {
     match state {
         "registered" | "running" => 0,
         "lazy" => 2,
-        s if s.contains("fail") || s.contains("error") => 3,
-        _ => 1,
+        s if s.contains("fail") || s.contains("error") => FAILED,
+        _ => STOPPED,
     }
 }
 
+/// 0 all, 1 running, 2 on demand, 3 not running
 pub fn matches_filter(state: &str, filter: i32) -> bool {
     match filter {
         1 => chip_kind(state) == 0,
         2 => chip_kind(state) == 2,
-        3 => matches!(chip_kind(state), 1 | 3),
+        3 => matches!(chip_kind(state), STOPPED | FAILED),
         _ => true,
     }
+}
+
+/// every word of `query` is in the name, the id or the description
+pub fn matches_query(row: &Row, query: &str) -> bool {
+    let (name, about) = crate::store::plugin_copy(&row.id, &row.name, &row.description);
+    let hay = format!("{} {} {name} {about}", row.id, row.name).to_lowercase();
+    query
+        .split_whitespace()
+        .all(|w| hay.contains(&w.to_lowercase()))
+}
+
+/// The usage lines of app-core as (label, value) for the details, in plain words.
+pub fn usage_facts(lines: &[String]) -> Vec<(String, String)> {
+    use crate::i18n::{tr, trf};
+    lines
+        .iter()
+        .filter_map(|line| {
+            let (key, value) = line.split_once(": ")?;
+            match key {
+                "Resident memory (MiB)" => Some((tr("Memory"), trf("{} MB", &[&value]))),
+                "Watchdog restarts" if value != "0" => {
+                    Some((tr("Restarts after a crash"), value.to_string()))
+                }
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 /// The kernel's state in words. Preserve the failure details.
@@ -156,6 +228,15 @@ pub fn chip_label(state: &str) -> String {
             None => s.to_string(),
         },
     }
+}
+
+/// the same, to stand on its own: «Starts when needed»
+pub fn state_line(state: &str) -> String {
+    let label = chip_label(state);
+    let mut c = label.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
 }
 
 pub fn list_request(scope: &str) -> Request {
@@ -217,15 +298,8 @@ pub fn rows_from(resp: std::io::Result<Response>) -> Result<Vec<Row>, String> {
                         .flatten()
                         .filter_map(|action| {
                             let name = action["name"].as_str()?;
-                            Some(
-                                match action["description"]
-                                    .as_str()
-                                    .filter(|text| !text.is_empty())
-                                {
-                                    Some(text) => format!("{name} — {text}"),
-                                    None => name.to_string(),
-                                },
-                            )
+                            let about = action["description"].as_str().unwrap_or_default();
+                            Some((name.to_string(), about.to_string()))
                         })
                         .collect(),
                 }
@@ -326,23 +400,76 @@ mod tests {
     #[test]
     fn busy_blocks_double_click() {
         let mut m = PluginsModel::new(false);
-        assert!(m.begin_control(LOCAL, "agent"));
-        assert!(!m.begin_control(LOCAL, "agent"), "second click is ignored");
-        assert!(m.begin_control(LOCAL, "chats"), "another plugin is free");
+        assert!(m.begin_control(LOCAL, "agent", "restart"));
+        assert!(
+            !m.begin_control(LOCAL, "agent", "restart"),
+            "second click is ignored"
+        );
+        assert!(
+            m.begin_control(LOCAL, "chats", "restart"),
+            "another plugin is free"
+        );
         m.finish_control(LOCAL, "agent", &Ok(()));
-        assert!(m.begin_control(LOCAL, "agent"));
-        assert!(!m.begin_control("nowhere", "x"));
+        assert!(m.begin_control(LOCAL, "agent", "restart"));
+        assert!(!m.begin_control("nowhere", "x", "restart"));
+    }
+
+    #[test]
+    fn a_plugin_nobody_stopped_needs_attention() {
+        let mut m = PluginsModel::new(false);
+        let row = |id: &str, state: &str| Row {
+            id: id.into(),
+            state: state.into(),
+            ..Row::default()
+        };
+        let list = vec![
+            row("agent", "registered"),
+            row("weather", "lazy"),
+            row("email", "stopped"),
+            row("notes", "stopped"),
+            row("home", "failed: exit 1"),
+        ];
+        assert!(m.begin_control(LOCAL, "notes", "stop"));
+        m.finish_control(LOCAL, "notes", &Ok(()));
+        m.apply_list(LOCAL, Ok(list));
+        let bad = |m: &PluginsModel| -> Vec<String> {
+            let s = &m.sections[0];
+            let rows = s.rows().iter().filter(|r| s.needs_attention(r));
+            rows.map(|r| r.id.clone()).collect()
+        };
+        assert_eq!(bad(&m), ["email", "home"]);
+        assert_eq!(m.counts(), [5, 1, 1, 3]);
+        // started again and gone again: this time nobody stopped it
+        assert!(m.begin_control(LOCAL, "notes", "start"));
+        assert_eq!(bad(&m), ["email", "notes", "home"]);
+    }
+
+    #[test]
+    fn search_and_usage_speak_plainly() {
+        let row = Row {
+            id: "rss".into(),
+            ..Row::default()
+        };
+        assert!(matches_query(&row, "NEWS feeds"));
+        assert!(matches_query(&row, ""));
+        assert!(!matches_query(&row, "calendar"));
+        let lines = [
+            "CPU time (s): 3.2".to_string(),
+            "Resident memory (MiB): 18.4".into(),
+            "Watchdog restarts: 0".into(),
+        ];
+        assert_eq!(usage_facts(&lines), [("Memory".into(), "18.4 MB".into())]);
     }
 
     #[test]
     fn control_success_triggers_refresh() {
         let mut m = PluginsModel::new(false);
         m.apply_list(LOCAL, Ok(rows()));
-        assert!(m.begin_control(LOCAL, "agent"));
+        assert!(m.begin_control(LOCAL, "agent", "restart"));
         assert!(m.finish_control(LOCAL, "agent", &Ok(())));
         assert!(m.sections[0].busy.is_empty());
         // a failed restart also refreshes: the plugin may have changed anyway
-        assert!(m.begin_control(LOCAL, "agent"));
+        assert!(m.begin_control(LOCAL, "agent", "restart"));
         assert!(m.finish_control(LOCAL, "agent", &Err("HTTP 422".into())));
         m.begin_refresh();
         assert_eq!(m.sections[0].state, SectionState::Loading);
@@ -363,6 +490,7 @@ mod tests {
         );
         assert_eq!(chip_kind("registered"), 0);
         assert_eq!(chip_label("registered"), "running");
+        assert_eq!(state_line("lazy"), "Starts when needed");
         assert_eq!(
             logs_request("host", "a"),
             Request::PluginLogs {

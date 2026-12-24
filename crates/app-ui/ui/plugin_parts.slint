@@ -1,0 +1,294 @@
+import { Theme } from "theme.slint";
+import { Look } from "look.slint";
+import { IconBtn } from "widgets.slint";
+import { Cookie } from "shell.slint";
+import { ScrollView } from "std-widgets.slint";
+
+// what the Plugins and the Store screens share
+
+export global PluginStyle {
+    // `group` is one of `groups.rs`
+    public pure function icon(slug: string, group: string) -> image {
+        if (slug == "email") { return @image-url("icons/mail.svg"); }
+        if (slug == "calendar") { return @image-url("icons/calendar_month.svg"); }
+        if (slug == "tasks") { return @image-url("icons/checklist.svg"); }
+        if (slug == "notes") { return @image-url("icons/sticky_note_2.svg"); }
+        if (slug == "contacts") { return @image-url("icons/person.svg"); }
+        if (slug == "telegram") { return @image-url("icons/send.svg"); }
+        if (slug == "telegram-bot") { return @image-url("icons/smart_toy.svg"); }
+        if (slug == "weather") { return @image-url("icons/cloud.svg"); }
+        if (slug == "rss") { return @image-url("icons/rss_feed.svg"); }
+        if (slug == "search") { return @image-url("icons/search.svg"); }
+        if (slug == "github") { return @image-url("icons/code.svg"); }
+        if (slug == "home") { return @image-url("icons/lightbulb.svg"); }
+        if (slug == "presence") { return @image-url("icons/sensors.svg"); }
+        if (slug == "mqtt") { return @image-url("icons/hub.svg"); }
+        if (slug == "media") { return @image-url("icons/play_arrow.svg"); }
+        if (slug == "library") { return @image-url("icons/photo_library.svg"); }
+        if (slug == "system") { return @image-url("icons/tune.svg"); }
+        if (slug == "launcher") { return @image-url("icons/bolt.svg"); }
+        if (slug == "window") { return @image-url("icons/window.svg"); }
+        if (slug == "filesystem") { return @image-url("icons/folder.svg"); }
+        if (slug == "clipboard") { return @image-url("icons/content_paste.svg"); }
+        if (slug == "browser") { return @image-url("icons/language.svg"); }
+        if (slug == "connectivity") { return @image-url("icons/wifi.svg"); }
+        if (slug == "hotkey") { return @image-url("icons/keyboard_command_key.svg"); }
+        if (slug == "input") { return @image-url("icons/keyboard.svg"); }
+        if (slug == "a11y") { return @image-url("icons/touch_app.svg"); }
+        if (slug == "capture") { return @image-url("icons/screenshot_monitor.svg"); }
+        if (slug == "notify") { return @image-url("icons/notifications.svg"); }
+        if (slug == "metrics") { return @image-url("icons/monitoring.svg"); }
+        if (slug == "uptime") { return @image-url("icons/network_ping.svg"); }
+        if (slug == "cloud-sync") { return @image-url("icons/backup.svg"); }
+        if (slug == "ai") { return @image-url("icons/neurology.svg"); }
+        if (slug == "agent") { return @image-url("icons/smart_toy.svg"); }
+        if (slug == "speech" || slug == "tts") { return @image-url("icons/record_voice_over.svg"); }
+        if (slug == "daemon") { return @image-url("icons/graphic_eq.svg"); }
+        if (slug == "automations") { return @image-url("icons/account_tree.svg"); }
+        if (slug == "scheduler") { return @image-url("icons/schedule.svg"); }
+        if (slug == "indexer") { return @image-url("icons/manage_search.svg"); }
+        if (slug == "chats") { return @image-url("icons/chat.svg"); }
+        if (slug == "database" || slug == "vector-db") { return @image-url("icons/database.svg"); }
+        if (slug == "secrets") { return @image-url("icons/key.svg"); }
+        if (slug == "network") { return @image-url("icons/lan.svg"); }
+        if (slug == "mic" || slug == "stt") { return @image-url("icons/mic.svg"); }
+        if (slug == "sound") { return @image-url("icons/volume_up.svg"); }
+        if (slug == "sync" || slug == "sync-client") { return @image-url("icons/sync.svg"); }
+        if (group == "everyday") { return @image-url("icons/calendar_month.svg"); }
+        if (group == "home") { return @image-url("icons/lightbulb.svg"); }
+        if (group == "computer") { return @image-url("icons/computer.svg"); }
+        if (group == "assistant") { return @image-url("icons/bolt.svg"); }
+        return @image-url("icons/extension.svg");
+    }
+    public pure function fill(group: string) -> color {
+        return group == "assistant" ? Theme.primary
+            : group == "home" ? Theme.tertiary-container
+            : group == "everyday" ? Theme.primary-container
+            : Theme.surface-container-highest;
+    }
+    public pure function ink(group: string) -> color {
+        return group == "assistant" ? Theme.on-primary
+            : group == "home" ? Theme.on-tertiary-container
+            : group == "everyday" ? Theme.on-primary-container
+            : Theme.on-surface;
+    }
+}
+
+// A plugin that works sits on the scalloped shape of the orb; one that does not, on a
+// plain tile. The color is its group's.
+export component PluginIcon inherits Rectangle {
+    in property <string> slug;
+    in property <string> group;
+    in property <bool> alive;
+    in property <bool> failed;
+    // not alive, and that is what the picture should say
+    in property <bool> quiet;
+    property <color> fill: root.failed ? Theme.error.with-alpha(0.14)
+        : root.quiet && !root.alive ? Theme.surface-container-high : PluginStyle.fill(root.group);
+    width: 44px;
+    height: self.width;
+    if root.alive: Cookie {
+        width: parent.width;
+        height: parent.height;
+        fill: root.fill;
+    }
+    if !root.alive: Rectangle {
+        x: parent.width * 0.04;
+        y: self.x;
+        width: parent.width * 0.92;
+        height: self.width;
+        border-radius: min(Look.r-tile, self.width * 0.32);
+        background: root.fill;
+    }
+    Image {
+        source: PluginStyle.icon(root.slug, root.group);
+        width: parent.width * 0.5;
+        height: self.width;
+        colorize: root.failed ? Theme.error
+            : root.quiet && !root.alive ? Theme.on-surface-variant : PluginStyle.ink(root.group);
+    }
+}
+
+// the name of a group of plugins and, when there is something to say, a line about it
+export component GroupTitle inherits VerticalLayout {
+    in property <string> title;
+    in property <string> hint;
+    in property <bool> alert;
+    spacing: 3px;
+    Text {
+        text: root.title;
+        color: root.alert ? Theme.error : Theme.on-surface;
+        font-family: Look.font-display;
+        font-size: Look.text-body + 1px;
+        font-weight: 500;
+        overflow: elide;
+    }
+    if root.hint != "": Text {
+        text: root.hint;
+        color: Theme.on-surface-variant;
+        font-size: Look.text-small;
+        wrap: word-wrap;
+    }
+}
+
+export component DetailSection inherits VerticalLayout {
+    in property <string> title;
+    spacing: 10px;
+    alignment: start;
+    Text {
+        text: root.title;
+        color: Theme.on-surface;
+        font-family: Look.font-display;
+        font-size: Look.text-body + 1px;
+        font-weight: 500;
+        wrap: word-wrap;
+    }
+    @children
+}
+
+export component DetailText inherits Text {
+    color: Theme.on-surface-variant;
+    font-size: Look.text-body - 1px;
+    wrap: word-wrap;
+}
+
+// «Memory   18.4 MB»
+export component Fact inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 12px;
+    Text {
+        text: root.label;
+        color: Theme.on-surface-variant;
+        font-size: Look.text-small;
+        horizontal-stretch: 1;
+        wrap: word-wrap;
+    }
+    Text {
+        text: root.value;
+        color: Theme.on-surface;
+        font-size: Look.text-small;
+        font-weight: 600;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+// what a plugin may do, one line each
+export component PermissionList inherits VerticalLayout {
+    in property <[string]> permissions;
+    in property <string> none;
+    spacing: 8px;
+    if root.permissions.length == 0: DetailText { text: root.none; }
+    for permission in root.permissions: HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 1px;
+            Image {
+                source: @image-url("icons/check.svg");
+                width: 17px;
+                height: 17px;
+                colorize: Theme.primary;
+            }
+        }
+        DetailText { text: permission; horizontal-stretch: 1; }
+    }
+}
+
+// the page of one plugin: the way back, who it is, then what the screen adds
+export component PluginPage inherits Rectangle {
+    in property <string> slug;
+    in property <string> group;
+    in property <bool> alive;
+    in property <bool> failed;
+    in property <string> back-label;
+    in property <string> name;
+    in property <string> about;
+    callback back();
+    background: Theme.surface;
+
+    ScrollView {
+        VerticalLayout {
+            padding: root.width >= 730px ? 28px : 18px;
+            padding-top: 20px;
+            padding-bottom: 36px;
+            spacing: 24px;
+            alignment: start;
+            HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    width: way.preferred-width;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: back-area.has-hover || back-keys.has-focus ? Theme.surface-container-high : transparent;
+                    animate background { duration: Look.anim; }
+                    accessible-role: button;
+                    accessible-label: root.back-label;
+                    accessible-action-default => { root.back(); }
+                    back-keys := FocusScope {
+                        focus-on-click: false;
+                        key-pressed(event) => {
+                            if (event.text == Key.Return || event.text == " ") {
+                                root.back();
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
+                    way := HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 16px;
+                        spacing: 8px;
+                        Image {
+                            source: @image-url("icons/arrow_back.svg");
+                            width: 20px;
+                            height: 20px;
+                            y: (parent.height - self.height) / 2;
+                            colorize: Theme.on-surface-variant;
+                        }
+                        Text {
+                            text: root.back-label;
+                            color: Theme.on-surface-variant;
+                            font-size: Look.text-small + 1px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                    }
+                    back-area := TouchArea { mouse-cursor: pointer; clicked => { root.back(); } }
+                }
+            }
+            HorizontalLayout {
+                spacing: 18px;
+                VerticalLayout {
+                    alignment: start;
+                    PluginIcon {
+                        width: 72px;
+                        slug: root.slug;
+                        group: root.group;
+                        alive: root.alive;
+                        failed: root.failed;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 6px;
+                    Text {
+                        text: root.name;
+                        font-family: Look.font-display;
+                        font-size: Look.text-title + 2px;
+                        font-weight: 500;
+                        color: Theme.on-surface;
+                        wrap: word-wrap;
+                    }
+                    if root.about != "": DetailText {
+                        text: root.about;
+                        font-size: Look.text-body;
+                    }
+                }
+            }
+            @children
+        }
+    }
+}

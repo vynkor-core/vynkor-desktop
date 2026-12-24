@@ -5,6 +5,7 @@ pub mod account;
 pub mod blocks_view;
 pub mod chats;
 pub mod devices;
+pub mod groups;
 pub mod home;
 pub mod humanize;
 pub mod i18n;

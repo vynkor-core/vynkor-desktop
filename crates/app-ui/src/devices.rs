@@ -53,6 +53,19 @@ impl DeviceRow {
     }
 }
 
+/// a grant as the permissions dialog names it; an unknown one as it is
+pub fn grant_label(grant: &str) -> String {
+    use crate::i18n::tr;
+    match grant {
+        "plugins.view" => tr("View plugins"),
+        "plugins.logs" => tr("Read plugin logs"),
+        "plugins.control" => tr("Start and stop plugins"),
+        "plugins.install" => tr("Install plugins (reserved)"),
+        "devices.manage" => tr("Manage devices"),
+        other => other.to_string(),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ticket {
     pub id: String,
@@ -552,6 +565,13 @@ mod tests {
             unreadable: 0,
         });
         assert_eq!(m.unreadable_text(), "");
+    }
+
+    #[test]
+    fn every_grant_has_a_name_in_words() {
+        for g in GRANTS {
+            assert_ne!(grant_label(g), g);
+        }
     }
 
     #[test]

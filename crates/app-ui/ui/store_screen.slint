@@ -1,19 +1,18 @@
-import { CatalogStyle, DetailSection, DetailText } from "plugin_detail.slint";
+import { PluginIcon, PluginPage, GroupTitle, DetailSection, DetailText, Fact, PermissionList } from "plugin_parts.slint";
 import { Theme } from "theme.slint";
 import { Look } from "look.slint";
-import { Btn, Hint, IconBtn, Notice, Scrim } from "widgets.slint";
-
-import { ScrollView } from "std-widgets.slint";
+import { Btn, Hint, IconBtn, Notice, ScreenHeader, Scrim, Scroller, SearchField, Segments } from "widgets.slint";
 
 export struct StoreItemData {
     slug: string,
+    // one of `groups.rs`
+    group: string,
     name: string,
     description: string,
     summary: string,
     category: string,
-    category-id: string,
     version: string,
-    // "" for stable, else beta/deprecated
+    // "" for stable, else beta, experimental or deprecated
     status: string,
     // what is installed, in words; empty when nothing is
     state: string,
@@ -22,10 +21,14 @@ export struct StoreItemData {
     // install, update or remove: the button's style
     action-kind: string,
     busy: bool,
-
 }
 
-export struct StoreCategory {
+export struct StoreSectionData {
+    title: string,
+    items: [StoreItemData],
+}
+
+export struct StoreGroup {
     key: string,
     label: string,
     count: int,
@@ -33,13 +36,15 @@ export struct StoreCategory {
 
 export global StoreState {
     in property <string> scenario-hint;
-    in property <[StoreItemData]> items;
+    in property <[StoreSectionData]> sections;
     in property <StoreItemData> detail;
-    in property <[StoreCategory]> categories;
-    in property <[string]> tags;
+    in property <[StoreGroup]> groups;
     in property <[string]> permissions;
-    in property <[string]> versions;
-    in property <string> category;
+    in property <string> group;
+    // 0 catalog, 1 installed, 2 updates
+    in-out property <int> view;
+    // the size of each view
+    in property <[int]> counts;
     in-out property <string> query;
     // 0 loading, 1 list, 2 nothing loaded (see error)
     in property <int> phase;
@@ -47,14 +52,16 @@ export global StoreState {
     in property <string> error;
     in property <string> notice;
     in property <bool> restart-needed;
-    in property <int> total;
+    // base plugins that are not installed
+    in property <int> base-missing;
     // consent dialog: open when the name is set
     in property <string> consent-name;
     in property <[string]> consent-permissions;
     // removal dialog: open when the name is set
     in property <string> remove-name;
     callback search(string);
-    callback pick-category(string);
+    callback pick-group(string);
+    callback pick-view(int);
     callback refresh();
     callback press(string);
     callback select(string);
@@ -63,61 +70,50 @@ export global StoreState {
     callback cancel-dialog();
     callback install-base();
     callback restart();
+
+    public pure function badge(status: string) -> string {
+        return status == "beta" ? @tr("Beta") : status == "experimental" ? @tr("Experimental")
+            : status == "deprecated" ? @tr("Replaced") : "";
+    }
 }
 
-component CatalogChip inherits Rectangle {
+component GroupChip inherits Rectangle {
     in property <string> text;
-    in property <image> icon;
     in property <string> count;
     in property <bool> selected;
-    in property <bool> interactive;
-    in property <bool> warm;
     callback clicked();
-
     width: content.preferred-width;
-    height: (root.interactive ? 38px : 29px) + max(0px, Look.text-small - 13px);
+    height: 36px + max(0px, Look.text-small - 13px);
     border-radius: self.height / 2;
-    background: root.selected ? Theme.primary
-        : root.warm ? Theme.tertiary-container
-        : root.interactive && hit.has-hover ? Theme.primary-container : Theme.surface-container-low;
+    background: root.selected ? Theme.primary : hit.has-hover ? Theme.surface-container-high : transparent;
+    border-width: root.selected && !keys.has-focus ? 0px : keys.has-focus ? 2px : 1px;
+    border-color: keys.has-focus ? Theme.tertiary : Theme.outline-variant;
     animate background { duration: Look.anim; }
-
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
     content := HorizontalLayout {
-        padding-left: root.interactive ? 14px : 10px;
-        padding-right: root.interactive ? 14px : 10px;
+        padding-left: 14px;
+        padding-right: 14px;
         spacing: 7px;
-        if root.icon.width > 0: Image {
-            source: root.icon;
-            width: 15px;
-            height: 15px;
-            y: (parent.height - self.height) / 2;
-            colorize: root.selected ? Theme.on-primary : Theme.primary;
-        }
         Text {
             text: root.text;
-            font-size: root.interactive ? Look.text-small + 1px : Look.text-caption;
-            font-weight: 600;
-            color: root.selected ? Theme.on-primary : root.warm ? Theme.on-tertiary-container : Theme.on-surface;
+            font-size: Look.text-small + 1px;
+            font-weight: 500;
+            color: root.selected ? Theme.on-primary : Theme.on-surface;
             vertical-alignment: center;
         }
-        if root.count != "": Text {
+        Text {
             text: root.count;
             font-size: Look.text-caption;
             color: root.selected ? Theme.on-primary : Theme.on-surface-variant;
             vertical-alignment: center;
         }
     }
-    hit := TouchArea {
-        enabled: root.interactive;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    if root.interactive: FocusScope {
-        // Keep the keyboard target from consuming the press meant for the chip's TouchArea.
+    keys := FocusScope {
+        // must not consume the press meant for the TouchArea
         focus-on-click: false;
-        accessible-role: button;
-        accessible-label: root.text;
-        accessible-action-default => { root.clicked(); }
         key-pressed(event) => {
             if (event.text == Key.Return || event.text == " ") {
                 root.clicked();
@@ -126,36 +122,37 @@ component CatalogChip inherits Rectangle {
             return reject;
         }
     }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-component CatalogIcon inherits Rectangle {
-    in property <image> icon;
-    in property <bool> accent;
-    border-radius: min(self.width / 2, root.accent ? Look.r-card : Look.r-tile);
-    animate border-radius { duration: Look.anim; easing: ease-out; }
-    background: root.accent ? Theme.primary : Theme.primary-container;
-    animate background { duration: Look.anim; }
-    Image {
-        source: root.icon;
-        width: parent.width * 0.5;
-        height: self.width;
-        colorize: root.accent ? Theme.on-primary : Theme.on-primary-container;
+component Badge inherits Rectangle {
+    in property <string> text;
+    width: t.preferred-width + 14px;
+    height: t.preferred-height + 4px;
+    border-radius: self.height / 2;
+    background: Theme.tertiary-container;
+    t := Text {
+        text: root.text;
+        font-size: Look.text-caption - 0.5px;
+        font-weight: 600;
+        color: Theme.on-tertiary-container;
     }
 }
 
 component StoreCard inherits Rectangle {
     in property <StoreItemData> item;
     callback open();
+    callback press();
     border-radius: Look.r-card;
-    background: hit.pressed ? Theme.secondary-container : hit.has-hover || keys.has-focus ? Theme.surface-container-high : Theme.surface-container-low;
-    border-width: keys.has-focus ? 1px : 0px;
+    background: hit.pressed ? Theme.secondary-container
+        : hit.has-hover || keys.has-focus ? Theme.surface-container-high : Theme.surface-container-low;
+    border-width: keys.has-focus ? 2px : 0px;
     border-color: Theme.primary;
     animate background { duration: Look.anim; }
     accessible-role: button;
     accessible-label: root.item.name;
     accessible-description: root.item.summary;
     accessible-action-default => { root.open(); }
-
     keys := FocusScope {
         focus-on-click: false;
         key-pressed(event) => {
@@ -167,295 +164,221 @@ component StoreCard inherits Rectangle {
         }
     }
     hit := TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
-    CatalogIcon {
+    PluginIcon {
         x: 16px;
-        y: hit.pressed ? 17px : hit.has-hover ? 13px : 16px;
-        animate y { duration: Look.anim * 1.25; easing: cubic-bezier(0.2, 0, 0, 1); }
-        width: 46px;
-        height: 46px;
-        icon: CatalogStyle.icon(root.item.slug, root.item.category-id);
-        accent: hit.has-hover || keys.has-focus;
+        y: 16px;
+        width: 48px;
+        slug: root.item.slug;
+        group: root.item.group;
+        alive: root.item.action-kind != "install";
     }
     VerticalLayout {
-        x: 75px;
-        y: 14px;
-        width: parent.width - self.x - 15px;
-        height: parent.height - 26px;
-        alignment: start;
-        spacing: 5px;
-        Text {
-            text: root.item.name;
-            font-size: Look.text-body + 2px;
-            font-weight: 700;
-            color: hit.has-hover || keys.has-focus ? Theme.primary : Theme.on-surface;
-            overflow: elide;
-            horizontal-stretch: 1;
+        x: 78px;
+        y: 0;
+        width: parent.width - self.x;
+        height: parent.height;
+        padding-top: 15px;
+        padding-right: 14px;
+        padding-bottom: 12px;
+        spacing: 3px;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            Text {
+                text: root.item.name;
+                font-size: Look.text-body + 1px;
+                font-weight: 600;
+                color: Theme.on-surface;
+                overflow: elide;
+            }
+            if StoreState.badge(root.item.status) != "": VerticalLayout {
+                alignment: center;
+                Badge { text: StoreState.badge(root.item.status); }
+            }
         }
         Text {
             text: root.item.summary;
-            font-size: Look.text-small + 1px;
+            font-size: Look.text-small;
             color: Theme.on-surface-variant;
             wrap: word-wrap;
             overflow: elide;
-            horizontal-stretch: 1;
-            height: (Look.text-small + 1px) * 3.65;
+            vertical-stretch: 1;
         }
         HorizontalLayout {
-            spacing: 5px;
-            if root.item.status != "": CatalogChip {
-                text: root.item.status == "beta" ? @tr("Beta") : @tr("Replaced");
-                warm: root.item.status == "beta";
-            }
+            height: 36px;
+            spacing: 8px;
             Text {
-                text: root.item.state != "" ? root.item.state : root.item.version;
+                text: root.item.busy ? @tr("Working…")
+                    : root.item.action-kind == "update" ? @tr("Version {}", root.item.version) : root.item.state;
                 font-size: Look.text-caption;
-                color: root.item.state != "" ? Theme.primary : Theme.on-surface-variant;
+                color: Theme.on-surface-variant;
                 vertical-alignment: center;
                 overflow: elide;
                 horizontal-stretch: 1;
             }
-            Image {
-                source: @image-url("icons/chevron_right.svg");
-                width: 18px;
-                height: 18px;
-                y: (parent.height - self.height) / 2;
-                colorize: hit.has-hover ? Theme.primary : Theme.on-surface-variant;
+            if !root.item.busy && root.item.action-kind != "remove": Btn {
+                height: 36px;
+                text: root.item.action;
+                tonal: root.item.action-kind == "install";
+                filled: root.item.action-kind == "update";
+                enabled: !StoreState.working;
+                clicked => { root.press(); }
             }
         }
     }
 }
 
-component StoreCatalogHeader inherits VerticalLayout {
-    spacing: 12px;
-    Text {
-        text: @tr("Plugin catalog");
-        font-family: Look.font-display;
-        font-size: Look.text-title + 2px;
-        color: Theme.on-surface;
-        font-weight: 500;
-        wrap: word-wrap;
+component StoreGrid inherits Rectangle {
+    in property <[StoreItemData]> items;
+    property <length> gap: 12px;
+    property <int> cols: self.width >= 860px ? 3 : self.width >= 520px ? 2 : 1;
+    property <length> card-w: (self.width - (self.cols - 1) * self.gap) / self.cols;
+    property <length> card-h: (Look.text-body + 1px) * 1.3 + Look.text-small * 2.75 + 72px;
+    height: ceil(root.items.length / root.cols) * (root.card-h + root.gap) - root.gap;
+    for item[i] in root.items: StoreCard {
+        x: mod(i, root.cols) * (root.card-w + root.gap);
+        y: floor(i / root.cols) * (root.card-h + root.gap);
+        width: root.card-w;
+        height: root.card-h;
+        item: item;
+        open => { StoreState.select(item.slug); }
+        press => { StoreState.press(item.slug); }
     }
-    DetailText { text: @tr("Find tools for your assistant, from weather and calendars to smart home and automation."); }
-    HorizontalLayout {
-        spacing: 8px;
-        Rectangle {
+}
+
+// a new computer: the plugins the assistant cannot do without
+component BaseOffer inherits Rectangle {
+    border-radius: Look.r-card;
+    background: Theme.primary-container;
+    height: offer.preferred-height;
+    offer := HorizontalLayout {
+        padding: 18px;
+        padding-left: 22px;
+        spacing: 18px;
+        VerticalLayout {
             horizontal-stretch: 1;
-            height: 46px;
-            border-radius: self.height / 2;
-            border-width: 1px;
-            border-color: q.has-focus ? Theme.primary : transparent;
-            animate border-color { duration: Look.anim; }
-            background: q.has-focus ? Theme.surface : Theme.surface-container-low;
-            animate background { duration: Look.anim; }
-            HorizontalLayout {
-                padding-left: 15px;
-                padding-right: 7px;
-                spacing: 10px;
-                Image {
-                    source: @image-url("icons/search.svg");
-                    width: 18px;
-                    height: 18px;
-                    y: (parent.height - self.height) / 2;
-                    colorize: Theme.primary;
-                }
-                Rectangle {
-                    clip: true;
-                    horizontal-stretch: 1;
-                    q := TextInput {
-                        width: parent.width;
-                        y: (parent.height - self.height) / 2;
-                        font-size: Look.text-body;
-                        color: Theme.on-surface;
-                        single-line: true;
-                        accessible-label: @tr("Search plugins");
-                        text <=> StoreState.query;
-                        edited => { StoreState.search(self.text); }
-                    }
-                    if q.text.is-empty: Text {
-                        text: @tr("Search plugins");
-                        width: parent.width;
-                        font-size: Look.text-body;
-                        color: Theme.on-surface-variant;
-                        overflow: elide;
-                    }
-                }
-                if !StoreState.query.is-empty: IconBtn {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/close.svg");
-                    accessible-role: button;
-                    accessible-label: @tr("Clear search");
-                    accessible-action-default => { StoreState.search(""); }
-                    clicked => { StoreState.search(""); }
-                }
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: @tr("Start with the basics");
+                font-family: Look.font-display;
+                font-size: Look.text-body + 2px;
+                font-weight: 500;
+                color: Theme.on-primary-container;
+                wrap: word-wrap;
+            }
+            Text {
+                text: @tr("The assistant needs these to think, remember and go online.");
+                font-size: Look.text-small;
+                color: Theme.on-primary-container;
+                wrap: word-wrap;
             }
         }
-        IconBtn {
-            y: (parent.height - self.height) / 2;
-            icon: @image-url("icons/refresh.svg");
-            enabled: StoreState.phase != 0;
-            accessible-role: button;
-            accessible-label: @tr("Refresh catalog");
-            accessible-action-default => { if (self.enabled) { StoreState.refresh(); } }
-            clicked => { StoreState.refresh(); }
+        VerticalLayout {
+            alignment: center;
+            Btn {
+                text: @tr("Install {n} plugin" | "Install {n} plugins" % StoreState.base-missing);
+                filled: true;
+                enabled: !StoreState.working;
+                clicked => { StoreState.install-base(); }
+            }
         }
     }
 }
 
-component StoreInstallPanel inherits Rectangle {
-    min-height: panel.preferred-height;
+component RestartNotice inherits Notice {
+    expandable: false;
+    error: false;
+    title: @tr("Restart to apply");
+    text: @tr("Vynkor starts or stops the plugins you changed after a restart.");
+    action: @tr("Restart");
+    act => { StoreState.restart(); }
+}
+
+// what is installed, the button, and the facts
+component InstallPanel inherits Rectangle {
+    callback manage(string);
+    height: panel.preferred-height;
     border-radius: Look.r-card;
     background: Theme.surface-container-low;
     panel := VerticalLayout {
-        padding: 17px;
-        spacing: 8px;
-        alignment: center;
-        Text {
-            text: @tr("Version {}", StoreState.detail.version);
-            font-size: Look.text-body;
+        padding: 20px;
+        spacing: 14px;
+        alignment: start;
+        if StoreState.detail.state != "": Text {
+            text: StoreState.detail.state;
+            font-size: Look.text-body + 1px;
             font-weight: 600;
             color: Theme.on-surface;
             wrap: word-wrap;
         }
-        if StoreState.detail.state != "": Hint { text: StoreState.detail.state; }
         if StoreState.scenario-hint != "": Hint { text: StoreState.scenario-hint; }
-        Btn {
-            text: StoreState.detail.busy ? @tr("Working…") : StoreState.detail.action;
-            filled: StoreState.detail.action-kind != "remove";
-            danger: StoreState.detail.action-kind == "remove";
-            enabled: !StoreState.working;
-            clicked => { StoreState.press(StoreState.detail.slug); }
+        VerticalLayout {
+            spacing: 8px;
+            Btn {
+                text: StoreState.detail.busy ? @tr("Working…") : StoreState.detail.action;
+                filled: StoreState.detail.action-kind != "remove";
+                danger: StoreState.detail.action-kind == "remove";
+                enabled: !StoreState.working;
+                clicked => { StoreState.press(StoreState.detail.slug); }
+            }
+            if StoreState.detail.action-kind != "install": Btn {
+                text: @tr("Open in Plugins");
+                clicked => { root.manage(StoreState.detail.slug); }
+            }
+        }
+        VerticalLayout {
+            spacing: 8px;
+            Fact { label: @tr("Version"); value: StoreState.detail.version; }
+            if StoreState.detail.category != "": Fact { label: @tr("Category"); value: StoreState.detail.category; }
+            if StoreState.badge(StoreState.detail.status) != "": Fact {
+                label: @tr("Status");
+                value: StoreState.badge(StoreState.detail.status);
+            }
         }
     }
 }
 
-component StorePluginPage inherits ScrollView {
-    VerticalLayout {
-        padding: 24px;
-        spacing: 20px;
-        alignment: start;
-        HorizontalLayout {
+component StorePluginPage inherits PluginPage {
+    callback manage(string);
+    slug: StoreState.detail.slug;
+    group: StoreState.detail.group;
+    alive: StoreState.detail.action-kind != "install";
+    back-label: @tr("Store");
+    name: StoreState.detail.name;
+    about: StoreState.detail.summary;
+    back => { StoreState.select(""); }
+
+    if StoreState.error != "": Notice {
+        expandable: false;
+        title: @tr("Plugin operation failed");
+        raw: StoreState.error;
+    }
+    if StoreState.restart-needed: RestartNotice { }
+    if StoreState.notice != "" && !StoreState.restart-needed: DetailText { text: StoreState.notice; }
+    if root.width < 820px: InstallPanel { manage(slug) => { root.manage(slug); } }
+    HorizontalLayout {
+        spacing: 32px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 28px;
             alignment: start;
-            spacing: 6px;
-            IconBtn {
-                icon: @image-url("icons/arrow_back.svg");
-                accessible-role: button;
-                accessible-label: @tr("Plugin catalog");
-                accessible-action-default => { StoreState.select(""); }
-                clicked => { StoreState.select(""); }
+            if StoreState.detail.description != "" && StoreState.detail.description != StoreState.detail.summary: DetailSection {
+                title: @tr("More about it");
+                DetailText { text: StoreState.detail.description; }
             }
-            DetailText { text: @tr("Plugin catalog"); vertical-alignment: center; }
-        }
-        HorizontalLayout {
-            spacing: 18px;
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 12px;
-                alignment: start;
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 6px;
-                    if StoreState.detail.category != "": CatalogChip {
-                        text: StoreState.detail.category;
-                        icon: CatalogStyle.icon("", StoreState.detail.category-id);
-                    }
-                    if StoreState.detail.status != "": CatalogChip {
-                        text: StoreState.detail.status == "beta" ? @tr("Beta") : @tr("Replaced");
-                        warm: StoreState.detail.status == "beta";
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 14px;
-                    CatalogIcon {
-                        width: 60px;
-                        height: 60px;
-                        icon: CatalogStyle.icon(StoreState.detail.slug, StoreState.detail.category-id);
-                        accent: true;
-                    }
-                    Text {
-                        text: StoreState.detail.name;
-                        font-family: Look.font-display;
-                        color: Theme.on-surface;
-                        font-size: Look.text-title + 4px;
-                        font-weight: 600;
-                        vertical-alignment: center;
-                        wrap: word-wrap;
-                        horizontal-stretch: 1;
-                    }
-                }
-                if StoreState.detail.summary != "": DetailText {
-                    text: StoreState.detail.summary;
-                    font-size: Look.text-body + 2px;
-                }
-                if StoreState.detail.description != "" && StoreState.detail.description != StoreState.detail.summary: Hint {
-                    text: StoreState.detail.description;
-                }
-            }
-            if root.width >= 700px: StoreInstallPanel {
-                width: 208px;
-                vertical-stretch: 0;
-            }
-        }
-        if root.width < 700px: StoreInstallPanel {}
-        if StoreState.error != "": Notice {
-            expandable: false;
-            title: @tr("Plugin operation failed");
-            raw: StoreState.error;
-        }
-        if StoreState.notice != "": DetailText { text: StoreState.notice; }
-        if StoreState.restart-needed: Notice {
-            expandable: false;
-            error: false;
-            title: @tr("Restart to apply");
-            action: @tr("Restart");
-            act => { StoreState.restart(); }
-        }
-        DetailSection {
-            title: @tr("Declared permissions");
-            if StoreState.permissions.length == 0: DetailText { text: @tr("No permissions listed in the catalog."); }
-            for permission in StoreState.permissions: Rectangle {
-                min-height: access.preferred-height;
-                border-radius: Look.r-tile;
-                background: Theme.surface-container-low;
-                access := HorizontalLayout {
-                    padding: 12px;
-                    spacing: 8px;
-                    Image {
-                        source: @image-url("icons/check_circle.svg");
-                        height: 17px;
-                        width: 17px;
-                        y: (parent.height - self.height) / 2;
-                        colorize: Theme.primary;
-                    }
-                    DetailText { text: permission; horizontal-stretch: 1; }
+            DetailSection {
+                title: @tr("What it may use");
+                PermissionList {
+                    permissions: StoreState.permissions;
+                    none: @tr("It asks for no permissions.");
                 }
             }
         }
-        if StoreState.tags.length > 0: DetailSection {
-            title: @tr("Topics");
-            Flickable {
-                height: tags.preferred-height;
-                content-width: tags.preferred-width;
-                tags := HorizontalLayout {
-                    spacing: 7px;
-                    alignment: start;
-                    for tag in StoreState.tags: CatalogChip { text: tag; }
-                }
-            }
-        }
-        if StoreState.versions.length > 0: DetailSection {
-            title: @tr("Versions");
-            Flickable {
-                height: versions.preferred-height;
-                content-width: versions.preferred-width;
-                versions := HorizontalLayout {
-                    spacing: 7px;
-                    alignment: start;
-                    for version in StoreState.versions: CatalogChip {
-                        text: version;
-                        selected: version == StoreState.detail.version;
-                    }
-                }
-            }
+        if root.width >= 820px: VerticalLayout {
+            width: 268px;
+            alignment: start;
+            InstallPanel { manage(slug) => { root.manage(slug); } }
         }
     }
 }
@@ -504,120 +427,115 @@ component Dialog inherits Scrim {
 }
 
 export component StoreScreen inherits Rectangle {
+    // show an installed plugin on the Plugins screen
+    callback manage(string);
     background: Theme.surface;
-    property <length> gap: 14px;
     property <length> inset: root.width >= 730px ? 28px : 18px;
 
     VerticalLayout {
         visible: StoreState.detail.slug == "";
         padding: root.inset;
         padding-bottom: 0;
-        spacing: 14px;
-        StoreCatalogHeader {}
-
-        if StoreState.restart-needed: Notice {
-            expandable: false;
-            error: false;
-            title: @tr("Restart to apply");
-            text: @tr("Vynkor starts or stops the plugins you changed after a restart.");
-            action: @tr("Restart");
-            act => { StoreState.restart(); }
+        spacing: 16px;
+        ScreenHeader {
+            title: @tr("Store");
+            subtitle: @tr("Teach the assistant something new");
+            IconBtn {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/refresh.svg");
+                enabled: StoreState.phase != 0;
+                label: @tr("Refresh");
+                clicked => { StoreState.refresh(); }
+            }
         }
+        if root.width >= 900px: HorizontalLayout {
+            spacing: 12px;
+            SearchField {
+                horizontal-stretch: 1;
+                hint: @tr("Search plugins");
+                text <=> StoreState.query;
+                edited(q) => { StoreState.search(q); }
+            }
+            Segments {
+                width: 440px;
+                labels: [@tr("Catalog"), @tr("My plugins"), @tr("Updates")];
+                counts: StoreState.counts;
+                current <=> StoreState.view;
+                picked(i) => { StoreState.pick-view(i); }
+            }
+        }
+        if root.width < 900px: VerticalLayout {
+            spacing: 10px;
+            SearchField {
+                hint: @tr("Search plugins");
+                text <=> StoreState.query;
+                edited(q) => { StoreState.search(q); }
+            }
+            Segments {
+                labels: [@tr("Catalog"), @tr("My plugins"), @tr("Updates")];
+                counts: StoreState.counts;
+                current <=> StoreState.view;
+                picked(i) => { StoreState.pick-view(i); }
+            }
+        }
+        if StoreState.phase == 1 && StoreState.groups.length > 1: Flickable {
+            height: chips.preferred-height;
+            content-width: chips.preferred-width;
+            chips := HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                GroupChip {
+                    text: @tr("All");
+                    count: StoreState.counts[StoreState.view];
+                    selected: StoreState.group == "";
+                    clicked => { StoreState.pick-group(""); }
+                }
+                for group in StoreState.groups: GroupChip {
+                    text: group.label;
+                    count: group.count;
+                    selected: StoreState.group == group.key;
+                    clicked => { StoreState.pick-group(group.key); }
+                }
+            }
+        }
+        if StoreState.restart-needed: RestartNotice { }
         if StoreState.error != "": Notice {
             expandable: false;
-            title: @tr("The store did not answer");
+            title: StoreState.phase == 1 ? @tr("Plugin operation failed") : @tr("The store did not answer");
             raw: StoreState.error;
-            action: @tr("Try again");
+            action: @tr("Refresh");
             act => { StoreState.refresh(); }
         }
-        if StoreState.notice != "": Hint { text: StoreState.notice; }
-
-        if StoreState.phase == 0: VerticalLayout {
+        if StoreState.notice != "" && !StoreState.restart-needed: Hint { text: StoreState.notice; }
+        if StoreState.phase != 1: VerticalLayout {
             vertical-stretch: 1;
             alignment: center;
             Hint {
-                text: @tr("Loading the store…");
+                text: StoreState.phase == 0 ? @tr("Loading the store…") : StoreState.error == "" ? @tr("The store could not be loaded.") : "";
                 horizontal-alignment: center;
             }
         }
-        if StoreState.phase == 2 && StoreState.error == "": VerticalLayout {
-            vertical-stretch: 1;
-            alignment: center;
-            Hint {
-                text: @tr("The store could not be loaded.");
-                horizontal-alignment: center;
+        if StoreState.phase == 1: Scroller {
+            if StoreState.base-missing > 0 && StoreState.view == 0 && StoreState.group == "" && StoreState.query == "": BaseOffer { }
+            if StoreState.sections.length == 0: Hint {
+                text: StoreState.query != "" ? @tr("Nothing matches. Try other words or another tab.")
+                    : StoreState.view == 2 ? @tr("Everything is up to date.")
+                    : StoreState.view == 1 ? @tr("Nothing is installed yet. Pick something in the catalog.")
+                    : @tr("The store is empty.");
             }
-        }
-        if StoreState.phase == 1: VerticalLayout {
-            spacing: 14px;
-            vertical-stretch: 1;
-            HorizontalLayout {
-                spacing: 7px;
-                Flickable {
-                    horizontal-stretch: 1;
-                    height: filters.preferred-height;
-                    content-width: filters.preferred-width;
-                    filters := HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-                        CatalogChip {
-                            text: @tr("All");
-                            count: StoreState.total;
-                            selected: StoreState.category == "";
-                            interactive: true;
-                            clicked => { StoreState.pick-category(""); }
-                        }
-                        for category in StoreState.categories: CatalogChip {
-                            text: category.label;
-                            icon: CatalogStyle.icon("", category.key);
-                            count: category.count;
-                            selected: StoreState.category == category.key;
-                            interactive: true;
-                            clicked => { StoreState.pick-category(category.key); }
-                        }
-                    }
-                }
-                Btn {
-                    text: @tr("Install the basics");
-                    tonal: true;
-                    enabled: !StoreState.working;
-                    clicked => { StoreState.install-base(); }
-                }
-            }
-            ScrollView {
-                vertical-stretch: 1;
-                Rectangle {
-                    x: 0px;
-                    y: 0px;
-                    width: parent.width;
-                    property <int> cols: self.width >= 840px ? 3 : self.width >= 488px ? 2 : 1;
-                    property <length> card-w: (self.width - (self.cols - 1) * root.gap) / self.cols;
-                    property <length> card-h: max(136px, (Look.text-body + 2px) * 1.25
-                        + (Look.text-small + 1px) * 3.65 + 70px + max(0px, Look.text-small - 13px));
-                    property <int> rows: ceil(StoreState.items.length / self.cols);
-                    height: max(76px, self.rows * (self.card-h + root.gap)) + 14px;
-
-                    if StoreState.items.length == 0: Hint {
-                        x: 0px;
-                        y: 22px;
-                        width: parent.width;
-                        horizontal-alignment: center;
-                        text: StoreState.total == 0 ? @tr("The store is empty.") : @tr("No plugins match. Try other words or another category.");
-                    }
-                    for item[i] in StoreState.items: StoreCard {
-                        x: mod(i, parent.cols) * (parent.card-w + root.gap);
-                        y: floor(i / parent.cols) * (parent.card-h + root.gap);
-                        width: parent.card-w;
-                        height: parent.card-h;
-                        item: item;
-                        open => { StoreState.select(item.slug); }
-                    }
-                }
+            for section in StoreState.sections: VerticalLayout {
+                spacing: 12px;
+                GroupTitle { title: section.title; }
+                StoreGrid { items: section.items; }
             }
         }
     }
 
-    if StoreState.detail.slug != "": StorePluginPage {}
+    if StoreState.detail.slug != "": StorePluginPage {
+        width: root.width;
+        height: root.height;
+        manage(slug) => { root.manage(slug); }
+    }
 
     if StoreState.consent-name != "": Dialog {
         title: @tr("{} needs permission to:", StoreState.consent-name);

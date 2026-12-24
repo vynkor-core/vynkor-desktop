@@ -101,7 +101,11 @@ hl.bind("SUPER + ALT + space", hl.dsp.global("io.github.vynkor_core.Vynkor:ptt")
 ## Plugins screen
 
 The window's Plugins screen lists the plugins of this computer and, in the client
-role, of the host: status, restart/stop/start and the last 200 log lines. On the
+role, of the host, grouped by what they are for (`crates/app-ui/src/groups.rs`). A plugin
+that works sits on a scalloped shape, any other on a plain tile. The kernel starts every
+plugin that does not wait for a call, so one that is stopped, and was not stopped in this
+window, comes first under **Not running**. A plugin's page has its state, start, stop and
+restart, what it can do and may use, and the last 200 log lines. On the
 host it needs the grants `plugins.view`, `plugins.logs` and `plugins.control`
 (`vyn device grants <device_id> --add plugins.view`). The same from a terminal:
 
@@ -113,7 +117,9 @@ vynkor-desktop ctl plugins [--host] [logs ID | start|stop|restart ID]
 
 The **Store** screen is the signed plugin registry `vynm` uses, inside the app: every
 plugin's name, description, category and tags, a search box (every word must match the
-name, description, category or a tag) and category filters. **Install** downloads the
+name, description, category or a tag), the same groups as filters, and three views: the
+catalog, the installed plugins and the updates. Cards install and update in place;
+replaced plugins show only when installed or searched for. **Install** downloads the
 archive, checks its maintainer signature against the pinned key and its sha256, unpacks
 it into `~/.local/lib/vyn/plugins/<slug>/` and writes `plugins.d/<slug>.yaml`; a plugin
 that asks for permissions shows them first and installs only after **Allow**. **Update**
@@ -122,8 +128,8 @@ first) deletes the drop-in, the files and the install record. A plugin whose dro
 store did not write shows as "Installed (not from the store)". After an install, update
 or removal the kernel re-reads `plugins.d/` and starts, restarts or stops that plugin at
 once. Only without a config file (nothing to re-read) a banner offers a restart.
-**Install the basics** installs the plugins a host needs (secrets, database, network, ai,
-vector-db, agent, chats) that are missing.
+**Start with the basics** shows while some are missing and installs the plugins a host needs (secrets, database, network, ai,
+vector-db, agent, chats).
 
 The store, the ledger and the drop-ins are the ones `vynm` uses, so the two always agree.
 The registry is the config's `registry_url` / `marketplace_public_key` / `registries:`
