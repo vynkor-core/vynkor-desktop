@@ -240,7 +240,6 @@ export component AppWindow inherits Window {
                         last-reply: root.last-reply;
                         last-chat-title: root.last-chat-title;
                         cards: root.today-cards;
-                        cancel-capture => { root.voice-cancel(); }
                         talk(down) => { root.talk(down); }
                         ask(t) => {
                             root.screen = 1;

@@ -451,8 +451,8 @@ msgstr "Слева"
 msgid "Light"
 msgstr "Светлый"
 
-msgid "Listening…"
-msgstr "Слушаю…"
+msgid "Listening… Esc to cancel"
+msgstr "Слушаю… Esc отменит"
 
 msgid "Load more"
 msgstr "Загрузить ещё"
@@ -850,8 +850,8 @@ msgstr "Пробел"
 msgid "Spacing"
 msgstr "Отступы"
 
-msgid "Speaking…"
-msgstr "Говорю…"
+msgid "Speaking… Esc to stop"
+msgstr "Говорю… Esc остановит"
 
 msgid "Speech"
 msgstr "Речь"
@@ -1884,9 +1884,6 @@ msgstr "Решение неизвестно"
 
 msgid "Approval history unavailable"
 msgstr "История запросов недоступна"
-
-msgid "Cancel recording"
-msgstr "Отменить запись"
 
 msgid "Runtime status unavailable"
 msgstr "Состояние плагина недоступно"
