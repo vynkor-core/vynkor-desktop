@@ -1,0 +1,46 @@
+{
+  "title": {
+    "en": "Next event",
+    "ru": "Ближайшее событие"
+  },
+  "card": "accent",
+  "sources": {
+    "e": {
+      "action": "event_upcoming",
+      "params": {
+        "limit": 1,
+        "horizon_days": 14
+      },
+      "every": "5m"
+    }
+  },
+  "fields": {
+    "name": {
+      "from": "e",
+      "path": "/events/0/title",
+      "type": "text"
+    },
+    "left": {
+      "from": "e",
+      "path": "/events/0/start_ms",
+      "type": "time",
+      "format": "relative"
+    },
+    "when": {
+      "from": "e",
+      "path": "/events/0/start_ms",
+      "type": "time",
+      "format": "%a, %H:%M"
+    }
+  },
+  "texts": {
+    "free": {
+      "en": "Nothing in the next two weeks",
+      "ru": "Ближайшие две недели свободны"
+    },
+    "nothing": {
+      "en": "No answer from the calendar right now",
+      "ru": "Календарь сейчас недоступен"
+    }
+  }
+}

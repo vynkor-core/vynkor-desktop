@@ -62,6 +62,11 @@ impl Lang {
         }
     }
 
+    /// `pick` with the one `{}` of the text filled in
+    pub fn fill(self, en: &'static str, ru: &'static str, with: &str) -> String {
+        self.pick(en, ru).replacen("{}", with, 1)
+    }
+
     pub fn weekday(self, d: &impl Datelike) -> &'static str {
         let i = d.weekday().num_days_from_monday() as usize;
         match self {
@@ -121,6 +126,33 @@ impl Lang {
         }
     }
 
+    /// a strftime pattern with the names of days and months written out in this
+    /// language; chrono knows only the English ones
+    pub fn names<'a, D: Datelike>(self, pattern: &'a str, d: &D) -> std::borrow::Cow<'a, str> {
+        if self == Lang::En || !["%a", "%A", "%b", "%B"].iter().any(|n| pattern.contains(n)) {
+            return pattern.into();
+        }
+        let short = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+        let two = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+        let mut out = String::new();
+        let mut chars = pattern.chars();
+        while let Some(c) = chars.next() {
+            if c != '%' {
+                out.push(c);
+                continue;
+            }
+            match chars.next() {
+                Some('a') => out.push_str(two[d.weekday().num_days_from_monday() as usize]),
+                Some('A') => out.push_str(self.weekday(d)),
+                Some('b') => out.push_str(&short(self.month(d), 3)),
+                Some('B') => out.push_str(self.month(d)),
+                Some(other) => out.extend(['%', other]),
+                None => out.push('%'),
+            }
+        }
+        out.into()
+    }
+
     /// `in 2 h 30 min`, `5 min ago`; negative seconds are in the past
     pub fn relative(self, secs: i64) -> String {
         let mins = secs.abs() / 60;
@@ -161,6 +193,13 @@ impl Lang {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_of_days_in_russian() {
+        let d = chrono::NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        assert_eq!(Lang::Ru.names("%a %d %b %%a", &d), "Ср %d дек %%a");
+        assert_eq!(Lang::En.names("%a", &d), "%a");
+    }
 
     #[test]
     fn times_in_russian() {

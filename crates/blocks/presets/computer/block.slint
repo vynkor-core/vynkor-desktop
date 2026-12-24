@@ -1,0 +1,47 @@
+import { Head, Icons, Caption, Progress } from "vynkor";
+
+component Gauge inherits VerticalLayout {
+    in property <string> name;
+    in property <float> percent;
+    spacing: 6px;
+    HorizontalLayout {
+        Caption { text: root.name; }
+        Caption {
+            text: round(root.percent) + "%";
+            horizontal-alignment: right;
+        }
+    }
+    Progress { value: root.percent / 100; }
+}
+
+// memory and disk as bars
+export component Block inherits Rectangle {
+    in property <float> memory;
+    in property <float> disk;
+    // empty until there is a measurement
+    in property <string> at;
+    in property <string> host;
+    in property <bool> loading;
+    in property <string> name;
+    in property <string> memory-is;
+    in property <string> disk-is;
+    in property <string> nothing;
+
+    VerticalLayout {
+        spacing: 12px;
+        Head {
+            icon: Icons.memory;
+            text: root.name;
+            note: root.host;
+        }
+        if root.at == "": Caption { text: root.loading ? "…" : root.nothing; }
+        if root.at != "": Gauge {
+            name: root.memory-is;
+            percent: root.memory;
+        }
+        if root.at != "": Gauge {
+            name: root.disk-is;
+            percent: root.disk;
+        }
+    }
+}

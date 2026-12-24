@@ -223,7 +223,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "app-core"
-version = "0.3.4"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -264,7 +264,7 @@ dependencies = [
 
 [[package]]
 name = "app-ui"
-version = "0.3.4"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "blocks",
@@ -834,7 +834,7 @@ dependencies = [
 
 [[package]]
 name = "blocks"
-version = "0.3.4"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7060,7 +7060,7 @@ checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
 
 [[package]]
 name = "theme"
-version = "0.3.4"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -7669,7 +7669,7 @@ checksum = "6d49784317cd0d1ee7ec5c716dd598ec5b4483ea832a2dced265471cc0f690ae"
 
 [[package]]
 name = "update-list"
-version = "0.3.4"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "ring",
@@ -7860,7 +7860,7 @@ dependencies = [
 
 [[package]]
 name = "vynkor-ipc-local"
-version = "0.3.4"
+version = "0.4.0"
 dependencies = [
  "libc",
  "serde",
@@ -7894,7 +7894,7 @@ dependencies = [
 
 [[package]]
 name = "vynkor-platform"
-version = "0.3.4"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -7928,7 +7928,7 @@ dependencies = [
 
 [[package]]
 name = "vynkor-voice"
-version = "0.3.4"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7947,7 +7947,7 @@ dependencies = [
 
 [[package]]
 name = "vynkor-voice-worker"
-version = "0.3.4"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",

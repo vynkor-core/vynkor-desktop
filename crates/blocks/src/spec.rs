@@ -24,6 +24,7 @@ pub const SOURCES: &[&str] = &[
     "media_status",
     "note_list",
     "uptime_status",
+    "uptime_list",
 ];
 
 /// plugin actions a block button may run directly: low risk, change no data
@@ -183,6 +184,8 @@ pub struct Item {
     pub path: String,
     /// read the value as a time and write it this way
     pub time: Option<TimeFormat>,
+    /// write a number without its fraction
+    pub round: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -306,6 +309,9 @@ enum RawItem {
         path: String,
         #[serde(default)]
         time: Option<String>,
+        /// a number without its fraction
+        #[serde(default)]
+        round: bool,
     },
 }
 
@@ -495,26 +501,25 @@ pub fn parse_spec_in(json: &str, lang: Lang) -> Result<BlockSpec, String> {
                             "field {name:?}: item name {k:?} is not a valid name"
                         ));
                     }
-                    let (path, time) = match ri {
-                        RawItem::Path(p) => (p, None),
-                        RawItem::Full { path, time: None } => (path, None),
-                        RawItem::Full {
-                            path,
-                            time: Some(t),
-                        } => (
-                            path,
-                            Some(
-                                time_format(Some(&t))
-                                    .map_err(|e| format!("field {name:?}: item {k:?}: {e}"))?,
-                            ),
-                        ),
+                    let (path, time, round) = match ri {
+                        RawItem::Path(p) => (p, None, false),
+                        RawItem::Full { path, time, round } => (path, time, round),
                     };
+                    if round && time.is_some() {
+                        return Err(format!(
+                            "field {name:?}: item {k:?}: give time or round, not both"
+                        ));
+                    }
+                    let time = time
+                        .map(|t| time_format(Some(&t)))
+                        .transpose()
+                        .map_err(|e| format!("field {name:?}: item {k:?}: {e}"))?;
                     if !pointer(&path) {
                         return Err(format!(
                             "field {name:?}: item path {path:?} must start with /"
                         ));
                     }
-                    item.insert(k, Item { path, time });
+                    item.insert(k, Item { path, time, round });
                 }
                 FieldKind::List(item)
             }
@@ -665,6 +670,7 @@ mod tests {
                     Item {
                         path: b.to_string(),
                         time: None,
+                        round: false,
                     },
                 )
             })
@@ -824,7 +830,8 @@ mod tests {
             item["title"],
             Item {
                 path: "/summary".into(),
-                time: None
+                time: None,
+                round: false,
             }
         );
         assert_eq!(item["when"].time, Some(TimeFormat::Pattern("%H:%M".into())));

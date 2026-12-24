@@ -1,0 +1,43 @@
+import { Head, Icons, Label, Caption, Divider } from "vynkor";
+
+// pinned notes first, then the newest
+export component Block inherits Rectangle {
+    in property <[{title: string, when: string}]> notes;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> name;
+    in property <string> untitled;
+    in property <string> empty;
+    in property <string> nothing;
+
+    VerticalLayout {
+        spacing: 10px;
+        Head {
+            icon: Icons.sticky-note-2;
+            text: root.name;
+        }
+        if root.notes.length == 0: Caption {
+            text: root.loading ? "…" : root.error != "" ? root.nothing : root.empty;
+        }
+        for n[i] in root.notes: VerticalLayout {
+            spacing: 10px;
+            if i > 0: Divider { }
+            HorizontalLayout {
+                spacing: 12px;
+                Label {
+                    text: n.title != "" ? n.title : root.untitled;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                Caption {
+                    text: n.when;
+                    wrap: no-wrap;
+                    horizontal-stretch: 0;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

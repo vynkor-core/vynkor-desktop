@@ -1,0 +1,44 @@
+{
+  "title": {
+    "en": "Forecast",
+    "ru": "Прогноз"
+  },
+  "card": "tonal",
+  "sources": {
+    "d": {
+      "action": "weather_forecast",
+      "params": {
+        "days": 5
+      },
+      "every": "1h"
+    }
+  },
+  "fields": {
+    "days": {
+      "from": "d",
+      "path": "/daily",
+      "type": "list",
+      "item": {
+        "day": {
+          "path": "/time",
+          "time": "%a"
+        },
+        "hi": {
+          "path": "/temperature_2m_max",
+          "round": true
+        },
+        "lo": {
+          "path": "/temperature_2m_min",
+          "round": true
+        },
+        "code": "/weather_code"
+      }
+    }
+  },
+  "texts": {
+    "nothing": {
+      "en": "No forecast right now",
+      "ru": "Прогноза сейчас нет"
+    }
+  }
+}

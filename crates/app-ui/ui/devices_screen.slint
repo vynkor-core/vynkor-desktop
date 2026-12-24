@@ -147,12 +147,6 @@ component DeviceRow inherits Rectangle {
                         font-weight: 600;
                         overflow: elide;
                     }
-                    Text {
-                        text: root.d.id;
-                        color: Theme.on-surface-variant;
-                        font-size: Look.text-caption;
-                        overflow: elide;
-                    }
                 }
                 HorizontalLayout {
                     horizontal-stretch: 0;
@@ -188,8 +182,8 @@ component DeviceRow inherits Rectangle {
                 spacing: 8px;
                 alignment: start;
                 Btn { text: @tr("Permissions"); tonal: true; clicked => { root.permissions(); } }
-                if root.active: Btn { text: @tr("Revoke"); danger: true; clicked => { root.revoke(); } }
-                Btn { text: @tr("Remove"); danger: true; clicked => { root.remove(); } }
+                if root.active: Btn { text: @tr("Revoke"); clicked => { root.revoke(); } }
+                Btn { text: @tr("Remove"); clicked => { root.remove(); } }
             }
         }
     }

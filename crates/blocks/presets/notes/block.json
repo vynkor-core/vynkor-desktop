@@ -1,0 +1,47 @@
+{
+  "title": {
+    "en": "Notes",
+    "ru": "Заметки"
+  },
+  "sources": {
+    "n": {
+      "action": "note_list",
+      "params": {
+        "limit": 4
+      },
+      "every": "5m"
+    }
+  },
+  "fields": {
+    "notes": {
+      "from": "n",
+      "path": "/notes",
+      "type": "list",
+      "item": {
+        "title": "/title",
+        "when": {
+          "path": "/updated_at_ms",
+          "time": "relative"
+        }
+      }
+    }
+  },
+  "texts": {
+    "name": {
+      "en": "Notes",
+      "ru": "Заметки"
+    },
+    "untitled": {
+      "en": "Untitled",
+      "ru": "Без названия"
+    },
+    "empty": {
+      "en": "No notes yet",
+      "ru": "Заметок пока нет"
+    },
+    "nothing": {
+      "en": "No answer from the notes right now",
+      "ru": "Заметки сейчас недоступны"
+    }
+  }
+}

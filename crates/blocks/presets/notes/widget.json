@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "min_app": "0.4.0",
+  "about": {
+    "en": "Pinned and newest notes",
+    "ru": "Закреплённые и свежие заметки"
+  },
+  "sample": {
+    "en": {
+      "notes": [
+        {
+          "title": "Packing list",
+          "when": "2 h ago"
+        },
+        {
+          "title": "Ideas for the balcony",
+          "when": "1 day ago"
+        },
+        {
+          "title": "Pancakes, grandma's recipe",
+          "when": "6 days ago"
+        }
+      ]
+    },
+    "ru": {
+      "notes": [
+        {
+          "title": "Что взять в поездку",
+          "when": "2 ч назад"
+        },
+        {
+          "title": "Идеи для балкона",
+          "when": "1 день назад"
+        },
+        {
+          "title": "Блины по бабушкиному рецепту",
+          "when": "6 дней назад"
+        }
+      ]
+    }
+  }
+}

@@ -29,6 +29,9 @@ the assistant» and `vynkor-desktop look undo` all work for blocks.
 | ![now-playing](img/blocks/now-playing.png) **now-playing**: track, cover and controls (media) | ![tasks](img/blocks/tasks.png) **tasks**: open tasks and when they are due (tasks) |
 | ![battery](img/blocks/battery.png) **battery**: level and charging (system) | ![news](img/blocks/news.png) **news**: unread headlines (rss) |
 | ![shortcuts](img/blocks/shortcuts.png) **shortcuts**: questions to ask with one click | ![photo](img/blocks/photo.png) **photo**: a picture of yours |
+| ![forecast](img/blocks/forecast.png) **forecast**: five days ahead (weather) | ![next-event](img/blocks/next-event.png) **next-event**: the next event and how long until it (calendar) |
+| ![notes](img/blocks/notes.png) **notes**: pinned and newest notes (notes) | ![computer](img/blocks/computer.png) **computer**: memory and disk (metrics) |
+| ![sites](img/blocks/sites.png) **sites**: whether your websites answer (uptime) | |
 
 In dark mode:
 
@@ -244,7 +247,7 @@ keeps its last values and gets `error`.
 
 Allowed: `weather_now`, `weather_forecast`, `event_upcoming`, `event_list`, `task_list`,
 `tasks_status`, `rss_articles`, `metrics_latest`, `sys_info`, `sys_battery`, `sys_volume`,
-`sys_brightness`, `media_status`, `note_list`, `uptime_status`.
+`sys_brightness`, `media_status`, `note_list`, `uptime_status`, `uptime_list`.
 
 **Fields** take values out of the answers by JSON Pointer:
 
@@ -255,7 +258,7 @@ Allowed: `weather_now`, `weather_forecast`, `event_upcoming`, `event_list`, `tas
 | `bool` | `bool` | also from `"true"` |
 | `time` | `string` | ms or s since 1970, RFC 3339 or `YYYY-MM-DD`; `format` is a strftime pattern (default `%H:%M`) or `relative` (`in 15 min`, `5 min ago`) |
 | `image` | `image` | an absolute path or `file://` URL |
-| `list` + `item` | `[{<names>: string}]` | an item is a path, or `{"path", "time"}` to format a time; at most 50 rows |
+| `list` + `item` | `[{<names>: string}]` | an item is a path, `{"path", "time"}` to format a time or `{"path", "round": true}`; an object of arrays (`/daily` of the forecast) counts as rows; at most 50 rows |
 
 **Built-in inputs** any block may declare: `now-time` («14:05»), `now-date` («9 December»),
 `weekday`, `status`, `last-reply`, `last-chat-title`, `error` (strings), `minute` (int, minutes

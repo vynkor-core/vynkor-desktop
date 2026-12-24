@@ -45,3 +45,5 @@ jobs:
       - run: rm -rf target/sherpa-onnx-prebuilt && cargo clean -p sherpa-onnx-sys
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo test --workspace
+      # clicks through the real window
+      - run: cargo test -p app-ui --example ui_shot

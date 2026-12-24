@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "min_app": "0.4.0",
+  "about": {
+    "en": "How full the memory and the disk are",
+    "ru": "Сколько занято памяти и диска"
+  },
+  "sample": {
+    "en": {
+      "memory": 61,
+      "disk": 78,
+      "host": "laptop",
+      "at": "1"
+    },
+    "ru": {
+      "memory": 61,
+      "disk": 78,
+      "host": "laptop",
+      "at": "1"
+    }
+  }
+}

@@ -133,12 +133,12 @@ background's text color, so text still reads.
 - `IconBtn { icon: Icons.<name>; filled; clicked => {...} }`: a round icon
   button.
 - `Btn { text; filled; tonal; clicked => {...} }`: a text button.
-- Icons: add, arrow-back, battery, bolt, calendar-month, chat, check,
+- Icons: ac-unit (snow), add, arrow-back, battery, bolt, calendar-month, chat, check,
   check-circle, chevron-right, close, cloud, computer, dark-mode, delete,
-  devices, download, error, expand-more, extension, graphic-eq, home, image,
-  info, lightbulb, light-mode, link, mail, mic, more-vert, palette, pause,
-  play-arrow, qr-code-2, refresh, rss-feed, schedule, search, send,
-  settings, skip-next, skip-previous, smartphone, stop, store, storefront,
+  devices, download, error, event, expand-more, extension, graphic-eq, home, image,
+  info, language (a globe), lightbulb, light-mode, link, mail, memory, mic, more-vert, palette, pause,
+  play-arrow, qr-code-2, rainy, refresh, rss-feed, schedule, search, send,
+  settings, skip-next, skip-previous, smartphone, sticky-note-2, stop, store, storefront,
   tune, update, warning, wifi-off.
 
 ## The spec
@@ -186,7 +186,10 @@ background's text color, so text still reads.
   - `image`: a local picture the answer names (an absolute path or a
     `file://` URL, like a track's cover); web addresses are not loaded;
   - `list`: an array; `item` maps names to paths inside each element, or to
-    `{"path": ..., "time": <format>}` to write a time. At most 50 rows.
+    `{"path": ..., "time": <format>}` to write a time, `{"path": ..., "round": true}`
+    for a number without its fraction. An object of arrays, like the forecast's
+    `/daily`, counts as rows too. Every item is a string: compare it as one, and round
+    here, `to-float()` depends on the user's decimal sign. At most 50 rows.
 - `images`: name → a picture file. Give the picture in `block_put`'s `files`:
   `"files": {"logo.png": {"path": "/home/user/Pictures/logo.png"}}` or
   `{"base64": "<png, jpg or svg bytes>"}`. png, jpg or svg, at most 4 MB,

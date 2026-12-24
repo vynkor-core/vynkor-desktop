@@ -1,0 +1,45 @@
+{
+  "title": {
+    "en": "Sites",
+    "ru": "Сайты"
+  },
+  "sources": {
+    "u": {
+      "action": "uptime_list",
+      "every": "2m"
+    }
+  },
+  "fields": {
+    "sites": {
+      "from": "u",
+      "path": "/targets",
+      "type": "list",
+      "item": {
+        "url": "/url",
+        "up": "/up"
+      }
+    }
+  },
+  "texts": {
+    "name": {
+      "en": "Sites",
+      "ru": "Сайты"
+    },
+    "works": {
+      "en": "Works",
+      "ru": "Работает"
+    },
+    "down": {
+      "en": "Down",
+      "ru": "Не отвечает"
+    },
+    "empty": {
+      "en": "No sites are watched yet. Ask the assistant to watch one",
+      "ru": "Пока не слежу ни за одним сайтом. Попросите ассистента"
+    },
+    "nothing": {
+      "en": "No answer from the uptime plugin right now",
+      "ru": "Проверка сайтов сейчас недоступна"
+    }
+  }
+}

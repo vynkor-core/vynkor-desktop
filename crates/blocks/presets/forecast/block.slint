@@ -1,0 +1,45 @@
+import { Label, Caption, Icon, Icons } from "vynkor";
+
+// five days side by side; `code` is the WMO code of the sky
+export component Block inherits Rectangle {
+    in property <[{day: string, hi: string, lo: string, code: string}]> days;
+    in property <bool> loading;
+    in property <string> nothing;
+
+    VerticalLayout {
+        if root.days.length == 0: Caption { text: root.loading ? "…" : root.nothing; }
+        if root.days.length > 0: HorizontalLayout {
+            spacing: 4px;
+            for d in root.days: VerticalLayout {
+                spacing: 6px;
+                horizontal-stretch: 1;
+                width: (root.width - (root.days.length - 1) * 4px) / root.days.length;
+                Caption {
+                    text: d.day;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Icon {
+                        source: d.code == "0" || d.code == "1" ? Icons.light-mode
+                            : d.code == "95" || d.code == "96" || d.code == "99" ? Icons.bolt
+                            : d.code == "71" || d.code == "73" || d.code == "75" || d.code == "77" || d.code == "85" || d.code == "86" ? Icons.ac-unit
+                            : d.code == "2" || d.code == "3" || d.code == "45" || d.code == "48" ? Icons.cloud
+                            : Icons.rainy;
+                        width: 24px;
+                        height: 24px;
+                    }
+                }
+                Label {
+                    text: d.hi + "°";
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+                Caption {
+                    text: d.lo + "°";
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+}
