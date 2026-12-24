@@ -971,12 +971,21 @@ impl AfterRestart {
     }
 }
 
+/// after a package update Linux names the running program `/path/app (deleted)`; the
+/// new one lies at `/path/app`
+fn without_deleted_mark(exe: std::path::PathBuf) -> std::path::PathBuf {
+    match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(path) if !exe.exists() => path.into(),
+        _ => exe,
+    }
+}
+
 /// replaces this process with a fresh one on the same arguments, or with
 /// `program` after an update; only returns on failure
 fn reexec(program: Option<std::path::PathBuf>, after: &AfterRestart) -> anyhow::Error {
     use std::os::unix::process::CommandExt;
     let exe = match program.map_or_else(std::env::current_exe, Ok) {
-        Ok(e) => e,
+        Ok(e) => without_deleted_mark(e),
         Err(e) => return anyhow!("cannot find myself to restart: {e}"),
     };
     let err = std::process::Command::new(exe)
@@ -1022,6 +1031,14 @@ async fn run_vyn(args: &[String], path: &std::path::Path) -> Result<()> {
 #[cfg(test)]
 mod start_error_tests {
     use super::*;
+
+    #[test]
+    fn a_restart_after_an_update_starts_the_new_program() {
+        let new = without_deleted_mark("/opt/no/such/vynkor-desktop (deleted)".into());
+        assert_eq!(new, std::path::Path::new("/opt/no/such/vynkor-desktop"));
+        let me = std::env::current_exe().unwrap();
+        assert_eq!(without_deleted_mark(me.clone()), me);
+    }
 
     #[test]
     fn the_unit_comes_from_the_cgroup_path() {
