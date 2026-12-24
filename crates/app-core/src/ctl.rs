@@ -291,6 +291,8 @@ async fn handle(
             | Request::DeviceRemove { .. }
             | Request::PairStart { .. }
             | Request::PairVia { .. }
+            | Request::RelayGet
+            | Request::RelaySet { .. }
             | Request::PairStatus { .. }),
         ) => match &devices {
             Some(d) => {
@@ -669,7 +671,7 @@ pub fn render(r: &Response) -> (String, bool) {
             false,
         ),
         Response::Models { models } => (printable(&models.join("\n")), false),
-        Response::Update { data } => (
+        Response::Update { data } | Response::Relay { data } => (
             serde_json::to_string_pretty(data).unwrap_or_default(),
             false,
         ),

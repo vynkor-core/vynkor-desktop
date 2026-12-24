@@ -1660,8 +1660,35 @@ msgstr "В этой группе пока нет плагинов."
 msgid "Scan with your phone camera or continue in the browser. Confirm the same code to link this computer."
 msgstr "Сканируйте QR-код камерой телефона или продолжите в браузере. Сверьте код и подтвердите привязку компьютера."
 
-msgid "Starts the configured relay. Keep this PC online. Cloudflare terminates TLS."
-msgstr "Запустится настроенный Relay. Оставьте ПК включённым. Cloudflare расшифровывает трафик при передаче."
+msgid "Works from any network through Vynkor Relay. Needs a Vynkor plan and this computer turned on. The relay cannot read what passes."
+msgstr "Работает из любой сети через Vynkor Relay. Нужны тариф Vynkor и включённый компьютер. Relay не может прочитать, что передаётся."
+
+msgid "Over the internet"
+msgstr "Через интернет"
+
+msgid "Paired phones reach this computer from any network."
+msgstr "Подключённые телефоны видят этот компьютер из любой сети."
+
+msgid "Turn off"
+msgstr "Выключить"
+
+msgid "Turn on"
+msgstr "Включить"
+
+msgid "Off. Phones reach this computer only in the local network."
+msgstr "Выключен. Телефоны видят этот компьютер только в локальной сети."
+
+msgid "Vynkor Relay comes with a Vynkor plan. Choose one on vynkor.win."
+msgstr "Vynkor Relay входит в тарифы Vynkor. Выберите тариф на vynkor.win."
+
+msgid "Sign in to Vynkor in Settings → Account to use Relay."
+msgstr "Чтобы пользоваться Relay, войдите в Vynkor: Настройки → Аккаунт."
+
+msgid "Vynkor Relay is not reachable. Check the internet and try again."
+msgstr "Нет связи с Vynkor Relay. Проверьте интернет и попробуйте ещё раз."
+
+msgid "Relay is already in use with this computer's key"
+msgstr "Relay уже занят ключом этого компьютера"
 
 msgid "Connect the phone and this computer to the same network."
 msgstr "Подключите телефон и компьютер к одной сети."

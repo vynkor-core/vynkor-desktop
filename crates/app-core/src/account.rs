@@ -143,6 +143,35 @@ impl Account {
         }
     }
 
+    /// a token of the server this app talks to
+    fn session(&self) -> Option<Saved> {
+        self.saved()
+            .filter(|s| Some(&s.server) == self.server.as_ref())
+    }
+
+    pub fn is_signed_in(&self) -> bool {
+        self.session().is_some()
+    }
+
+    /// leave for this computer to use Vynkor Relay; the error is for the window
+    pub async fn relay_pass(&self, host_id: &str) -> Result<crate::relay::Pass, String> {
+        let s = self
+            .session()
+            .ok_or("Sign in to Vynkor in Settings → Account to use Relay.")?;
+        let resp = self
+            .http
+            .post(format!("{}/api/account/relay", s.server))
+            .bearer_auth(&s.token)
+            .json(&json!({ "host_id": host_id }))
+            .send()
+            .await
+            .map_err(unreachable)?;
+        if !resp.status().is_success() {
+            return Err(refusal(resp).await);
+        }
+        resp.json().await.map_err(unreachable)
+    }
+
     fn saved(&self) -> Option<Saved> {
         let text = std::fs::read_to_string(&self.path).ok()?;
         serde_json::from_str(&text).ok()

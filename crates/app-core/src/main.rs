@@ -626,7 +626,7 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
     };
     info!(socket = %kernel.socket_path, "kernel ready");
     if cfg.desktop.role == AppRole::Host {
-        tokio::task::spawn_blocking(app_core::devices::resume_relay);
+        tokio::task::spawn_blocking(app_core::devices::resume_external_relay);
     }
     let kcfg = kernel_config(&cfg);
     let link = AgentLink::spawn(
@@ -857,7 +857,9 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
     // devices are managed where they are paired: on the host
     if role == AppRole::Host {
         if let Some(d) = Devices::open(&kcfg) {
-            let devices = std::sync::Arc::new(d);
+            let relay = std::sync::Arc::new(app_core::relay::Relay::new(&kcfg));
+            tokio::spawn(relay.clone().run());
+            let devices = std::sync::Arc::new(d.with_relay(relay));
             ctl_server = ctl_server.with_devices(devices.clone());
             tokio::spawn(app_core::account::listen_for_phones(
                 kcfg.data_dir.clone(),

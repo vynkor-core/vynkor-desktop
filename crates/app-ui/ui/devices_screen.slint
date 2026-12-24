@@ -261,6 +261,10 @@ export global DevicesState {
     in property <[DeviceItem]> rows;
     in property <string> unreadable;
     in property <string> error;
+    // Vynkor Relay: off, connecting, online or failed; empty: not this app's to show
+    in property <string> relay;
+    in property <string> relay-error;
+    callback relay-set(bool);
     // client role
     in property <string> client-head;
     in property <string> client-detail;
@@ -282,6 +286,45 @@ export global DevicesState {
     // id, preset, then the five grants in the order of the checkboxes
     callback save-perms(string, string, bool, bool, bool, bool, bool);
     callback reconnect();
+}
+
+// whether phones reach this computer from outside the local network
+component RelayRow inherits Rectangle {
+    border-radius: Look.r-card;
+    background: Theme.surface-container-low;
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 20px;
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: "Vynkor Relay";
+                color: Theme.on-surface;
+                font-size: Look.text-body;
+                font-weight: 500;
+                overflow: elide;
+            }
+            Text {
+                text: DevicesState.relay == "online" ? @tr("Paired phones reach this computer from any network.")
+                    : DevicesState.relay == "failed" ? DevicesState.relay-error
+                    : DevicesState.relay == "off" ? @tr("Off. Phones reach this computer only in the local network.")
+                    : @tr("Connecting…");
+                color: DevicesState.relay == "failed" ? Theme.error : Theme.on-surface-variant;
+                font-size: Look.text-small + 1px;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Btn {
+                text: DevicesState.relay == "off" ? @tr("Turn on") : @tr("Turn off");
+                clicked => { DevicesState.relay-set(DevicesState.relay == "off"); }
+            }
+        }
+    }
 }
 
 export component DevicesScreen inherits Rectangle {
@@ -434,6 +477,7 @@ export component DevicesScreen inherits Rectangle {
             title: @tr("Something went wrong");
             raw: DevicesState.error;
         }
+        if DevicesState.relay != "": RelayRow { }
         if DevicesState.unreadable != "": Notice {
             title: @tr("Some devices can't be shown");
             text: DevicesState.unreadable;
@@ -586,11 +630,11 @@ export component DevicesScreen inherits Rectangle {
                 spacing: 8px;
                 alignment: start;
                 Pill { text: @tr("Local network"); selected: !root.use-relay; clicked => { if (!DevicesState.pair-busy) { root.use-relay = false; } } }
-                Pill { text: "Cloudflare Relay"; selected: root.use-relay; clicked => { if (!DevicesState.pair-busy) { root.use-relay = true; } } }
+                Pill { text: @tr("Over the internet"); selected: root.use-relay; clicked => { if (!DevicesState.pair-busy) { root.use-relay = true; } } }
             }
             Hint {
                 wrap: word-wrap;
-                text: root.use-relay ? @tr("Starts the configured relay. Keep this PC online. Cloudflare terminates TLS.")
+                text: root.use-relay ? @tr("Works from any network through Vynkor Relay. Needs a Vynkor plan and this computer turned on. The relay cannot read what passes.")
                     : @tr("Connect the phone and this computer to the same network.");
             }
             Field {

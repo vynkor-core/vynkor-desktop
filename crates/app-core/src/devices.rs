@@ -20,12 +20,15 @@ use vynkor::auth::pairing::{
 use vynkor::auth::ticket_store::{ticket_id, TicketState};
 use vynkor::utils::config::Config;
 
+use crate::relay::Relay;
+
 /// the answer when this app is a client
 pub const CLIENT_REFUSAL: &str = "devices are managed on the host";
 
 pub struct Devices {
     store: Arc<DeviceStore>,
     pairing: PairingService,
+    relay: Option<Arc<Relay>>,
 }
 
 impl Devices {
@@ -49,11 +52,56 @@ impl Devices {
                 device_ttl_secs: 86_400,
             },
         );
-        Some(Devices { store, pairing })
+        Some(Devices::from_parts(store, pairing))
     }
 
     pub fn from_parts(store: Arc<DeviceStore>, pairing: PairingService) -> Devices {
-        Devices { store, pairing }
+        Devices {
+            store,
+            pairing,
+            relay: None,
+        }
+    }
+
+    pub fn with_relay(mut self, relay: Arc<Relay>) -> Devices {
+        self.relay = Some(relay);
+        self
+    }
+
+    /// whether phones of this account may ask to pair over the internet
+    pub(crate) fn relay_is_on(&self) -> bool {
+        match external_dir() {
+            Some(dir) => dir.join("autostart").is_file(),
+            None => self.relay.as_ref().is_some_and(|r| r.is_on()),
+        }
+    }
+
+    /// The public address, with the relay started. Blocks: a connector of its own
+    /// keeps its place, else the built-in one.
+    pub(crate) fn relay_route(&self) -> Result<String, String> {
+        if external_dir().is_some() || external_url().is_some() {
+            return external_route();
+        }
+        self.relay
+            .as_ref()
+            .ok_or("Relay is not available here. Choose Local network.")?
+            .turn_on()
+    }
+
+    fn relay_certificate(&self, route: &str) -> Result<Option<String>, String> {
+        if external_dir().is_some() || external_url().is_some() {
+            return external_certificate(route);
+        }
+        self.relay.as_ref().map(|r| r.certificate()).transpose()
+    }
+
+    fn relay_view(&self) -> Response {
+        Response::Relay {
+            data: match &self.relay {
+                Some(r) if external_dir().is_none() && external_url().is_none() => r.state().view(),
+                _ => json!({ "state": "", "error": "" }),
+            },
+        }
     }
 
     /// the answer to any `Device*` / `Pair*` request
@@ -91,10 +139,21 @@ impl Devices {
                 preset,
                 relay,
             } => {
-                let route = relay.then(relay_route).transpose()?;
+                let route = relay.then(|| self.relay_route()).transpose()?;
                 self.mint_ticket(name, preset, route.as_deref())
             }
             Request::PairStatus { ticket_id } => self.pair_status(ticket_id),
+            Request::RelayGet => Ok(self.relay_view()),
+            Request::RelaySet { on: true } => {
+                self.relay_route()?;
+                Ok(self.relay_view())
+            }
+            Request::RelaySet { on: false } => {
+                if let Some(r) = &self.relay {
+                    r.turn_off()?;
+                }
+                Ok(self.relay_view())
+            }
             _ => Err("not a device request".into()),
         }
     }
@@ -170,7 +229,7 @@ impl Devices {
             // Pin the connector, never the public Worker or the kernel's LAN certificate.
             cert_pem: match relay {
                 None => view.cert_pem,
-                Some(route) => relay_certificate(route)?,
+                Some(route) => self.relay_certificate(route)?,
             },
         })
         .map_err(err)?;
@@ -195,7 +254,21 @@ impl Devices {
     }
 }
 
-fn relay_certificate(route: &str) -> Result<Option<String>, String> {
+/// the setup of a connector that runs apart from the app, if there is one
+fn external_dir() -> Option<std::path::PathBuf> {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME")?);
+    let dir = home.join(".config/vynkor-relay");
+    (home.join(".local/bin/vynkor-relay").is_file() && dir.join("host.key").is_file())
+        .then_some(dir)
+}
+
+fn external_url() -> Option<String> {
+    std::env::var("VYNKOR_RELAY_URL")
+        .ok()
+        .filter(|u| !u.is_empty())
+}
+
+fn external_certificate(route: &str) -> Result<Option<String>, String> {
     if !route.starts_with("wss://relay.vynkor.win/r/") {
         return Ok(None);
     }
@@ -214,28 +287,21 @@ fn relay_certificate(route: &str) -> Result<Option<String>, String> {
     Ok(Some(pem))
 }
 
-/// Only resume an explicitly enabled connector. Never provision a route at startup.
-pub fn resume_relay() {
-    let Some(home) = std::env::var_os("HOME") else {
-        return;
-    };
-    let dir = std::path::PathBuf::from(home).join(".config/vynkor-relay");
-    if dir.join("autostart").is_file() && dir.join("host.key").is_file() {
-        if let Err(reason) = relay_route() {
+/// starts a connector of its own again, if it was enabled
+pub fn resume_external_relay() {
+    if external_dir().is_some_and(|d| d.join("autostart").is_file()) {
+        if let Err(reason) = external_route() {
             tracing::warn!(%reason, "relay startup failed");
         }
     }
 }
 
-/// Called on a blocking worker after the user chooses Relay.
-/// The connector owns its private key. Desktop reads only the public route.
-pub(crate) fn relay_route() -> Result<String, String> {
+/// The connector owns its private key; only the public route is read.
+fn external_route() -> Result<String, String> {
     use std::process::{Command, Stdio};
-    if let Ok(url) = std::env::var("VYNKOR_RELAY_URL") {
-        if !url.is_empty() {
-            validate_relay_url(&url)?;
-            return Ok(url);
-        }
+    if let Some(url) = external_url() {
+        validate_relay_url(&url)?;
+        return Ok(url);
     }
     let missing = "Set up Vynkor Relay on this computer or choose Local network.";
     let home = std::env::var_os("HOME").ok_or(missing)?;

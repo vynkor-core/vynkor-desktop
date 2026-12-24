@@ -126,6 +126,12 @@ pub enum Request {
         preset: String,
         relay: bool,
     },
+    /// how Vynkor Relay is doing; answered with `Relay`
+    RelayGet,
+    /// connections over the internet; turning them on waits for the relay
+    RelaySet {
+        on: bool,
+    },
     /// where a ticket from `PairStart` stands
     PairStatus {
         ticket_id: String,
@@ -425,6 +431,11 @@ pub enum Response {
     /// `{state, version, percent, error, auto, can_install}`; `state` is
     /// `unknown|checking|current|available|downloading|ready|installing|failed`
     Update {
+        data: serde_json::Value,
+    },
+    /// `{state, error}`; `state` is `off|connecting|online|failed`, or empty when
+    /// a connector outside the app does this
+    Relay {
         data: serde_json::Value,
     },
     /// the store catalog; each item is
