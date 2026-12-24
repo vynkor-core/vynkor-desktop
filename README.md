@@ -22,7 +22,8 @@ runs it at home or on a server.
 - [vynkor-desktop_amd64.deb](https://dl.vynkor.win/desktop/latest/vynkor-desktop_amd64.deb):
   `sudo apt install ./vynkor-desktop_amd64.deb`
 - [Vynkor-x86_64.AppImage](https://dl.vynkor.win/desktop/latest/Vynkor-x86_64.AppImage):
-  `chmod +x Vynkor-x86_64.AppImage`, then run it
+  `chmod +x Vynkor-x86_64.AppImage`, then run it. On Ubuntu 24.04 and newer take the .deb:
+  AppArmor there keeps an AppImage from sandboxing plugins, and they do not start
 - [checksums](https://dl.vynkor.win/desktop/latest/SHA256SUMS)
 
 **macOS 13 and newer** is a preview without a published build. Build and install
