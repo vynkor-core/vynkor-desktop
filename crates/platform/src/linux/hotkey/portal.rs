@@ -1,7 +1,7 @@
 //! the GlobalShortcuts portal: KDE, GNOME 48 and later. The desktop owns the key
 //! and may show a dialog; what it settled on comes back and is what we report.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context};
 use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
@@ -121,6 +121,26 @@ pub(super) async fn keep_session(id: &str, trigger: &Trigger, ctx: &Ctx, report:
     }
 }
 
+/// GNOME repeats the press while the key is held: after half a second, then many times
+/// a second. A press that comes later than that is a new one, even if the release of
+/// the last got lost
+#[derive(Default)]
+struct Held(Option<Instant>);
+
+impl Held {
+    const REPEAT: Duration = Duration::from_millis(700);
+
+    fn is_news(&mut self, ev: HotkeyEvent, now: Instant) -> bool {
+        match ev {
+            HotkeyEvent::Pressed => {
+                let last = self.0.replace(now);
+                last.is_none_or(|t| now.saturating_duration_since(t) >= Self::REPEAT)
+            }
+            HotkeyEvent::Released => self.0.take().is_some(),
+        }
+    }
+}
+
 /// GNOME describes a key as `Press <Control><Alt>F9`
 fn readable(description: &str) -> String {
     let keys = description.strip_prefix("Press ").unwrap_or(description);
@@ -206,8 +226,7 @@ async fn session(
         ctx.set(HotkeyState::System, &readable(keys), "");
     };
     show(&given);
-    // GNOME repeats the press while the key is held
-    let mut held = false;
+    let mut held = Held::default();
     loop {
         let ev = tokio::select! {
             Some(a) = activated.next() => (a.shortcut_id() == id).then_some(HotkeyEvent::Pressed),
@@ -222,8 +241,7 @@ async fn session(
             else => bail!("the portal signal streams ended"),
         };
         if let Some(ev) = ev {
-            let down = ev == HotkeyEvent::Pressed;
-            if std::mem::replace(&mut held, down) == down {
+            if !held.is_news(ev, Instant::now()) {
                 continue;
             }
             if ctx.tx.send(ev).await.is_err() {
@@ -242,6 +260,21 @@ mod tests {
         let id = |t: &str| shortcut_id(&Trigger::parse(t).unwrap());
         assert_eq!(id("ALT+SUPER+space"), "ptt");
         assert_eq!(id("CTRL+F9"), "ptt-ctrl-f9");
+    }
+
+    #[test]
+    fn a_held_key_is_one_press_and_a_lost_release_costs_nothing() {
+        use HotkeyEvent::{Pressed, Released};
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut held = Held::default();
+        assert!(held.is_news(Pressed, at(0)));
+        assert!(!held.is_news(Pressed, at(500)));
+        assert!(!held.is_news(Pressed, at(530)));
+        assert!(held.is_news(Released, at(560)));
+        assert!(!held.is_news(Released, at(561)));
+        assert!(held.is_news(Pressed, at(600)), "a quick second press");
+        assert!(held.is_news(Pressed, at(5000)), "the release got lost");
     }
 
     #[test]
