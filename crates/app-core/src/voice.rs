@@ -10,7 +10,7 @@ use std::time::Duration;
 use platform::Platform;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{info, warn};
-use voice::models::{ensure_model, ModelSpec, DEFAULT_STT, DEFAULT_TTS};
+use voice::models::{base_language, ensure_model, stt_for, tts_for, ModelSpec};
 use voice::openai::{KeySource, NoKey};
 use voice::openai_stt::OpenAiStt;
 use voice::openai_tts::OpenAiTts;
@@ -24,7 +24,7 @@ use voice::{
 use vynkor::utils::config::Config;
 
 use crate::agent_link::{AgentLink, TurnOutcome, TurnSource};
-use crate::config::{SttModelType, TtsModelType, VoiceConfig, VoiceProvider};
+use crate::config::{VoiceConfig, VoiceInput, VoiceProvider};
 
 const THREADS: i32 = 2;
 
@@ -287,10 +287,19 @@ async fn mirror_phase(mut phase: watch::Receiver<VoicePhase>, out: watch::Sender
     }
 }
 
-/// resolves the engines in the background, then starts the loop
+/// where the downloaded speech models are
+pub fn models_root(kernel: &Config) -> PathBuf {
+    kernel.data_dir.join("desktop/models")
+}
+
+/// how soon a failed start is tried again: the network may be back
+const RETRY: Duration = Duration::from_secs(30);
+
+/// keeps the voice running with what `input` says: a change (another language, another
+/// server) replaces the running loop, downloading the models it needs first. None: it is
+/// not known yet what to run
 pub fn start(
-    cfg: &VoiceConfig,
-    kernel: &Config,
+    mut input: watch::Receiver<Option<VoiceInput>>,
     models_root: PathBuf,
     link: AgentLink,
     platform: Arc<dyn Platform>,
@@ -308,40 +317,86 @@ pub fn start(
         meter: meter.clone(),
         toggled: Arc::default(),
     };
-    let (cfg, kernel) = (cfg.clone(), kernel.clone());
     tokio::spawn(async move {
-        let engines = Engines {
-            worker: &worker_path,
-            models_root: &models_root,
-            status: &status_tx,
-        };
-        let (stt, tts) = match build_providers(&cfg, &link, &kernel, &engines).await {
-            Ok(p) => p,
-            Err(e) => {
-                let e = format!("{e:#}");
-                warn!(error = %e, "voice unavailable");
-                platform.notify("Vynkor: voice unavailable", &e, true);
-                status_tx.send_replace(VoiceStatus::Unavailable(e));
+        // said once, not at every retry
+        let mut told = None;
+        loop {
+            let Some(VoiceInput { voice: cfg, kernel }) = input.borrow_and_update().clone() else {
+                if input.changed().await.is_err() {
+                    return;
+                }
+                continue;
+            };
+            let engines = Engines {
+                worker: &worker_path,
+                models_root: &models_root,
+                status: &status_tx,
+            };
+            let built = tokio::select! {
+                r = build_providers(&cfg, &link, &kernel, &engines) => r,
+                c = input.changed() => {
+                    if c.is_err() {
+                        return;
+                    }
+                    status_tx.send_replace(VoiceStatus::Preparing(None));
+                    told = None;
+                    continue;
+                }
+            };
+            let (stt, tts) = match built {
+                Ok(p) => p,
+                Err(e) => {
+                    let e = format!("{e:#}");
+                    warn!(error = %e, "voice unavailable");
+                    if told.as_ref() != Some(&e) {
+                        platform.notify("Vynkor: voice unavailable", &e, true);
+                        told = Some(e.clone());
+                    }
+                    status_tx.send_replace(VoiceStatus::Unavailable(e));
+                    tokio::select! {
+                        _ = tokio::time::sleep(RETRY) => {}
+                        c = input.changed() => {
+                            if c.is_err() {
+                                return;
+                            }
+                            status_tx.send_replace(VoiceStatus::Preparing(None));
+                            told = None;
+                        }
+                    }
+                    continue;
+                }
+            };
+            told = None;
+            let (tx, phase) = VoiceLoop::spawn(
+                Arc::new(CpalAudio::with_meter(meter.clone())),
+                stt,
+                tts,
+                Arc::new(LinkAgent {
+                    link: link.clone(),
+                    replies: replies.clone(),
+                }),
+                Arc::new(PlatformNotifier(platform.clone())),
+                VoiceLoopConfig {
+                    language: cfg.stt.language.clone(),
+                    min_audio: Duration::from_millis(300),
+                    vad: cfg.vad,
+                    vad_min_speech: Duration::from_millis(cfg.vad_min_speech_ms),
+                    idle_unload: Duration::from_secs(cfg.idle_unload_secs),
+                },
+            );
+            info!(language = %cfg.stt.language, "voice ready");
+            cmds_tx.send_replace(Some(tx));
+            tokio::select! {
+                _ = mirror_phase(phase, status_tx.clone()) => {}
+                _ = input.changed() => {}
+            }
+            // the loop ends with its last sender
+            cmds_tx.send_replace(None);
+            if input.has_changed().is_err() {
                 return;
             }
-        };
-        let (tx, phase) = VoiceLoop::spawn(
-            Arc::new(CpalAudio::with_meter(meter)),
-            stt,
-            tts,
-            Arc::new(LinkAgent { link, replies }),
-            Arc::new(PlatformNotifier(platform)),
-            VoiceLoopConfig {
-                language: cfg.stt.language.clone(),
-                min_audio: Duration::from_millis(300),
-                vad: cfg.vad,
-                vad_min_speech: Duration::from_millis(cfg.vad_min_speech_ms),
-                idle_unload: Duration::from_secs(cfg.idle_unload_secs),
-            },
-        );
-        info!("voice ready");
-        cmds_tx.send_replace(Some(tx));
-        mirror_phase(phase, status_tx).await;
+            status_tx.send_replace(VoiceStatus::Preparing(None));
+        }
     });
     handle
 }
@@ -365,21 +420,23 @@ pub async fn build_providers(
     let stt_key = key_source(cfg.stt.key_secret.as_deref(), link, kernel)?;
     let tts_key = key_source(cfg.tts.key_secret.as_deref(), link, kernel)?;
     let sherpa = |p| p == VoiceProvider::Sherpa;
-    let worker = if sherpa(cfg.stt.provider) || sherpa(cfg.tts.provider) {
+    // no free voice for the language and none of the user's own
+    let mute = cfg.tts.model_dir.is_none() && tts_for(&cfg.stt.language).is_none();
+    let worker = if sherpa(cfg.stt.provider) || (sherpa(cfg.tts.provider) && !mute) {
         Some((engines.worker)()?)
     } else {
         None
     };
     let stt: Arc<dyn SttProvider> = match (cfg.stt.provider, &worker) {
         (VoiceProvider::Sherpa, Some(w)) => {
-            let dir = model_dir(
-                cfg.stt.model_dir.as_deref(),
-                &DEFAULT_STT,
-                engines.models_root,
-                engines.status,
-            )
-            .await?;
-            Arc::new(WorkerStt::new(spawner(w.clone(), stt_args(cfg, dir))))
+            let args = match &cfg.stt.model_dir {
+                Some(dir) => stt_args(cfg.stt.model_type.engine(), dir),
+                None => {
+                    let spec = stt_for(&cfg.stt.language);
+                    stt_args(spec.engine, &fetch(spec, engines).await?)
+                }
+            };
+            Arc::new(WorkerStt::new(spawner(w.clone(), args)))
         }
         _ => Arc::new(OpenAiStt::new(
             cfg.stt.server(),
@@ -388,15 +445,19 @@ pub async fn build_providers(
         )),
     };
     let tts: Arc<dyn TtsProvider> = match (cfg.tts.provider, &worker) {
+        (VoiceProvider::Sherpa, _) if mute => Arc::new(NoVoice),
         (VoiceProvider::Sherpa, Some(w)) => {
-            let dir = model_dir(
-                cfg.tts.model_dir.as_deref(),
-                &DEFAULT_TTS,
-                engines.models_root,
-                engines.status,
-            )
-            .await?;
-            Arc::new(WorkerTts::new(spawner(w.clone(), tts_args(cfg, dir))))
+            let own = cfg.tts.voice.as_deref();
+            let language = &cfg.stt.language;
+            let args = match (&cfg.tts.model_dir, tts_for(language)) {
+                (Some(dir), _) => tts_args(cfg.tts.model_type.engine(), dir, own, language),
+                (None, Some(spec)) => {
+                    let dir = fetch(spec, engines).await?;
+                    tts_args(spec.engine, &dir, own.or(spec.speaker), language)
+                }
+                (None, None) => anyhow::bail!("no voice for `{language}`"),
+            };
+            Arc::new(WorkerTts::new(spawner(w.clone(), args)))
         }
         _ => match cfg.tts.server() {
             Some(url) => Arc::new(OpenAiTts::new(
@@ -409,6 +470,21 @@ pub async fn build_providers(
         },
     };
     Ok((stt, tts))
+}
+
+/// nothing reads this language out: the loop shows the answers instead
+struct NoVoice;
+
+impl TtsProvider for NoVoice {
+    fn synthesize(&self, _: &str, _: &mut dyn FnMut(voice::Pcm) -> bool) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    fn unload(&self) {}
+
+    fn speaks(&self) -> bool {
+        false
+    }
 }
 
 /// answers stay readable and recognition keeps working; only speaking fails,
@@ -492,34 +568,24 @@ fn worker_path() -> anyhow::Result<PathBuf> {
     Ok(p)
 }
 
-fn stt_args(cfg: &VoiceConfig, dir: PathBuf) -> Vec<OsString> {
-    let t = match cfg.stt.model_type {
-        SttModelType::Transducer => "transducer",
-        SttModelType::Whisper => "whisper",
-    };
-    vec![
-        "stt".into(),
-        "--model-type".into(),
-        t.into(),
-        "--dir".into(),
-        dir.into(),
-    ]
+fn stt_args(engine: &str, dir: &Path) -> Vec<OsString> {
+    ["stt", "--model-type", engine, "--dir"]
+        .map(OsString::from)
+        .into_iter()
+        .chain([dir.into()])
+        .collect()
 }
 
-fn tts_args(cfg: &VoiceConfig, dir: PathBuf) -> Vec<OsString> {
-    let t = match cfg.tts.model_type {
-        TtsModelType::Piper => "piper",
-        TtsModelType::Kokoro => "kokoro",
-    };
-    let mut a: Vec<OsString> = vec![
-        "tts".into(),
-        "--model-type".into(),
-        t.into(),
-        "--dir".into(),
-        dir.into(),
-    ];
-    if let Some(v) = &cfg.tts.voice {
+fn tts_args(engine: &str, dir: &Path, voice: Option<&str>, language: &str) -> Vec<OsString> {
+    let mut a: Vec<OsString> = ["tts", "--model-type", engine, "--dir"]
+        .map(OsString::from)
+        .into();
+    a.push(dir.into());
+    if let Some(v) = voice {
         a.extend(["--voice".into(), v.into()]);
+    }
+    if !language.is_empty() {
+        a.extend(["--language".into(), base_language(language).into()]);
     }
     a
 }
@@ -536,18 +602,9 @@ fn spawner(worker: PathBuf, args: Vec<OsString>) -> Spawn {
     })
 }
 
-/// the configured dir as is, else the default model, downloaded once
-async fn model_dir(
-    configured: Option<&Path>,
-    spec: &ModelSpec,
-    root: &Path,
-    status: &watch::Sender<VoiceStatus>,
-) -> anyhow::Result<PathBuf> {
-    if let Some(d) = configured {
-        return Ok(d.to_path_buf());
-    }
-    ensure_model(spec, root, |p| {
-        status.send_replace(VoiceStatus::Preparing(Some(p)));
+async fn fetch(spec: &ModelSpec, engines: &Engines<'_>) -> anyhow::Result<PathBuf> {
+    ensure_model(spec, engines.models_root, |p| {
+        engines.status.send_replace(VoiceStatus::Preparing(Some(p)));
     })
     .await
 }
@@ -616,6 +673,7 @@ impl Notifier for PlatformNotifier {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{SttModelType, TtsModelType};
 
     #[test]
     fn a_held_key_toggles_once() {
@@ -658,18 +716,22 @@ mod tests {
 
     #[test]
     fn worker_arguments_follow_the_config() {
-        let mut cfg = VoiceConfig::default();
-        cfg.stt.model_type = SttModelType::Whisper;
-        cfg.tts.model_type = TtsModelType::Kokoro;
-        cfg.tts.voice = Some("sid:3".into());
         let s = |a: Vec<OsString>| a.join(" ".as_ref()).into_string().unwrap();
         assert_eq!(
-            s(stt_args(&cfg, "/m/stt".into())),
-            "stt --model-type whisper --dir /m/stt"
+            s(stt_args(
+                SttModelType::SenseVoice.engine(),
+                "/m/stt".as_ref()
+            )),
+            "stt --model-type sense-voice --dir /m/stt"
         );
         assert_eq!(
-            s(tts_args(&cfg, "/m/tts".into())),
-            "tts --model-type kokoro --dir /m/tts --voice sid:3"
+            s(tts_args(
+                TtsModelType::Kokoro.engine(),
+                "/m/tts".as_ref(),
+                Some("sid:3"),
+                "zh-CN"
+            )),
+            "tts --model-type kokoro --dir /m/tts --voice sid:3 --language zh"
         );
     }
 

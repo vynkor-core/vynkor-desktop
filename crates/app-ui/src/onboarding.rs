@@ -1,9 +1,10 @@
 //! the first-run wizard, as plain data: no Slint in here.
 //!
-//! Welcome, Role, then for a host the base plugins from the store, the AI
-//! (cloud key or local Ollama) and a test, for a client the pairing link. Every step that changes something is
-//! saved by app-core (`onboarding` in its local settings), so closing the
-//! window half way resumes at the same step.
+//! The language (its speech models start downloading behind the next steps), a few
+//! settings, whether Vynkor runs here or elsewhere; then for a host the base plugins from
+//! the store, the AI (a Vynkor account, an own key or local Ollama) and a test, for a client
+//! the pairing link. Every step that changes something is saved by app-core (`onboarding`
+//! in its local settings), so closing the window half way resumes at the same step.
 
 use ipc_local::{Event, Request, Response};
 use serde_json::json;
@@ -13,7 +14,7 @@ use crate::settings::Op;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
-    Welcome,
+    Language,
     Pick,
     Pair,
     Ai,
@@ -22,6 +23,8 @@ pub enum Step {
     /// host: install the base plugins from the store (last so the Slint
     /// indices of the older steps stay)
     Basics,
+    /// theme, sounds, the shortcut
+    Prefs,
 }
 
 impl Step {
@@ -58,23 +61,23 @@ impl Role {
 pub fn order(role: Option<Role>) -> Vec<Step> {
     use Step::*;
     match role {
-        Some(Role::Host) => vec![Welcome, Pick, Basics, Ai, Test, Done],
-        Some(Role::Client) => vec![Welcome, Pick, Pair, Done],
-        None => vec![Welcome, Pick],
+        Some(Role::Host) => vec![Language, Prefs, Pick, Basics, Ai, Test],
+        Some(Role::Client) => vec![Language, Prefs, Pick, Pair, Done],
+        None => vec![Language, Prefs, Pick],
     }
 }
 
-/// where a saved step (`role|pair|ai|test|done`) puts the wizard; `None`:
-/// nothing left to do
-pub fn resume(saved: &str, role: Option<Role>) -> Option<Step> {
+/// where a saved step puts the wizard; `None`: nothing left to do
+pub fn resume(saved: &str) -> Option<Step> {
     match saved {
         "done" => None,
         "pair" => Some(Step::Pair),
         "basics" => Some(Step::Basics),
         "ai" => Some(Step::Ai),
         "test" => Some(Step::Test),
-        "role" if role.is_some() => Some(Step::Pick),
-        _ => Some(Step::Welcome),
+        "role" => Some(Step::Pick),
+        "prefs" => Some(Step::Prefs),
+        _ => Some(Step::Language),
     }
 }
 
@@ -179,7 +182,7 @@ impl Default for OnboardingModel {
     fn default() -> Self {
         OnboardingModel {
             open: false,
-            step: Step::Welcome,
+            step: Step::Language,
             role: None,
             busy: false,
             error: String::new(),
@@ -210,7 +213,8 @@ impl OnboardingModel {
         if onboarding.is_empty() {
             return;
         }
-        if self.role.is_none() && !(*first_run && onboarding == "role") {
+        // on a first run the role is only a default until the person chose it
+        if self.role.is_none() && !*first_run {
             self.role = Role::parse(role);
         }
         if *onboarding == self.last_saved {
@@ -218,13 +222,10 @@ impl OnboardingModel {
         }
         self.last_saved.clone_from(onboarding);
         self.dismissed = false;
-        match resume(onboarding, self.role) {
+        match resume(onboarding) {
             None => self.open = false,
             Some(step) => {
-                // already walking through Welcome and Role: stay where the person is
-                if !(self.open && onboarding == "role") {
-                    self.step = step;
-                }
+                self.step = step;
                 self.open = true;
                 self.busy = false;
             }
@@ -238,9 +239,17 @@ impl OnboardingModel {
         (at + 1, steps.len())
     }
 
-    /// Welcome to Role, nothing saved yet
-    pub fn begin(&mut self) {
-        self.step = Step::Pick;
+    /// speech in this language: its models start downloading now
+    pub fn choose_language(&mut self, code: &str) -> Request {
+        self.start();
+        Request::SettingsSet {
+            patch: json!({"voice": {"stt": {"language": code}}, "onboarding": "prefs"}),
+        }
+    }
+
+    pub fn prefs_done(&mut self) -> Request {
+        self.start();
+        save_step("role")
     }
 
     /// one screen back; nothing saved changes
@@ -251,7 +260,8 @@ impl OnboardingModel {
             Step::Ai if self.role == Some(Role::Host) => Step::Basics,
             Step::Ai => Step::Pick,
             Step::Test => Step::Ai,
-            Step::Pick | Step::Welcome => Step::Welcome,
+            Step::Pick => Step::Prefs,
+            Step::Prefs | Step::Language => Step::Language,
             Step::Done => Step::Done,
         };
     }
@@ -327,6 +337,14 @@ impl OnboardingModel {
             (Op::TestAi, Response::Error { message }) => {
                 self.busy = false;
                 self.test_result = Some(Err(message.clone()));
+            }
+            (Op::ChooseLanguage, Response::Ok { .. }) => {
+                self.busy = false;
+                self.step = Step::Prefs;
+            }
+            (Op::PrefsDone, Response::Ok { .. }) => {
+                self.busy = false;
+                self.step = Step::Pick;
             }
             (Op::ChooseRole(r), Response::Ok { .. }) => {
                 self.busy = false;
@@ -416,23 +434,31 @@ mod tests {
         use Step::*;
         assert_eq!(
             order(Some(Role::Host)),
-            vec![Welcome, Pick, Basics, Ai, Test, Done]
+            vec![Language, Prefs, Pick, Basics, Ai, Test]
         );
-        assert_eq!(order(Some(Role::Client)), vec![Welcome, Pick, Pair, Done]);
-        assert_eq!(order(None), vec![Welcome, Pick]);
+        assert_eq!(
+            order(Some(Role::Client)),
+            vec![Language, Prefs, Pick, Pair, Done]
+        );
+        assert_eq!(order(None), vec![Language, Prefs, Pick]);
     }
 
     #[test]
     fn resume_from_saved_step() {
         use Step::*;
-        assert_eq!(resume("role", None), Some(Welcome));
-        assert_eq!(resume("role", Some(Role::Host)), Some(Pick));
-        assert_eq!(resume("pair", Some(Role::Client)), Some(Pair));
-        assert_eq!(resume("basics", Some(Role::Host)), Some(Basics));
-        assert_eq!(resume("ai", Some(Role::Host)), Some(Ai));
-        assert_eq!(resume("test", Some(Role::Host)), Some(Test));
-        assert_eq!(resume("done", Some(Role::Host)), None);
-        assert_eq!(resume("garbage", None), Some(Welcome));
+        for (saved, step) in [
+            ("language", Some(Language)),
+            ("prefs", Some(Prefs)),
+            ("role", Some(Pick)),
+            ("pair", Some(Pair)),
+            ("basics", Some(Basics)),
+            ("ai", Some(Ai)),
+            ("test", Some(Test)),
+            ("done", None),
+            ("garbage", Some(Language)),
+        ] {
+            assert_eq!(resume(saved), step, "{saved}");
+        }
 
         // a window opened half way through lands on the AI step, not at the start
         let mut m = OnboardingModel::default();
@@ -440,7 +466,7 @@ mod tests {
         assert!(m.open);
         assert_eq!(m.step, Step::Ai);
         assert_eq!(m.role, Some(Role::Host));
-        assert_eq!(m.progress(), (4, 6));
+        assert_eq!(m.progress(), (5, 6));
         // a later state with the same step does not drag the person back
         m.step = Step::Ai;
         m.apply_event(&state("host", false, "ai"));
@@ -455,17 +481,34 @@ mod tests {
     }
 
     #[test]
-    fn first_run_starts_at_welcome_and_walks_to_role() {
+    fn first_run_asks_the_language_then_the_settings_then_the_role() {
         let mut m = OnboardingModel::default();
-        m.apply_event(&state("host", true, "role"));
-        assert!(m.open && m.step == Step::Welcome);
+        m.apply_event(&state("host", true, "language"));
+        assert!(m.open && m.step == Step::Language);
         assert_eq!(m.role, None);
-        assert_eq!(m.progress(), (1, 2));
-        m.begin();
-        assert_eq!(m.step, Step::Pick);
-        // the same saved step again does not send the person back to Welcome
+        assert_eq!(m.progress(), (1, 3));
+        assert_eq!(
+            m.choose_language("uz"),
+            Request::SettingsSet {
+                patch: json!({"voice": {"stt": {"language": "uz"}}, "onboarding": "prefs"})
+            }
+        );
+        // the saved state may come before the answer
+        m.apply_event(&state("host", true, "prefs"));
+        m.apply_response(&Op::ChooseLanguage, &ok("applied"));
+        assert_eq!((m.step, m.busy), (Step::Prefs, false));
+        // back for another language: the same step is saved again, which is no news
+        m.back();
+        assert_eq!(m.step, Step::Language);
+        m.choose_language("ru");
+        m.apply_event(&state("host", true, "prefs"));
+        assert_eq!(m.step, Step::Language);
+        m.apply_response(&Op::ChooseLanguage, &ok("applied"));
+        assert_eq!(m.step, Step::Prefs);
+        m.prefs_done();
+        m.apply_response(&Op::PrefsDone, &ok("applied"));
         m.apply_event(&state("host", true, "role"));
-        assert_eq!(m.step, Step::Pick);
+        assert_eq!((m.step, m.role), (Step::Pick, None));
     }
 
     #[test]
@@ -645,7 +688,9 @@ mod tests {
         m.back();
         assert_eq!(m.step, Step::Pick);
         m.back();
-        assert_eq!(m.step, Step::Welcome);
+        assert_eq!(m.step, Step::Prefs);
+        m.back();
+        assert_eq!(m.step, Step::Language);
         m.step = Step::Pair;
         m.back();
         assert_eq!(m.step, Step::Pick);

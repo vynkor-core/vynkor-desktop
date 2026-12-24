@@ -63,19 +63,17 @@ async fn join_saves_bridge_and_client_role() {
     assert!(!data.to_string().contains("DEVICE-SECRET"));
 }
 
-// a Mac always has its built-in status to share
-#[cfg(not(target_os = "macos"))]
+/// a fresh computer has no plugins, and the kernel refuses a client that mirrors nothing
 #[tokio::test]
-async fn joining_needs_a_local_plugin_to_share_and_burns_no_ticket() {
+async fn a_client_with_no_plugins_shares_the_built_in_status() {
     let (cert, key) = self_signed();
-    let (ws, hits) = host(&cert, &key).await;
+    let (ws, _) = host(&cert, &key).await;
     let (d, s) = setup_with("");
-    let Response::Error { message } = s.join(&link(&ws, "good", Some(&cert)), "me").await else {
-        panic!()
-    };
-    assert!(message.contains("plugin"), "{message}");
-    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
-    assert!(!local_settings::local_path(&d.path().join("config.yaml")).exists());
+    let r = s.join(&link(&ws, "good", Some(&cert)), "me").await;
+    assert!(matches!(r, Response::Ok { .. }), "{r:?}");
+    let kernel = config::load(&d.path().join("config.yaml")).unwrap().kernel;
+    assert_eq!(kernel.bridge.unwrap().mirror, [crate::device::ID]);
+    assert!(kernel.plugins.iter().any(|p| p.id == crate::device::ID));
 }
 
 #[tokio::test]

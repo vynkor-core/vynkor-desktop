@@ -13,7 +13,7 @@ fn main() -> anyhow::Result<()> {
         args.next().expect("out.wav"),
     );
     let text = args.collect::<Vec<_>>().join(" ");
-    let tts = SherpaTts::new(dir.into(), TtsModelType::Piper, None, 2);
+    let tts = SherpaTts::new(dir.into(), TtsModelType::Piper, None, None, 2);
     let (mut rate, mut samples) = (22_050, Vec::new());
     tts.synthesize(&text, &mut |p| {
         rate = p.sample_rate;

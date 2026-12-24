@@ -35,13 +35,16 @@ export global SettingsState {
     // address of the OpenAI-compatible server that reads answers out
     in property <string> tts-server;
     in property <bool> tts-ready: true;
-    // the recognition model is the one the app brings, which knows Russian
+    // the recognition model is the one the app downloads for the language
     in property <bool> stt-builtin: true;
     in property <string> stt-server;
     in property <bool> stt-key;
     // the language of speech: the names, and which one is saved
     in property <[string]> language-names;
     in property <int> language-index;
+    // the line under the language: models on their way, what does not work
+    in property <string> voice-note;
+    in property <bool> voice-alert;
     in property <string> error;
     in property <string> seed;
     in property <string> seed-error;
@@ -61,6 +64,8 @@ export global SettingsState {
     callback update-set-auto(bool);
     // the window's language: system, en or ru
     in property <string> ui-language: "system";
+    // what that comes to
+    in property <bool> ui-russian: false;
     callback set-ui-language(string);
     callback set-role(string);
     callback set-stt-provider(string);

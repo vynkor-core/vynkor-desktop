@@ -3,7 +3,7 @@ import { Look } from "look.slint";
 import { Btn, Choice, Select, SettingRow, KeyCap, CopyBtn, Switch, Card, Hint, ErrorText, ScreenHeader, Notice, Field, Scroller, IconBtn } from "widgets.slint";
 import { Blocks } from "blocks.slint";
 import { SettingsState } from "settings_state.slint";
-import { AccountCards } from "account.slint";
+import { AccountCards, AccountState } from "account.slint";
 
 // a ready-made look: a small preview of its colors and shape
 component PresetTile inherits Rectangle {
@@ -107,14 +107,71 @@ component GroupItem inherits Rectangle {
     }
 }
 
+// who is signed in, above the pages; opens the account page
+component ProfileItem inherits Rectangle {
+    in property <bool> selected;
+    callback clicked();
+    property <bool> signed-in: AccountState.stage == "in";
+    property <color> ink: root.selected ? Theme.on-secondary-container : Theme.on-surface;
+    height: 64px;
+    border-radius: Look.r-tile;
+    background: root.selected ? Theme.secondary-container : (ta.has-hover ? Theme.surface-container-high : Theme.surface-container-low);
+    accessible-role: button;
+    accessible-label: @tr("Account");
+    accessible-action-default => { root.clicked(); }
+    animate background { duration: Look.anim; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                background: root.signed-in ? Theme.primary : Theme.surface-container-highest;
+                Image {
+                    source: @image-url("icons/person.svg");
+                    width: 20px;
+                    height: 20px;
+                    colorize: root.signed-in ? Theme.on-primary : Theme.on-surface-variant;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+            Text {
+                text: root.signed-in ? AccountState.email : @tr("Account");
+                color: root.ink;
+                font-size: Look.text-small + 1px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.signed-in ? @tr("{} credits", AccountState.credits) : @tr("Not signed in");
+                color: root.ink.with-alpha(0.7);
+                font-size: Look.text-caption;
+                overflow: elide;
+            }
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+}
+
 // a thin line between the rows of a card
-component Line inherits Rectangle {
+export component Line inherits Rectangle {
     height: 1px;
     background: Theme.outline-variant;
     opacity: 0.5;
 }
 
-component RowSwitch inherits SettingRow {
+export component RowSwitch inherits SettingRow {
     in property <bool> on;
     callback toggled();
     Switch {
@@ -147,7 +204,7 @@ component SaveField inherits HorizontalLayout {
 }
 
 // one of two or three big answers, each with a line that explains it
-component Option inherits Rectangle {
+export component Option inherits Rectangle {
     in property <image> icon;
     in property <string> title;
     in property <string> text;
@@ -223,7 +280,7 @@ component Dot inherits Rectangle {
 }
 
 // the push-to-talk keys; a click makes it listen for new ones
-component KeyField inherits Rectangle {
+export component KeyField inherits Rectangle {
     property <bool> listening: scope.has-focus;
     height: 48px;
     width: max(200px, caps.preferred-width);
@@ -283,10 +340,10 @@ export component SettingsScreen inherits Rectangle {
     // what the person typed into the hex field
     property <string> seed-draft: SettingsState.seed;
     property <bool> custom-color: false;
-    // 0 General, 1 Appearance, 2 Home, 3 Voice, 4 Shortcuts, 5 Account
+    // 0 General, 1 Appearance, 2 Home, 3 Voice, 4 Shortcuts, 5 Account (shown on top)
     in-out property <int> group: 0;
-    property <[string]> groups: [@tr("General"), @tr("Appearance"), @tr("Home"), @tr("Voice"), @tr("Shortcuts"), @tr("Account")];
-    property <[image]> group-icons: [@image-url("icons/tune.svg"), @image-url("icons/palette.svg"), @image-url("icons/home.svg"), @image-url("icons/mic.svg"), @image-url("icons/keyboard.svg"), @image-url("icons/person.svg")];
+    property <[string]> groups: [@tr("General"), @tr("Appearance"), @tr("Home"), @tr("Voice"), @tr("Shortcuts")];
+    property <[image]> group-icons: [@image-url("icons/tune.svg"), @image-url("icons/palette.svg"), @image-url("icons/home.svg"), @image-url("icons/mic.svg"), @image-url("icons/keyboard.svg")];
     property <bool> narrow: root.width < 720px;
 
     VerticalLayout {
@@ -296,9 +353,9 @@ export component SettingsScreen inherits Rectangle {
         ScreenHeader {
             title: @tr("Settings");
             if root.narrow: Select {
-                labels: root.groups;
-                current: root.group;
-                picked(i) => { root.group = i; }
+                labels: [@tr("Account"), root.groups[0], root.groups[1], root.groups[2], root.groups[3], root.groups[4]];
+                current: root.group == 5 ? 0 : root.group + 1;
+                picked(i) => { root.group = i == 0 ? 5 : i - 1; }
             }
         }
         if SettingsState.restart-banner: Notice {
@@ -316,10 +373,15 @@ export component SettingsScreen inherits Rectangle {
             spacing: 28px;
             vertical-stretch: 1;
             if !root.narrow: VerticalLayout {
-                width: 200px;
+                width: 210px;
                 padding-top: 4px;
                 spacing: 4px;
                 alignment: start;
+                ProfileItem {
+                    selected: root.group == 5;
+                    clicked => { root.group = 5; }
+                }
+                Rectangle { height: 8px; }
                 for g[i] in root.groups: GroupItem {
                     label: g;
                     icon: root.group-icons[i];
@@ -601,18 +663,31 @@ export component SettingsScreen inherits Rectangle {
 
                     // ---- Voice
                     if root.group == 3: Card {
+                        title: @tr("Language of speech");
+                        SettingRow {
+                            label: @tr("You speak");
+                            Select {
+                                labels: SettingsState.language-names;
+                                current: SettingsState.language-index;
+                                picked(i) => { SettingsState.set-language(i); }
+                            }
+                        }
+                        if SettingsState.voice-note != "" && SettingsState.voice-alert: ErrorText { text: SettingsState.voice-note; }
+                        if SettingsState.voice-note != "" && !SettingsState.voice-alert: Hint { text: SettingsState.voice-note; }
+                    }
+                    if root.group == 3: Card {
                         title: @tr("Understanding speech");
                         Option {
                             icon: @image-url("icons/computer.svg");
                             title: @tr("On this computer");
-                            text: SettingsState.stt-builtin ? @tr("Free, private and works without internet. Understands Russian only.") : @tr("Free, private and works without internet. Uses your own model.");
+                            text: SettingsState.stt-builtin ? @tr("Free, private and works without internet.") : @tr("Free, private and works without internet. Uses your own model.");
                             selected: SettingsState.stt-provider == "sherpa";
                             clicked => { if (!self.selected) { SettingsState.set-stt-provider("sherpa"); } }
                         }
                         Option {
                             icon: @image-url("icons/cloud.svg");
                             title: @tr("OpenAI or your own server");
-                            text: @tr("Understands many languages. Your recordings go to that server.");
+                            text: @tr("Your recordings go to that server.");
                             selected: SettingsState.stt-provider == "openai";
                             clicked => { if (!self.selected) { SettingsState.set-stt-provider("openai"); } }
                         }
@@ -637,21 +712,13 @@ export component SettingsScreen inherits Rectangle {
                                 save(t) => { SettingsState.set-stt-server(t); }
                             }
                         }
-                        if SettingsState.stt-provider == "openai": SettingRow {
-                            label: @tr("You speak");
-                            Select {
-                                labels: SettingsState.language-names;
-                                current: SettingsState.language-index;
-                                picked(i) => { SettingsState.set-language(i); }
-                            }
-                        }
                     }
                     if root.group == 3: Card {
                         title: @tr("Reading answers out");
                         Option {
                             icon: @image-url("icons/computer.svg");
                             title: @tr("On this computer");
-                            text: @tr("Free, private and works without internet. A Russian voice.");
+                            text: @tr("Free, private and works without internet.");
                             selected: SettingsState.tts-provider == "sherpa";
                             clicked => { if (!self.selected) { SettingsState.set-tts-provider("sherpa"); } }
                         }

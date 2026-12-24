@@ -154,12 +154,15 @@ vynkor-desktop ctl store [search WORDS [--refresh] | install SLUG [--yes] | remo
 
 ## First run
 
-A window that has setup to finish opens by itself: with no config and no role chosen yet
-(a first run), or while a step is saved as not done. The steps are Welcome, Role, then
+A start with no config writes one with a secret of its own (`jwt_secret`, mode 0600), and the
+window opens by itself while there is setup to finish. The steps are the language of speech
+(its speech models start downloading behind the next steps, see [Speech](#speech)) and of the window,
+a few settings (theme, sounds, push to talk), whether Vynkor already runs on another computer or in
+Vynkor Cloud, then
 
 - **host**: the basics (the plugins the assistant needs, from the Store; the app restarts
-  once to start them, **Skip** goes on without them), then the AI, either a cloud service (OpenAI, OpenRouter or any OpenAI-compatible URL
-  with an API key and a model) or a local Ollama (models are found at
+  once to start them, **Skip** goes on without them), then the AI: a Vynkor account (sign-in in
+  the browser), a cloud service (OpenAI, OpenRouter or any OpenAI-compatible URL with an API key and a model) or a local Ollama (models are found at
   `http://127.0.0.1:11434`, or another URL), then a test: the assistant is asked to reply
   with OK through the whole chain;
 - **client**: paste the pairing link from the host's Devices screen. The ticket is traded
@@ -178,7 +181,8 @@ provider's own message. The key goes into the `ai` plugin's drop-in file (mode 0
 `ai` plugin's. The plugins read their environment when the kernel starts, so saving the AI
 restarts the app (`ctl restart` does the same). The `ai`, `agent` (and for Ollama
 `network`) plugins must be declared in `plugins.d/`; the wizard only edits their `env:`.
-A client needs at least one local plugin, which it mirrors to the host.
+A client mirrors its local plugins to the host. One with none shares the built-in
+`linux-desktop` (`mac-desktop` on a Mac): name, system and battery, read only.
 
 ## Settings
 
@@ -189,19 +193,45 @@ Ctrl+,. The same menu has the account, the light and dark mode, pairing a phone 
   another one), updates and versions
 - **Appearance**: the theme, colors, sizes and the menu; what the assistant changed, with Undo
 - **Home**: the Today column, the voice button and the blocks
-- **Voice**: recognition and reading aloud, each on this computer or through a server
+- **Voice**: the language of speech, recognition and reading aloud, each on this computer or through a server
 - **Shortcuts**: push to talk, and the keys of the window
-- **Account**
+
+The account is above them, with the e-mail and the credits left.
 
 What the app
 itself writes goes to `desktop.local.yaml` next to the main config and is laid over its
 `desktop:` section (and the `bridge:` / `device_id` a pairing produced), so a hand-edited
-main file keeps its comments; a broken local file is ignored with a warning. The role and voice
-need a restart: a banner says so and its button restarts the app. The shortcut and the
-appearance apply at once. Reading answers
+main file keeps its comments; a broken local file is ignored with a warning. A new role
+needs a restart: a banner says so, its button restarts the app, and it goes away when the
+setting is put back. The voice, the shortcut and the appearance apply at once. Reading answers
 out through a server needs its address (`desktop.voice.tts.base_url`); OpenAI itself is refused,
 it shuts down its speech models on 2027-01-06. Recognition through OpenAI works and uses
-`gpt-transcribe`; its key goes into the secrets vault as `voice_stt_key`. The built-in
-recognition model and voice are Russian. Skipping recognition when a recording holds no
+`gpt-transcribe`; its key goes into the secrets vault as `voice_stt_key`. Skipping recognition when a recording holds no
 speech is always on; `desktop.voice.vad: false` in the config turns it off.
 `vynkor-desktop ctl settings` prints what the screen shows (no secrets).
+
+### Speech
+
+The free models run on this computer and follow the language (`desktop.voice.stt.language`).
+They are downloaded from the sherpa-onnx releases into `<data_dir>/desktop/models`, checked
+against a SHA-256 in the app (`crates/voice/src/models.rs`), and continued after a break.
+Models of a language used before stay, so going back to it downloads nothing.
+
+| Language | Recognition | Voice |
+| --- | --- | --- |
+| Russian | Zipformer, 57 MB | piper, 64 MB |
+| English, German, French, Spanish, Italian, Polish | NeMo FastConformer, one for all, 101 MB | piper, 64 MB |
+| Ukrainian | the same | Supertonic 3, 122 MB |
+| Belarusian | the same | none |
+| Portuguese | NeMo FastConformer, 101 MB | piper, 64 MB |
+| Turkish | Omnilingual, 278 MB | Supertonic 3, 122 MB |
+| Kazakh | Omnilingual, 278 MB | piper, 123 MB |
+| Uzbek | Omnilingual, 278 MB | none |
+| Chinese | SenseVoice, 155 MB | Kokoro, 140 MB |
+| Japanese, Korean | SenseVoice, 155 MB | Supertonic 3, 122 MB |
+
+Without a voice the answers come as notifications. **Detect the language** uses the model of
+the second row. Your own model: `desktop.voice.stt.model_dir` with `model_type`
+(`transducer`, `whisper`, `sense-voice`, `omnilingual`), `desktop.voice.tts.model_dir` with
+`model_type` (`piper`, `kokoro`, `supertonic`). To judge a model:
+`cargo run -p vynkor-voice-worker --example try_model`.

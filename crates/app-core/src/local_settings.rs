@@ -11,7 +11,9 @@ use tracing::warn;
 
 use crate::config::{AppRole, HotkeyConfig};
 
-pub const STEPS: [&str; 6] = ["role", "pair", "basics", "ai", "test", "done"];
+pub const STEPS: [&str; 8] = [
+    "language", "prefs", "role", "pair", "basics", "ai", "test", "done",
+];
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,7 +31,7 @@ pub struct LocalSettings {
     /// the id the host minted for this device; the bridge token is bound to it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_id: Option<String>,
-    /// `role|pair|ai|test|done`
+    /// one of [`STEPS`]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub onboarding: Option<String>,
 }
@@ -300,7 +302,10 @@ mod tests {
     fn first_run_only_without_any_config() {
         let (_d, p) = setup(None, None);
         assert!(config::first_run(&config::load(&p).unwrap()));
-        assert_eq!(config::onboarding_step(&config::load(&p).unwrap()), "role");
+        assert_eq!(
+            config::onboarding_step(&config::load(&p).unwrap()),
+            "language"
+        );
         let (_d, p) = setup(Some("port: 9999\n"), None);
         assert!(!config::first_run(&config::load(&p).unwrap()));
         assert_eq!(config::onboarding_step(&config::load(&p).unwrap()), "done");

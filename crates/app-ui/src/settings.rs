@@ -1,13 +1,15 @@
 //! what the Settings screen shows, as plain data: no Slint in here.
 //!
-//! Role, voice and hotkey are saved by app-core (`SettingsSet`); the hotkey applies
-//! at once, the others after a restart. The theme is `theme.json`, which the window watches, so it
+//! Role, voice and hotkey are saved by app-core (`SettingsSet`); voice and hotkey apply
+//! at once, the role after a restart. The theme is `theme.json`, which the window watches, so it
 //! applies at once.
 
 use std::path::Path;
 
 use ipc_local::{Event, Request, Response};
 use serde_json::Value;
+
+use crate::i18n::{tr, trf};
 
 /// the swatches the seed picker offers
 pub const SWATCHES: [&str; 8] = [
@@ -21,6 +23,10 @@ pub enum Op {
     SettingsSet,
     /// the key of the speech recognition server went into the secrets vault
     SttKey,
+    /// the wizard: the language was chosen
+    ChooseLanguage,
+    /// the wizard: the basic settings are done
+    PrefsDone,
     /// the wizard: the role was chosen
     ChooseRole(String),
     Join,
@@ -45,7 +51,8 @@ pub struct SettingsModel {
     data: Option<Value>,
     /// the role the running app was started with
     running_role: String,
-    restart_needed: bool,
+    /// how the voice is doing, as in `Event::State`
+    voice: String,
     /// the last `Update` reply
     update: Value,
     pub error: String,
@@ -53,8 +60,9 @@ pub struct SettingsModel {
 
 impl SettingsModel {
     pub fn apply_event(&mut self, ev: &Event) {
-        if let Event::State { role, .. } = ev {
+        if let Event::State { role, voice, .. } = ev {
             self.running_role.clone_from(role);
+            self.voice.clone_from(voice);
         }
     }
 
@@ -65,12 +73,7 @@ impl SettingsModel {
                 self.data = Some(data.clone());
                 self.error.clear();
             }
-            (Op::SettingsSet, Response::Ok { message }) => {
-                self.error.clear();
-                if message == "restart required" {
-                    self.restart_needed = true;
-                }
-            }
+            (Op::SettingsSet, Response::Ok { .. }) => self.error.clear(),
             (_, Response::Error { message }) => self.error.clone_from(message),
             _ => {}
         }
@@ -100,17 +103,93 @@ impl SettingsModel {
         &self.update
     }
 
-    /// the banner: something saved needs a restart, or the saved role is not
-    /// the one this app runs as
+    /// the banner: what is saved differs from what runs. The app says so itself, so the
+    /// banner goes away when a setting is put back
     pub fn restart_banner(&self) -> bool {
         let role = self.role();
-        self.restart_needed
+        self.flag(&["restart_needed"])
             || (!role.is_empty() && !self.running_role.is_empty() && role != self.running_role)
+    }
+
+    /// megabytes still to download for a language, and whether it has a voice; None
+    /// before the settings came
+    pub fn models(&self, language: &str) -> Option<(u64, bool)> {
+        let m = self.value(&["voice", "models", language])?;
+        let tts = m["tts"].as_u64();
+        Some((m["stt"].as_u64()? + tts.unwrap_or(0), tts.is_some()))
+    }
+
+    /// what the free models can do for a language; for the wizard, before it is saved
+    pub fn language_note(&self, language: &str) -> String {
+        let Some((mb, speaks)) = self.models(language) else {
+            return String::new();
+        };
+        let download = if mb > 0 {
+            trf(
+                "The free speech models are downloaded in the background: {} MB.",
+                &[&mb],
+            )
+        } else {
+            tr("The free speech models are already here.")
+        };
+        if speaks {
+            download
+        } else {
+            format!("{download} {}", no_voice())
+        }
+    }
+
+    /// the voice being prepared, or why it does not work: the line and whether it is bad
+    pub fn voice_progress(&self) -> Option<(String, bool)> {
+        let v = self.voice.as_str();
+        if let Some(p) = v.strip_prefix("downloading ") {
+            return Some((trf("Downloading the speech models: {}", &[&p]), false));
+        }
+        if let Some(why) = v.strip_prefix("unavailable: ") {
+            return Some((trf("Speech does not work now: {}", &[&why]), true));
+        }
+        match v {
+            "unpacking" => Some((tr("Unpacking the speech models…"), false)),
+            "preparing" => Some((tr("Preparing voice…"), false)),
+            _ => None,
+        }
+    }
+
+    /// the line under the language of speech
+    pub fn voice_note(&self) -> (String, bool) {
+        if let Some(p) = self.voice_progress() {
+            return p;
+        }
+        let local = |k| self.text(&["voice", k]) == "sherpa";
+        let language = self.text(&["voice", "language"]);
+        let builtin = local("stt_provider") && self.flag(&["voice", "stt_builtin"]);
+        let note = if local("tts_provider") && self.models(&language).is_some_and(|m| !m.1) {
+            no_voice()
+        } else if language.is_empty() && builtin {
+            tr("Belarusian, English, French, German, Italian, Polish, Russian, Spanish and Ukrainian are told apart. Choose a language to have it read out in its own voice.")
+        } else {
+            tr("Another language downloads its own speech models")
+        };
+        (note, false)
     }
 
     pub fn set_request(patch: Value) -> Request {
         Request::SettingsSet { patch }
     }
+}
+
+fn no_voice() -> String {
+    tr("There is no free voice for this language yet, so answers are shown, not spoken.")
+}
+
+/// the language of the system, if it is one on offer
+pub fn system_language(env: impl Fn(&str) -> Option<String>) -> String {
+    let locale = crate::i18n::system_locale(env);
+    let code = locale.split(['_', '.', '-']).next().unwrap_or_default();
+    let known = speech_languages("")
+        .into_iter()
+        .any(|l| !l.0.is_empty() && l.0 == code);
+    if known { code } else { "en" }.to_string()
 }
 
 /// the languages speech can be in, `(code, name)`; an empty code: detect it. A code from
@@ -134,7 +213,7 @@ pub fn speech_languages(saved: &str) -> Vec<(String, String)> {
         ("ja", "日本語"),
         ("ko", "한국어"),
     ];
-    let mut all = vec![(String::new(), crate::i18n::tr("Detect the language"))];
+    let mut all = vec![(String::new(), tr("Detect the language"))];
     all.extend(NAMES.map(|(c, n)| (c.to_string(), n.to_string())));
     if !all.iter().any(|l| l.0 == saved) {
         all.push((saved.to_string(), saved.to_string()));
@@ -255,25 +334,19 @@ mod tests {
         m.apply_response(&Op::SettingsGet, &settings("client"));
         assert!(m.restart_banner());
         assert_eq!(m.role(), "client");
-        // a saved voice change asks for one too
-        let mut m = SettingsModel::default();
-        m.apply_event(&state("host"));
+        // put back: nothing to restart for
         m.apply_response(&Op::SettingsGet, &settings("host"));
+        assert!(!m.restart_banner());
+        // the app knows of other reasons
+        let mut m = SettingsModel::default();
         m.apply_response(
-            &Op::SettingsSet,
-            &Response::Ok {
-                message: "restart required".into(),
+            &Op::SettingsGet,
+            &Response::Settings {
+                data: json!({"role": "host", "restart_needed": true}),
             },
         );
         assert!(m.restart_banner());
-        // an applied change does not
-        let mut m = SettingsModel::default();
-        m.apply_response(
-            &Op::SettingsSet,
-            &Response::Ok {
-                message: "applied".into(),
-            },
-        );
+        m.apply_response(&Op::SettingsGet, &settings("host"));
         assert!(!m.restart_banner());
         // a refusal shows its reason
         m.apply_response(
@@ -293,6 +366,47 @@ mod tests {
         assert!(m.flag(&["voice", "vad"]));
         assert_eq!(m.text(&["hotkey"]), "F1");
         assert_eq!(m.text(&["nope", "x"]), "");
+    }
+
+    #[test]
+    fn the_language_line_says_what_happens() {
+        let mut m = SettingsModel::default();
+        let mut set = |voice: &str, language: &str| {
+            let mut ev = state("host");
+            if let Event::State { voice: v, .. } = &mut ev {
+                *v = voice.into();
+            }
+            m.apply_event(&ev);
+            m.apply_response(
+                &Op::SettingsGet,
+                &Response::Settings {
+                    data: json!({"voice": {
+                        "language": language, "stt_provider": "sherpa", "tts_provider": "sherpa",
+                        "stt_builtin": true,
+                        "models": {"ru": {"stt": 57, "tts": 64}, "uz": {"stt": 278, "tts": null},
+                            "": {"stt": 0, "tts": 0}},
+                    }}),
+                },
+            );
+            (m.voice_note(), m.language_note(language))
+        };
+        let (line, wizard) = set("downloading 40%", "ru");
+        assert!(line.0.contains("40%") && !line.1);
+        assert!(wizard.contains("121 MB"), "{wizard}");
+        let (line, wizard) = set("idle", "uz");
+        assert!(line.0.contains("no free voice"), "{}", line.0);
+        assert!(wizard.contains("278 MB") && wizard.contains("not spoken"));
+        assert!(set("idle", "").1.contains("already here"));
+        assert!(set("unavailable: no network", "ru").0 .1);
+    }
+
+    #[test]
+    fn the_first_language_is_the_systems() {
+        let sys = |l: &str| system_language(|k| (k == "LANG").then(|| l.to_string()));
+        assert_eq!(sys("uz_UZ.UTF-8"), "uz");
+        assert_eq!(sys("ru_RU.UTF-8"), "ru");
+        assert_eq!(sys("nl_NL.UTF-8"), "en");
+        assert_eq!(sys("C"), "en");
     }
 
     #[test]

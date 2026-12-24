@@ -8,6 +8,7 @@ pub mod block_actions;
 pub mod block_poll;
 pub mod config;
 pub mod ctl;
+pub mod device;
 pub mod devices;
 pub mod history;
 pub mod host_notices;
@@ -16,8 +17,6 @@ pub mod kernel;
 pub mod local_settings;
 pub mod look_actions;
 pub mod look_cmd;
-#[cfg(target_os = "macos")]
-pub mod mac_device;
 pub mod plugins_api;
 pub mod ptt;
 pub mod relay;

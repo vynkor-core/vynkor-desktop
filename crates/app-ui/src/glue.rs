@@ -44,6 +44,8 @@ pub struct SetupGlue {
     /// the saved shortcut and the language as the lists on screen were made for
     hotkey_shown: RefCell<Option<String>>,
     languages: RefCell<(Vec<String>, app_ui::i18n::Lang)>,
+    /// the wizard: the language picked, a code of [`settings::speech_languages`]
+    wizard_language: RefCell<String>,
     theme_path: PathBuf,
     handle: tokio::runtime::Handle,
     socket: PathBuf,
@@ -68,6 +70,17 @@ fn preset(i: i32) -> Preset {
     }
 }
 
+/// saves the window's language and switches to it
+fn set_ui_language(w: &AppWindow, choice: &str) {
+    let path = app_ui::i18n::pref_path();
+    if let Err(e) = app_ui::i18n::write_pref(&path, choice) {
+        tracing::warn!(%e, "language not saved");
+    }
+    let pref = app_ui::i18n::read_pref(&path);
+    app_ui::i18n::apply(app_ui::i18n::resolve(&pref, |k| std::env::var(k).ok()));
+    w.global::<SettingsState>().set_ui_language(pref.into());
+}
+
 impl SetupGlue {
     pub fn new(
         window: &AppWindow,
@@ -84,6 +97,7 @@ impl SetupGlue {
             hotkey_refused: RefCell::default(),
             hotkey_shown: RefCell::new(None),
             languages: RefCell::new((Vec::new(), app_ui::i18n::current())),
+            wizard_language: RefCell::new(settings::system_language(|k| std::env::var(k).ok())),
             theme_path,
             handle,
             socket,
@@ -143,14 +157,8 @@ impl SetupGlue {
         let st = window.global::<SettingsState>();
         let weak = window.as_weak();
         st.on_set_ui_language(move |l| {
-            let path = app_ui::i18n::pref_path();
-            if let Err(e) = app_ui::i18n::write_pref(&path, &l) {
-                tracing::warn!(%e, "language not saved");
-            }
-            let pref = app_ui::i18n::read_pref(&path);
-            app_ui::i18n::apply(app_ui::i18n::resolve(&pref, |k| std::env::var(k).ok()));
             if let Some(w) = weak.upgrade() {
-                w.global::<SettingsState>().set_ui_language(pref.into());
+                set_ui_language(&w, &l);
             }
         });
         let g = self.clone();
@@ -259,8 +267,36 @@ impl SetupGlue {
         let st = window.global::<OnboardingState>();
         st.on_preset_url(|i| preset(i).base_url().into());
         st.on_preset_model(|i| preset(i).default_model().into());
+        let names = settings::speech_languages("").into_iter().skip(1);
+        let names: Vec<SharedString> = names.map(|l| l.1.into()).collect();
+        st.set_languages(ModelRc::new(VecModel::from(names)));
+        let (g, weak) = (self.clone(), window.as_weak());
+        st.on_pick_language(move |i| {
+            let Some((code, _)) = settings::speech_languages("")
+                .into_iter()
+                .nth(i as usize + 1)
+            else {
+                return;
+            };
+            // the window speaks two of them; for the others it stays as it is
+            if let (Some(w), "ru" | "en") = (weak.upgrade(), code.as_str()) {
+                set_ui_language(&w, &code);
+            }
+            *g.wizard_language.borrow_mut() = code;
+        });
         let g = self.clone();
-        st.on_begin(move || g.onb.borrow_mut().begin());
+        st.on_language_done(move || {
+            let req = g
+                .onb
+                .borrow_mut()
+                .choose_language(&g.wizard_language.borrow());
+            g.send(Op::ChooseLanguage, req);
+        });
+        let g = self.clone();
+        st.on_prefs_done(move || {
+            let req = g.onb.borrow_mut().prefs_done();
+            g.send(Op::PrefsDone, req);
+        });
         let g = self.clone();
         st.on_later(move || g.onb.borrow_mut().later());
         let g = self.clone();
@@ -412,13 +448,8 @@ impl SetupGlue {
             if let Op::Account(a) = op {
                 self.account.borrow_mut().apply(a, &resp);
                 if a == AccountOp::UseAi && matches!(resp, Response::Ok { .. }) {
-                    // the AI plugin reads its key when the kernel starts
-                    let restart = Response::Ok {
-                        message: "restart required".into(),
-                    };
-                    self.settings
-                        .borrow_mut()
-                        .apply_response(&Op::SettingsSet, &restart);
+                    // the AI plugin reads its key when the kernel starts: the banner
+                    self.fetch();
                 }
                 continue;
             }
@@ -444,14 +475,15 @@ impl SetupGlue {
             self.send(Op::Update, Request::UpdateGet);
         }
         let menu = w.global::<Device>().get_menu_open();
+        let wizard = self.onb.borrow().open;
         // a new shortcut shows how it went right away
-        let every = if screen == 5 && w.get_settings_group() == 4 {
+        let every = if wizard || (screen == 5 && w.get_settings_group() == 4) {
             REFRESH_KEYS
         } else {
             REFRESH
         };
         let due = self.last_fetch.get().is_none_or(|t| t.elapsed() >= every);
-        if (screen == 5 || menu) && due {
+        if (screen == 5 || menu || wizard) && due {
             *self.theme.borrow_mut() = settings::read_theme(&self.theme_path);
             self.fetch();
         }
@@ -464,7 +496,11 @@ impl SetupGlue {
             .account_fetch
             .get()
             .is_none_or(|t| t.elapsed() >= every);
-        let wizard_ai = self.onb.borrow().open && self.onb.borrow().step == onboarding::Step::Ai;
+        let wizard_ai = wizard
+            && matches!(
+                self.onb.borrow().step,
+                onboarding::Step::Pick | onboarding::Step::Ai
+            );
         if (screen == 4 || screen == 5 || menu || wizard_ai || self.account.borrow().linking())
             && account_due
             && !self.account.borrow().busy
@@ -521,6 +557,10 @@ impl SetupGlue {
             *self.languages.borrow_mut() = next;
         }
         st.set_language_index(at.map_or(-1, |i| i as i32));
+        let (note, alert) = s.voice_note();
+        st.set_voice_note(note.into());
+        st.set_voice_alert(alert);
+        st.set_ui_russian(lang == app_ui::i18n::Lang::Ru);
     }
 
     fn render(&self, w: &AppWindow) {
@@ -588,6 +628,16 @@ impl SetupGlue {
         st.set_test_text(text.into());
         st.set_restart_needed(o.restart_needed);
         st.set_basics_note(o.basics_note.as_str().into());
+        let picked = self.wizard_language.borrow();
+        let at = settings::speech_languages("")
+            .iter()
+            .skip(1)
+            .position(|l| l.0 == *picked);
+        st.set_language(at.map_or(-1, |i| i as i32));
+        st.set_language_note(s.language_note(&picked).into());
+        let (note, alert) = s.voice_progress().unwrap_or_default();
+        st.set_voice_note(note.into());
+        st.set_voice_alert(alert);
     }
 
     fn render_usage(&self, st: &AccountState, u: Option<UsageView>) {
