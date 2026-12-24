@@ -361,8 +361,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         setHotKey()
         if turnOn, hotKey == nil {
             show(tr("The shortcut \(trigger) cannot be used.", "Сочетание \(trigger) использовать нельзя."),
-                 tr("Another app may hold it. Choose a different one in Vynkor: Settings, Voice.",
-                    "Возможно, его заняло другое приложение. Выберите другое в Vynkor: «Настройки», «Голос»."))
+                 tr("Another app may hold it. Choose a different one in Vynkor: Settings, Shortcuts.",
+                    "Возможно, его заняло другое приложение. Выберите другое в Vynkor: «Настройки», «Сочетания клавиш»."))
         }
     }
 

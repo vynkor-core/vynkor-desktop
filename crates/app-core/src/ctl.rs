@@ -392,6 +392,18 @@ async fn handle(
                 message: message.into(),
             },
         },
+        // nobody reads the reply to a shortcut, so `toggle` also tells the user why
+        Ok(Request::PttToggle) => match (voice.toggle().await, voice.status()) {
+            (None, _) => Response::Ok {
+                message: "the key is held".into(),
+            },
+            (Some(start), VoiceStatus::Ready(_)) => Response::Ok {
+                message: if start { "listening" } else { "stopped" }.into(),
+            },
+            (Some(_), other) => Response::Error {
+                message: format!("voice is not ready: {}", other.label()),
+            },
+        },
         Ok(Request::Ptt { start }) => match voice.status() {
             VoiceStatus::Ready(_) => {
                 voice.ptt(start).await;

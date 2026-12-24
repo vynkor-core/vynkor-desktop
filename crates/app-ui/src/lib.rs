@@ -9,6 +9,7 @@ pub mod groups;
 pub mod home;
 pub mod humanize;
 pub mod i18n;
+pub mod keys;
 pub mod link;
 pub mod look;
 pub mod look_notice;

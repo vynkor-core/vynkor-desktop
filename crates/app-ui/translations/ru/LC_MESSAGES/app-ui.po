@@ -7,11 +7,26 @@ msgstr ""
 msgid "AI (category)"
 msgstr "ИИ"
 
+msgid "Already in use: {}. Choose a different shortcut."
+msgstr "Уже занято: {}. Выберите другое сочетание."
+
+msgid "Another color"
+msgstr "Другой цвет"
+
+msgid "Another program uses this shortcut. Choose a different one."
+msgstr "Это сочетание занято другой программой. Выберите другое."
+
+msgid "Answers are not read out until you enter one"
+msgstr "Без адреса ответы не озвучиваются"
+
+msgid "Any server with an OpenAI-compatible speech API. OpenAI itself closes its own on January 6, 2027, so it is not supported."
+msgstr "Любой сервер с API речи, как у OpenAI. Сама OpenAI закрывает свой 6 января 2027 года, поэтому он не поддерживается."
+
+msgid "API key"
+msgstr "Ключ API"
+
 msgid "API key (kept in the secrets vault, never in a file)"
 msgstr "Ключ API (хранится в хранилище секретов, не в файле)"
-
-msgid "About"
-msgstr "О программе"
 
 msgid "Accent"
 msgstr "Акцент"
@@ -43,11 +58,14 @@ msgstr "Отвечает…"
 msgid "Any important mail?"
 msgstr "Есть важные письма?"
 
+msgid "Appearance"
+msgstr "Внешний вид"
+
 msgid "Apply"
 msgstr "Применить"
 
-msgid "Ask the assistant, for example “make the text bigger” or “switch to the dock”. What it changes shows up here, and you can undo it."
-msgstr "Попросите ассистента, например «сделай текст крупнее» или «включи док». Его изменения появятся здесь, и их можно отменить."
+msgid "As the system"
+msgstr "Как в системе"
 
 msgid "Asking the assistant..."
 msgstr "Спрашиваю ассистента..."
@@ -70,11 +88,14 @@ msgstr "Berry"
 msgid "Block “{}” isn't working"
 msgstr "Блок «{}» не работает"
 
-msgid "Blocks live in the Today column, which is hidden now. Set Home to “Orb and Today” above to see them."
-msgstr "Блоки живут в колонке «Сегодня», а она сейчас скрыта. Выберите выше «Главная: кнопка и „Сегодня“», чтобы их увидеть."
+msgid "Blocks"
+msgstr "Блоки"
 
-msgid "Blocks on home"
-msgstr "Блоки на главной"
+msgid "Blocks live in the Today column, which is hidden now."
+msgstr "Блоки живут в колонке «Сегодня», а она сейчас скрыта."
+
+msgid "Bottom"
+msgstr "Снизу"
 
 msgid "Bring back the previous one"
 msgstr "Вернуть прежний"
@@ -100,6 +121,9 @@ msgstr "Отменено"
 msgid "Change the AI"
 msgstr "Сменить ИИ"
 
+msgid "Change the shortcut"
+msgstr "Изменить сочетание клавиш"
+
 msgid "Change your files"
 msgstr "Изменять ваши файлы"
 
@@ -124,14 +148,14 @@ msgstr "Закрыть"
 msgid "Cloud"
 msgstr "Облако"
 
-msgid "Colors"
-msgstr "Цвета"
-
 msgid "Compact"
 msgstr "Плотно"
 
 msgid "Connect"
 msgstr "Подключить"
+
+msgid "Connect a phone"
+msgstr "Подключить телефон"
 
 msgid "Connect to a host"
 msgstr "Подключиться к хосту"
@@ -148,9 +172,6 @@ msgstr "Подключаюсь..."
 msgid "Connecting…"
 msgstr "Подключаюсь…"
 
-msgid "Connection"
-msgstr "Связь"
-
 msgid "Continue the conversation"
 msgstr "Продолжить разговор"
 
@@ -162,6 +183,12 @@ msgstr "Управлять компьютером (громкость, пита�
 
 msgid "Cookie"
 msgstr "Печенье"
+
+msgid "Copied"
+msgstr "Скопировано"
+
+msgid "Copy"
+msgstr "Скопировать"
 
 msgid "Copy link"
 msgstr "Скопировать ссылку"
@@ -187,9 +214,6 @@ msgstr "Создаю…"
 msgid "Custom URL"
 msgstr "Свой адрес"
 
-msgid "Custom color"
-msgstr "Свой цвет"
-
 msgid "Dark"
 msgstr "Тёмный"
 
@@ -199,8 +223,8 @@ msgstr "Данные"
 msgid "Declined"
 msgstr "Отклонено"
 
-msgid "Default"
-msgstr "Обычный"
+msgid "Default keys"
+msgstr "Вернуть стандартное"
 
 msgid "Delete"
 msgstr "Удалить"
@@ -217,6 +241,9 @@ msgstr "Рабочий стол"
 msgid "Details"
 msgstr "Подробности"
 
+msgid "Detect the language"
+msgstr "Определять язык"
+
 msgid "Device name, e.g. Phone"
 msgstr "Имя устройства, например Телефон"
 
@@ -232,8 +259,8 @@ msgstr "Готово"
 msgid "Earlier"
 msgstr "Раньше"
 
-msgid "Empty: detect it"
-msgstr "Пусто: определить самому"
+msgid "Empty: OpenAI"
+msgstr "Пусто: OpenAI"
 
 msgid "Enter a model name"
 msgstr "Введите название модели"
@@ -246,6 +273,9 @@ msgstr "Введите адрес сервиса"
 
 msgid "Enter your API key"
 msgstr "Введите ключ API"
+
+msgid "Every other color follows it"
+msgstr "От него зависят остальные цвета"
 
 msgid "Everything you say on Home is saved here too."
 msgstr "Всё, что вы говорите на главной, тоже сохраняется здесь."
@@ -264,6 +294,18 @@ msgstr "Найти модели"
 
 msgid "Finish"
 msgstr "Готово"
+
+msgid "Free, private and works without internet. A Russian voice."
+msgstr "Бесплатно, приватно и без интернета. Голос русский."
+
+msgid "Free, private and works without internet. Understands Russian only."
+msgstr "Бесплатно, приватно и без интернета. Понимает только русский."
+
+msgid "Free, private and works without internet. Uses your own model."
+msgstr "Бесплатно, приватно и без интернета. Работает на вашей модели."
+
+msgid "General"
+msgstr "Основные"
 
 msgid "Get started"
 msgstr "Начать"
@@ -292,8 +334,29 @@ msgstr "Скрыта"
 msgid "Hide details"
 msgstr "Скрыть подробности"
 
+msgid "Hold Ctrl, Alt or Super together with the key"
+msgstr "Вместе с клавишей удерживайте Ctrl, Alt или Super"
+
+msgid "Hold to talk, or tap to start and tap again to stop."
+msgstr "Удерживайте, пока говорите. Или нажмите, чтобы начать, и ещё раз, чтобы закончить."
+
+msgid "Hold to talk, or tap to start and tap again to stop. The key comes from your Hyprland config."
+msgstr "Удерживайте, пока говорите. Или нажмите, чтобы начать, и ещё раз, чтобы закончить. Клавиша задана в вашем конфиге Hyprland."
+
+msgid "Hold to talk, or tap to start and tap again to stop. The menu bar turns the shortcut on and off."
+msgstr "Удерживайте, пока говорите. Или нажмите, чтобы начать, и ещё раз, чтобы закончить. Включить и выключить сочетание можно в строке меню."
+
+msgid "Hold to talk, or tap to start and tap again to stop. Your desktop has the last word on the key: see its keyboard settings."
+msgstr "Удерживайте, пока говорите. Или нажмите, чтобы начать, и ещё раз, чтобы закончить. Итоговую клавишу выбирает система: она видна в её настройках клавиатуры."
+
 msgid "Home"
 msgstr "Главная"
+
+msgid "Home screen"
+msgstr "Главный экран"
+
+msgid "Home, Chats, Plugins, Store, Devices"
+msgstr "Главная, Чаты, Плагины, Магазин, Устройства"
 
 msgid "Host"
 msgstr "Хост"
@@ -301,11 +364,11 @@ msgstr "Хост"
 msgid "Host unreachable ({})"
 msgstr "Хост недоступен ({})"
 
-msgid "How Vynkor looks, listens and connects"
-msgstr "Как Vynkor выглядит, слушает и подключается"
-
 msgid "Icons"
 msgstr "Иконки"
+
+msgid "In this window"
+msgstr "В этом окне"
 
 msgid "Install"
 msgstr "Установить"
@@ -315,6 +378,9 @@ msgstr "Ставить плагины (зарезервировано)"
 
 msgid "Install the basics"
 msgstr "Базовый набор"
+
+msgid "Install version {}"
+msgstr "Установить версию {}"
 
 msgid "Installed"
 msgstr "Установлен"
@@ -330,9 +396,6 @@ msgstr "Ставлю..."
 
 msgid "Integrations (category)"
 msgstr "Интеграции"
-
-msgid "Interface"
-msgstr "Интерфейс"
 
 msgid "It answered: {}"
 msgstr "Ответ: {}"
@@ -355,11 +418,14 @@ msgstr "Удалятся его файлы и запись в plugins.d вмес
 msgid "Keep its own data"
 msgstr "Хранить свои данные"
 
-msgid "Kernel"
-msgstr "Ядро"
+msgid "Kernel {}"
+msgstr "Ядро {}"
 
 msgid "Language"
 msgstr "Язык"
+
+msgid "Language and sounds"
+msgstr "Язык и звуки"
 
 msgid "Large"
 msgstr "Крупный"
@@ -373,17 +439,11 @@ msgstr "Последний ответ"
 msgid "Later"
 msgstr "Позже"
 
-msgid "Layout"
-msgstr "Раскладка"
-
 msgid "Left"
 msgstr "Слева"
 
 msgid "Light"
 msgstr "Светлый"
-
-msgid "Listening, a sent message, an answer, an error"
-msgstr "Слушаю, сообщение отправлено, ответ, ошибка"
 
 msgid "Listening…"
 msgstr "Слушаю…"
@@ -421,6 +481,15 @@ msgstr "Медиа"
 msgid "Menu"
 msgstr "Меню"
 
+msgid "menu at the bottom"
+msgstr "меню снизу"
+
+msgid "menu on the side"
+msgstr "меню сбоку"
+
+msgid "Menu: {}"
+msgstr "Меню: {}"
+
 msgid "Message"
 msgstr "Сообщение"
 
@@ -429,6 +498,12 @@ msgstr "Режим"
 
 msgid "Model"
 msgstr "Модель"
+
+msgid "Names"
+msgstr "С названиями"
+
+msgid "Names, or icons when the window is small"
+msgstr "С названиями, а в маленьком окне значки"
 
 msgid "Network (category)"
 msgstr "Сеть"
@@ -484,6 +559,9 @@ msgstr "Не отправлено: нет связи с хостом"
 msgid "Not sent: {}"
 msgstr "Не отправлено: {}"
 
+msgid "Not set"
+msgstr "Не задано"
+
 msgid "Nothing found"
 msgstr "Ничего не найдено"
 
@@ -502,6 +580,9 @@ msgstr "Адрес Ollama"
 msgid "Ollama has no models yet: pull one with `ollama pull`"
 msgstr "В Ollama пока нет моделей: скачайте одну через `ollama pull`"
 
+msgid "On another computer"
+msgstr "На другом компьютере"
+
 msgid "On the host, open Devices, choose Pair a device and copy the link. It works once and expires in a few minutes."
 msgstr "На хосте откройте «Устройства», нажмите «Привязать устройство» и скопируйте ссылку. Она одноразовая и истекает через несколько минут."
 
@@ -517,14 +598,11 @@ msgstr "Откройте «Устройства», чтобы проверить
 msgid "Open the vynkor app on the phone and scan this code. The link works once and expires in {}."
 msgstr "Откройте приложение vynkor на телефоне и отсканируйте код. Ссылка одноразовая и истечёт через {}."
 
-msgid "OpenAI-compatible"
-msgstr "Совместимый с OpenAI"
+msgid "OpenAI needs one; your own server may not"
+msgstr "Для OpenAI нужен, для своего сервера не всегда"
 
-msgid "Orb and Today"
-msgstr "Кнопка и «Сегодня»"
-
-msgid "Orb only"
-msgstr "Только кнопка"
+msgid "OpenAI or your own server"
+msgstr "OpenAI или свой сервер"
 
 msgid "Owner"
 msgstr "Владелец"
@@ -559,8 +637,11 @@ msgstr "Не удалось получить список плагинов"
 msgid "Preparing voice…"
 msgstr "Готовлю голос…"
 
-msgid "Press Enter to save"
-msgstr "Нажмите Enter, чтобы сохранить"
+msgid "Press the new keys"
+msgstr "Нажмите новое сочетание"
+
+msgid "Press to start talking, press again to stop. This desktop cannot tell when a key is released."
+msgstr "Нажмите, чтобы начать говорить, и ещё раз, чтобы закончить. Удерживать нельзя: эта система не сообщает, что клавишу отпустили."
 
 msgid "Productivity (category)"
 msgstr "Продуктивность"
@@ -583,17 +664,11 @@ msgstr "Читать ваши файлы"
 msgid "Read your home folder"
 msgstr "Читать домашнюю папку"
 
-msgid "Reads the answers out"
-msgstr "Читает ответы вслух"
+msgid "Reading answers out"
+msgstr "Озвучка ответов"
 
 msgid "Ready-made blocks"
 msgstr "Готовые блоки"
-
-msgid "Ready-made looks"
-msgstr "Готовые стили"
-
-msgid "Recognition"
-msgstr "Распознавание"
 
 msgid "Reconnect"
 msgstr "Переподключить"
@@ -610,11 +685,8 @@ msgstr "Удалить"
 msgid "Remove {}?"
 msgstr "Удалить {}?"
 
-msgid "Reset colors"
-msgstr "Сбросить цвета"
-
-msgid "Reset the look"
-msgstr "Сбросить вид"
+msgid "Reset the appearance"
+msgstr "Сбросить внешний вид"
 
 msgid "Restart"
 msgstr "Перезапустить"
@@ -624,6 +696,9 @@ msgstr "Перезапустить"
 
 msgid "Restart to apply"
 msgstr "Нужен перезапуск"
+
+msgid "Restart Vynkor"
+msgstr "Перезапустить Vynkor"
 
 msgid "Revoke"
 msgstr "Отозвать"
@@ -636,9 +711,6 @@ msgstr "Отозвано"
 
 msgid "Right"
 msgstr "Справа"
-
-msgid "Role"
-msgstr "Роль"
 
 msgid "Roomy"
 msgstr "Просторно"
@@ -653,7 +725,7 @@ msgid "Run things on a schedule"
 msgstr "Выполнять задачи по расписанию"
 
 msgid "Runs the assistant"
-msgstr "Здесь работает ассистент"
+msgstr "Ассистент здесь"
 
 msgid "Runs the assistant and your plugins"
 msgstr "Здесь работают ассистент и ваши плагины"
@@ -664,14 +736,11 @@ msgstr "Сохранить"
 msgid "Save and test"
 msgstr "Сохранить и проверить"
 
+msgid "Saved in the secrets vault"
+msgstr "Сохранён в хранилище секретов"
+
 msgid "Scan with your phone"
 msgstr "Отсканируйте телефоном"
-
-msgid "Screen transitions and the moving orb"
-msgstr "Переходы экранов и движение кнопки"
-
-msgid "SUPER is ⌘, ALT is ⌥, CTRL is ⌃. Turn the shortcut on or off in the menu bar."
-msgstr "SUPER это ⌘, ALT это ⌥, CTRL это ⌃. Включить или выключить сочетание можно в строке меню."
 
 msgid "Search chats"
 msgstr "Поиск по чатам"
@@ -691,6 +760,9 @@ msgstr "Видеть экран"
 msgid "Send events to other plugins"
 msgstr "Отправлять события другим плагинам"
 
+msgid "Server address"
+msgstr "Адрес сервера"
+
 msgid "Service URL"
 msgstr "Адрес сервиса"
 
@@ -703,14 +775,14 @@ msgstr "Настройки не сохранились"
 msgid "Sharper"
 msgstr "Острее"
 
-msgid "Shortcut"
-msgstr "Сочетание клавиш"
+msgid "Shortcuts"
+msgstr "Сочетания клавиш"
 
 msgid "Show notifications"
 msgstr "Показывать уведомления"
 
-msgid "Side"
-msgstr "Сбоку"
+msgid "Sign in to Vynkor"
+msgstr "Войти в Vynkor"
 
 msgid "Size and shape"
 msgstr "Размер и форма"
@@ -721,14 +793,11 @@ msgstr "Пропустить"
 msgid "Skip for now"
 msgstr "Пока пропустить"
 
-msgid "Skip recognition when nobody is talking"
-msgstr "Не распознавать, когда никто не говорит"
-
 msgid "Small"
 msgstr "Мелкий"
 
-msgid "Small cards in the Today column. Add a ready-made one, or ask the assistant for your own, like “a block with my tasks and the weather”."
-msgstr "Маленькие карточки в колонке «Сегодня». Добавьте готовую или попросите ассистента сделать свою, например «блок с моими задачами и погодой»."
+msgid "Small cards in the Today column. Add one here, or ask the assistant for your own: “a block with my tasks and the weather”."
+msgstr "Небольшие карточки в колонке «Сегодня». Добавьте готовую или попросите ассистента сделать свою: «блок с моими задачами и погодой»."
 
 msgid "Smart home (category)"
 msgstr "Умный дом"
@@ -739,14 +808,14 @@ msgstr "Часть изменений вступит в силу после пе
 msgid "Some devices can't be shown"
 msgstr "Некоторые устройства не удаётся показать"
 
-msgid "Some texts change once they are shown again"
-msgstr "Часть надписей сменится, когда появится снова"
-
 msgid "Something went wrong"
 msgstr "Что-то пошло не так"
 
 msgid "Sounds"
 msgstr "Звуки"
+
+msgid "Space"
+msgstr "Пробел"
 
 msgid "Spacing"
 msgstr "Отступы"
@@ -784,11 +853,17 @@ msgstr "Магазин"
 msgid "Stream audio (microphone or speakers)"
 msgstr "Передавать звук (микрофон или динамики)"
 
+msgid "Suggestions, the last chat and your blocks"
+msgstr "Подсказки, последний чат и ваши блоки"
+
 msgid "System"
 msgstr "Системный"
 
 msgid "System (category)"
 msgstr "Система"
+
+msgid "Talk from anywhere"
+msgstr "Говорить из любого места"
 
 msgid "Tap the circle to talk"
 msgstr "Нажмите на кнопку, чтобы говорить"
@@ -805,11 +880,20 @@ msgstr "Текстовый чат"
 msgid "Text size"
 msgstr "Размер текста"
 
+msgid "The assistant and its plugins run here. Phones and other computers connect to it."
+msgstr "Ассистент и плагины работают здесь. Телефоны и другие компьютеры подключаются сюда."
+
+msgid "The desktop did not allow the shortcut"
+msgstr "система не разрешила это сочетание"
+
+msgid "The shortcut does not work: {}"
+msgstr "Сочетание не работает: {}"
+
+msgid "The shortcut is off. The voice button on Home still works."
+msgstr "Сочетание выключено. Кнопка голоса на главной работает."
+
 msgid "The URL must start with http:// or https://"
 msgstr "Адрес должен начинаться с http:// или https://"
-
-msgid "The assistant and its plugins run here; phones and other computers connect to it."
-msgstr "Ассистент и его плагины работают здесь; телефоны и другие компьютеры подключаются к нему."
 
 msgid "The assistant isn't running"
 msgstr "Ассистент не работает"
@@ -838,8 +922,8 @@ msgstr "Магазин не ответил"
 msgid "The store is empty."
 msgstr "Магазин пуст."
 
-msgid "The whole palette follows this color"
-msgstr "Вся палитра строится от этого цвета"
+msgid "Theme"
+msgstr "Тема"
 
 msgid "Thinking"
 msgstr "Думаю"
@@ -856,8 +940,8 @@ msgstr "Компьютер привязан к хосту. Перезапуст�
 msgid "This computer is the host"
 msgstr "Этот компьютер — хост"
 
-msgid "This computer talks to the assistant on a host. Pair it from the Devices screen of the host."
-msgstr "Этот компьютер говорит с ассистентом на хосте. Привяжите его на экране «Устройства» хоста."
+msgid "This desktop does not let apps set a shortcut. Bind a key to this command in its settings:"
+msgstr "Эта система не даёт приложениям задавать сочетания. Назначьте клавишу на эту команду в её настройках:"
 
 msgid "This device has no permission for that. On the host, open Devices and check what it may do."
 msgstr "У этого устройства нет на это прав. На хосте откройте «Устройства» и проверьте, что ему разрешено."
@@ -867,6 +951,9 @@ msgstr "Это устройство говорит с ассистентом, к
 
 msgid "This device · {}"
 msgstr "Это устройство · {}"
+
+msgid "This one only connects to it. Pair them from the Devices screen of the other computer."
+msgstr "Этот только подключается к нему. Связать их можно на другом компьютере, на экране «Устройства»."
 
 msgid "This week"
 msgstr "На этой неделе"
@@ -886,11 +973,14 @@ msgstr "Спросите"
 msgid "Try other words."
 msgstr "Попробуйте другие слова."
 
-msgid "Turns your voice into text"
-msgstr "Превращает голос в текст"
-
 msgid "Type, or talk on Home"
 msgstr "Напишите или поговорите на главной"
+
+msgid "Understanding speech"
+msgstr "Распознавание речи"
+
+msgid "Understands many languages. Your recordings go to that server."
+msgstr "Понимает много языков. Записи голоса уходят на этот сервер."
 
 msgid "Undo"
 msgstr "Отменить"
@@ -919,9 +1009,6 @@ msgstr "Пользоваться ассистентом, который уже �
 msgid "User"
 msgstr "Пользователь"
 
-msgid "Uses another computer"
-msgstr "Работает через другой компьютер"
-
 msgid "Utilities (category)"
 msgstr "Утилиты"
 
@@ -946,9 +1033,6 @@ msgstr "Голосовой разговор"
 msgid "Voice: {}"
 msgstr "Голос: {}"
 
-msgid "Vynkor Desktop"
-msgstr "Vynkor Desktop"
-
 msgid "Vynkor asks the assistant to reply with OK, through the AI you just set up."
 msgstr "Vynkor попросит ассистента ответить «OK» через только что настроенный ИИ."
 
@@ -963,6 +1047,9 @@ msgstr "Vynkor не запущен"
 
 msgid "Vynkor starts or stops the plugins you changed after a restart."
 msgstr "Изменённые плагины Vynkor запустит или остановит после перезапуска."
+
+msgid "Vynkor {}"
+msgstr "Vynkor {}"
 
 msgid "Vynkor's core has stopped. Restart Vynkor to start it again."
 msgstr "Ядро Vynkor остановилось. Перезапустите Vynkor, чтобы запустить его снова."
@@ -988,11 +1075,23 @@ msgstr "Что может {}"
 msgid "What's on today?"
 msgstr "Что у меня сегодня?"
 
+msgid "When it starts listening, answers or fails"
+msgstr "Когда начинает слушать, отвечает или что-то не вышло"
+
+msgid "Where the assistant runs"
+msgstr "Где работает ассистент"
+
 msgid "Working…"
 msgstr "Работаю…"
 
+msgid "Works in every program. Click the keys to change them."
+msgstr "Работает в любой программе. Чтобы изменить, нажмите на клавиши."
+
 msgid "Yesterday"
 msgstr "Вчера"
+
+msgid "You speak"
+msgstr "Вы говорите"
 
 msgid "Your assistant, on your own computers."
 msgstr "Ваш ассистент на ваших компьютерах."
@@ -1000,17 +1099,8 @@ msgstr "Ваш ассистент на ваших компьютерах."
 msgid "Your assistant, running on your own computers. Setting it up takes a minute."
 msgstr "Ваш ассистент работает на ваших компьютерах. Настройка займёт минуту."
 
-msgid "Your desktop may ask you to confirm the key."
-msgstr "Рабочий стол может попросить подтвердить сочетание."
-
-msgid "dock, glowing sphere"
-msgstr "док, светящаяся сфера"
-
 msgid "downloading"
 msgstr "загрузка"
-
-msgid "drawer, light or dark"
-msgstr "боковое меню, светлый или тёмный"
 
 msgid "failed"
 msgstr "сбой"
@@ -1041,6 +1131,15 @@ msgstr "остановлен"
 
 msgid "working…"
 msgstr "работаю…"
+
+msgid "Your desktop uses: {}. Hold to talk, or tap to start and tap again to stop."
+msgstr "В системе задано: {}. Удерживайте, пока говорите. Или нажмите, чтобы начать, и ещё раз, чтобы закончить."
+
+msgid "Your own server"
+msgstr "Свой сервер"
+
+msgid "{} cr."
+msgstr "{} кр."
 
 msgid "{} d ago"
 msgstr "{} дн назад"
@@ -1756,12 +1855,6 @@ msgstr "Установлен · Проверьте «Настройки → Пл
 msgid "This scenario needs {}. Install from the Store or check Settings → Plugins."
 msgstr "Для сценария нужны {}. Установите их из каталога или проверьте «Настройки → Плагины»."
 
-msgid "Voice server"
-msgstr "Сервер голоса"
-
-msgid "Answers are not read out: enter the address of your own server. OpenAI itself is not supported, it shuts down its speech models on January 6, 2027."
-msgstr "Ответы не озвучиваются: укажите адрес своего сервера. Сам OpenAI не поддерживается: 6 января 2027 года он отключает модели озвучки."
-
 msgid "Updates"
 msgstr "Обновления"
 
@@ -1944,3 +2037,6 @@ msgstr "Мои плагины"
 
 msgid "Running now"
 msgstr "Работают"
+
+msgid "Your desktop may ask about this shortcut in its own window. Allow it there."
+msgstr "Система может спросить об этом сочетании в своём окне. Разрешите его там."

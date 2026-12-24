@@ -5,14 +5,16 @@ import { Look } from "look.slint";
 import { HomeScreen } from "home_screen.slint";
 import { Blocks, BlockSlot, BlockPreset } from "blocks.slint";
 export { Blocks, BlockSlot, BlockPreset }
-import { NavDrawer, NavRail, NavDock } from "shell.slint";
+import { NavDrawer, NavRail, NavDock, Device, DeviceMenu } from "shell.slint";
+export { Device }
 import { DevicesScreen, DevicesState, DeviceItem } from "devices_screen.slint";
 export { DevicesState, DeviceItem }
 import { PluginsScreen, PluginSectionData, PluginGroupData, PluginRowData, PluginFact } from "plugins_screen.slint";
 import { StoreScreen, StoreState, StoreItemData, StoreSectionData, StoreGroup } from "store_screen.slint";
 export { PluginSectionData, PluginGroupData, PluginRowData, PluginFact, StoreState, StoreItemData, StoreSectionData, StoreGroup }
 import { ChatsScreen, ChatRowData, BubbleData } from "chats_screen.slint";
-import { SettingsScreen, SettingsState, Swatch, LookChange } from "settings_screen.slint";
+import { SettingsScreen } from "settings_screen.slint";
+import { SettingsState, Swatch, LookChange } from "settings_state.slint";
 import { OnboardingScreen, OnboardingState } from "onboarding.slint";
 import { AccountState, UsageBarData, UsageRowData, UsageTotal } from "account.slint";
 export { AccountState, UsageBarData, UsageRowData, UsageTotal }
@@ -49,9 +51,6 @@ export component AppWindow inherits Window {
     in property <[string]> today-cards;
     in property <string> last-chat-id;
     in property <string> last-chat-title;
-    // the device card
-    in property <string> device-name;
-    in property <bool> role-host: true;
     callback circle-clicked();
     callback voice-cancel();
     // the snackbar: «Look changed: … — Undo» after the assistant changed the look
@@ -131,6 +130,48 @@ export component AppWindow inherits Window {
     property <string> nav: Look.nav == "auto" ? (root.width >= 1040px ? "drawer" : "rail") : Look.nav;
     background: Theme.surface-container;
 
+    function go(screen: int) {
+        Device.menu-open = false;
+        root.screen = screen;
+        window-keys.focus();
+    }
+
+    // Keys no field took come up here. `key-name` reads them by place, so they work in
+    // every keyboard layout; on a Mac Slint calls ⌘ `control`.
+    window-keys := FocusScope {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape && Device.menu-open) {
+                Device.menu-open = false;
+                return accept;
+            }
+            if (!event.modifiers.control || event.modifiers.alt || event.modifiers.shift || event.modifiers.meta
+                || root.onboarding-open || root.approval-goal != "" || root.voice-goal != "") {
+                return reject;
+            }
+            let key = SettingsState.key-name(event.text);
+            if (key == "comma") {
+                root.go(5);
+                return accept;
+            }
+            if (key == "n") {
+                root.go(1);
+                root.chat-new();
+                return accept;
+            }
+            if (key == "1" || key == "2" || key == "3" || key == "4" || key == "5") {
+                root.go(key.to-float() - 1);
+                return accept;
+            }
+            return reject;
+        }
+
     HorizontalLayout {
         x: 0;
         y: 0;
@@ -138,16 +179,11 @@ export component AppWindow inherits Window {
         height: root.height;
         if root.nav == "drawer": NavDrawer {
             screen: root.screen;
-            device-name: root.device-name;
-            host: root.role-host;
-            connected: root.connected;
-            status: root.connected ? @tr("online") : @tr("offline");
-            select(i) => { root.screen = i; }
+            select(i) => { root.go(i); }
         }
         if root.nav == "rail": NavRail {
             screen: root.screen;
-            connected: root.connected;
-            select(i) => { root.screen = i; }
+            select(i) => { root.go(i); }
         }
         Rectangle {
             // the content sheet
@@ -249,8 +285,8 @@ export component AppWindow inherits Window {
                 }
                 if root.screen == 4: Enter {
                     DevicesScreen {
-                        open-account => { root.settings-group = 3; root.screen = 5; }
-                        device-name: root.device-name;
+                        open-account => { root.settings-group = 5; root.screen = 5; }
+                        device-name: Device.name;
                         connected: root.connected;
                     }
                 }
@@ -260,11 +296,40 @@ export component AppWindow inherits Window {
             }
         }
     }
+    }
     if root.nav == "dock": NavDock {
         x: (root.width - self.width) / 2;
         y: root.height - self.height - 16px;
         screen: root.screen;
-        select(i) => { root.screen = i; }
+        select(i) => { root.go(i); }
+    }
+    if Device.menu-open: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        TouchArea { clicked => { Device.menu-open = false; } }
+        DeviceMenu {
+            property <bool> shown: false;
+            Timer {
+                interval: 1ms;
+                running: !shown;
+                triggered => { shown = true; }
+            }
+            x: root.nav == "drawer" ? 16px : root.nav == "rail" ? 92px : (parent.width - self.width) / 2 + 100px;
+            y: parent.height - self.height - (root.nav == "drawer" ? 92px : root.nav == "rail" ? 20px : 92px) + (shown ? 0px : 10px);
+            opacity: shown ? 1 : 0;
+            animate opacity, y { duration: Look.anim; easing: ease-out; }
+            settings(page) => {
+                if (page >= 0) { root.settings-group = page; }
+                root.go(5);
+            }
+            pair => {
+                root.go(4);
+                DevicesState.pair-open-clicked();
+            }
+            reconnect => { DevicesState.reconnect(); }
+        }
     }
     Snackbar {
         x: 0;
@@ -279,7 +344,7 @@ export component AppWindow inherits Window {
         act => { root.snack-act(); }
         close => { root.snack-close(); }
     }
-    // a downloaded update; closing it leaves the button in Settings, About
+    // a downloaded update; closing it leaves the button in the device menu and in Settings, General
     property <string> update-put-off;
     Snackbar {
         x: 0;
@@ -290,7 +355,7 @@ export component AppWindow inherits Window {
         text: @tr("Vynkor {} is ready", SettingsState.update-version);
         action: @tr("Install and restart");
         shown: SettingsState.update-state == "ready" && root.update-put-off != SettingsState.update-version
-            && !root.snack-shown && !(root.screen == 5 && root.settings-group == 4);
+            && !root.snack-shown && !(root.screen == 5 && root.settings-group == 0);
         lift: root.nav == "dock" ? 96px : 24px;
         act => { SettingsState.update-install(); }
         close => { root.update-put-off = SettingsState.update-version; }

@@ -329,27 +329,6 @@ pub fn qr_image(link: &str) -> SharedPixelBuffer<Rgba8Pixel> {
     buf
 }
 
-/// puts `text` on the clipboard via the platform clipboard tool; the text goes over stdin,
-/// never into argv
-pub fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    let clipboard = if cfg!(target_os = "macos") {
-        "/usr/bin/pbcopy"
-    } else {
-        "wl-copy"
-    };
-    let mut child = Command::new(clipboard).stdin(Stdio::piped()).spawn()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(text.as_bytes())?;
-    }
-    if child.wait()?.success() {
-        Ok(())
-    } else {
-        Err(std::io::Error::other("clipboard command failed"))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

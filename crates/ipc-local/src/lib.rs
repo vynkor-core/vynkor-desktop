@@ -34,7 +34,7 @@ pub enum Request {
     BlockRemove {
         id: String,
     },
-    /// put a ready-made block on home, from Settings → Look
+    /// put a ready-made block on home, from Settings → Home
     BlockAdd {
         preset: String,
     },
@@ -73,6 +73,8 @@ pub enum Request {
         goal_id: String,
         approve: bool,
     },
+    /// push-to-talk from a shortcut that runs a command: start, or stop when listening
+    PttToggle,
     /// Discard current voice capture without transcription.
     PttCancel,
     /// answers a pending confirmation
@@ -182,7 +184,7 @@ pub enum Request {
     },
     /// what the settings screen shows; no secrets
     SettingsGet,
-    /// `patch` holds any of `role`, `hotkey`, `voice`, `onboarding`;
+    /// `patch` holds any of `role`, `hotkey` (applies at once), `voice`, `onboarding`;
     /// the reply says whether a restart is needed
     SettingsSet {
         patch: serde_json::Value,

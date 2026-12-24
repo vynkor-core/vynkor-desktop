@@ -31,6 +31,11 @@ pub struct Setup {
     /// the Vynkor account (sign-in, balance, Vynkor AI)
     account: Arc<crate::account::Account>,
     updater: Option<Arc<crate::updates::Updater>>,
+    /// the running shortcut: where a new key goes and how it is doing
+    hotkey: Option<(
+        watch::Sender<String>,
+        watch::Receiver<platform::HotkeyStatus>,
+    )>,
 }
 
 fn state_of(cfg: &LoadedConfig) -> SetupState {
@@ -62,12 +67,23 @@ impl Setup {
                 &cfg.kernel.data_dir.join("desktop"),
             )),
             updater: None,
+            hotkey: None,
         }
     }
 
     /// what the `Update*` requests act on; without it they fail
     pub fn with_updater(mut self, updater: Arc<crate::updates::Updater>) -> Self {
         self.updater = Some(updater);
+        self
+    }
+
+    /// a new key is bound at once instead of after a restart
+    pub fn with_hotkey(
+        mut self,
+        trigger: watch::Sender<String>,
+        status: watch::Receiver<platform::HotkeyStatus>,
+    ) -> Self {
+        self.hotkey = Some((trigger, status));
         self
     }
 
@@ -446,9 +462,18 @@ impl Setup {
 
     pub fn settings_get(&self) -> Response {
         match self.current() {
-            Ok(cfg) => Response::Settings {
-                data: settings_json(&cfg),
-            },
+            Ok(cfg) => {
+                let mut data = settings_json(&cfg);
+                if let Some((_, status)) = &self.hotkey {
+                    let s = status.borrow();
+                    data["hotkey_status"] = json!({
+                        "state": s.state.as_str(),
+                        "keys": s.keys,
+                        "detail": s.detail,
+                    });
+                }
+                Response::Settings { data }
+            }
             Err(e) => err(format!("{e:#}")),
         }
     }
@@ -475,8 +500,17 @@ impl Setup {
         if over.role.is_some() {
             next.role = over.role.take();
         }
-        if over.hotkey.is_some() {
-            next.hotkey = over.hotkey.take();
+        let mut trigger = None;
+        if let Some(mut h) = over.hotkey.take() {
+            // empty turns the shortcut off
+            if let Some(t) = h.trigger.as_mut().filter(|t| !t.is_empty()) {
+                match platform::trigger::Trigger::parse(t) {
+                    Ok(parsed) => *t = parsed.to_string(),
+                    Err(e) => return err(e),
+                }
+            }
+            trigger = Some(h.trigger().to_string());
+            next.hotkey = Some(h);
         }
         if over.onboarding.is_some() {
             next.onboarding = over.onboarding.take();
@@ -489,10 +523,18 @@ impl Setup {
             local_settings::merge(&mut merged, &v);
             next.voice = Some(merged);
         }
-        let restart = ["role", "hotkey", "voice"]
-            .iter()
-            .any(|k| obj.contains_key(*k));
-        self.commit(next, restart)
+        let restart = obj.contains_key("role")
+            || obj.contains_key("voice")
+            || (trigger.is_some() && self.hotkey.is_none());
+        let saved = self.commit(next, restart);
+        if let (Response::Ok { .. }, Some((tx, _)), Some(t)) = (&saved, &self.hotkey, trigger) {
+            tx.send_if_modified(|cur| {
+                let new = *cur != t;
+                *cur = t;
+                new
+            });
+        }
+        saved
     }
 
     /// the write lock; a poisoned one is still a lock
@@ -581,6 +623,9 @@ pub fn settings_json(cfg: &LoadedConfig) -> Value {
                 config::VoiceProvider::Sherpa => "sherpa",
                 config::VoiceProvider::Openai => "openai",
             },
+            "stt_builtin": v.stt.model_dir.is_none(),
+            "stt_server": v.stt.base_url.as_deref().unwrap_or_default(),
+            "stt_key": v.stt.key_secret.is_some(),
             "tts_server": v.tts.base_url.as_deref().unwrap_or_default(),
             "tts_ready": v.tts.provider == config::VoiceProvider::Sherpa
                 || v.tts.server().is_some(),
@@ -667,7 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_set_voice_merges_and_hotkey_applies_on_restart() {
+    fn settings_set_merges_voice_and_keeps_the_hotkey() {
         let (_d, s) = setup(None, Some("voice:\n  vad: false\n"));
         ok(s.settings_set(&json!({"voice": {"stt": {"language": "en"}}})));
         ok(s.settings_set(&json!({"hotkey": {"trigger": "CTRL+F9"}})));
@@ -677,6 +722,34 @@ mod tests {
         assert_eq!(data["voice"]["language"], "en");
         assert_eq!(data["voice"]["vad"], false);
         assert_eq!(data["hotkey"], "CTRL+F9");
+    }
+
+    #[test]
+    fn a_new_shortcut_applies_at_once_and_a_bad_one_changes_nothing() {
+        let (_d, s) = setup(None, None);
+        let (tx, rx) = watch::channel("SUPER+ALT+space".to_string());
+        let status = platform::HotkeyStatus {
+            state: platform::HotkeyState::Taken,
+            keys: String::new(),
+            detail: "App menu".into(),
+        };
+        let s = s.with_hotkey(tx, watch::channel(status).1);
+        let set = |t: &str| s.settings_set(&json!({"hotkey": {"trigger": t}}));
+        assert_eq!(ok(set("shift + ctrl+V")), "applied");
+        assert_eq!(*rx.borrow(), "CTRL+SHIFT+v");
+        for bad in ["v", "CTRL+", "CTRL+bogus"] {
+            assert!(matches!(set(bad), Response::Error { .. }), "{bad}");
+        }
+        assert_eq!(*rx.borrow(), "CTRL+SHIFT+v");
+        let Response::Settings { data } = s.settings_get() else {
+            panic!()
+        };
+        assert_eq!(data["hotkey"], "CTRL+SHIFT+v");
+        assert_eq!(data["hotkey_status"]["state"], "taken");
+        assert_eq!(data["hotkey_status"]["detail"], "App menu");
+        // off
+        assert_eq!(ok(set("")), "applied");
+        assert_eq!(*rx.borrow(), "");
     }
 
     #[test]

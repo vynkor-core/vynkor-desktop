@@ -31,11 +31,7 @@ pub struct DesktopConfig {
     pub voice: VoiceConfig,
 }
 
-#[cfg(not(target_os = "macos"))]
-pub const DEFAULT_HOTKEY: &str = "SUPER+ALT+space";
-/// Finder search owns ⌥⌘Space and input sources own ⌃⌥Space
-#[cfg(target_os = "macos")]
-pub const DEFAULT_HOTKEY: &str = "SHIFT+ALT+space";
+pub use platform::trigger::DEFAULT as DEFAULT_HOTKEY;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -214,7 +210,7 @@ pub struct TtsConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct HotkeyConfig {
-    /// preferred push-to-talk trigger; a portal may ignore it (Hyprland binds by config)
+    /// the push-to-talk key, like `CTRL+SUPER+space`; empty: no shortcut
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trigger: Option<String>,
 }

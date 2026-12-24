@@ -3,7 +3,7 @@
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 #[cfg(target_os = "linux")]
 pub mod linux;
@@ -11,6 +11,7 @@ pub mod linux;
 mod macos;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod net;
+pub mod trigger;
 
 /// connection health as the tray shows it
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +35,69 @@ pub enum HotkeyEvent {
     Released,
 }
 
+/// how the push-to-talk shortcut is doing, for the settings
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HotkeyState {
+    #[default]
+    Starting,
+    /// the desktop was asked for the key and may be showing its own window
+    Asking,
+    /// `keys` works, held or tapped
+    Active,
+    /// the desktop owns the key and may have picked another: `keys` in its words, or
+    /// empty when it does not say
+    System,
+    /// `keys` works, but only starts and stops: this system cannot report a release
+    TapOnly,
+    /// `keys` is bound in the user's own compositor config
+    InConfig,
+    /// something else holds the key; `detail` says what, if known
+    Taken,
+    /// no way to set a key from here; `detail` is the command to bind
+    Manual,
+    Failed,
+    Off,
+}
+
+impl HotkeyState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HotkeyState::Starting => "starting",
+            HotkeyState::Asking => "asking",
+            HotkeyState::Active => "active",
+            HotkeyState::System => "system",
+            HotkeyState::TapOnly => "tap_only",
+            HotkeyState::InConfig => "in_config",
+            HotkeyState::Taken => "taken",
+            HotkeyState::Manual => "manual",
+            HotkeyState::Failed => "failed",
+            HotkeyState::Off => "off",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HotkeyStatus {
+    pub state: HotkeyState,
+    pub keys: String,
+    pub detail: String,
+}
+
+pub struct Hotkey {
+    pub events: mpsc::Receiver<HotkeyEvent>,
+    pub status: watch::Receiver<HotkeyStatus>,
+}
+
+impl Hotkey {
+    /// no shortcut here: the receivers stay quiet
+    fn fixed(status: HotkeyStatus) -> Hotkey {
+        Hotkey {
+            events: mpsc::channel(1).1,
+            status: watch::channel(status).1,
+        }
+    }
+}
+
 pub trait Platform: Send + Sync {
     fn set_tray(&self, health: Health, tooltip: &str);
     /// critical for a loss; each popup replaces the previous one
@@ -41,9 +105,10 @@ pub trait Platform: Send + Sync {
     fn tailscale_up(&self) -> bool;
     /// the tray's events; only the first call gets a live receiver
     fn tray_events(&self) -> mpsc::Receiver<TrayEvent>;
-    /// the global push-to-talk shortcut; call once. an Err means no backend
-    /// at all; a missing portal is reported inside and the receiver stays quiet
-    fn hotkey(&self, trigger: &str) -> anyhow::Result<mpsc::Receiver<HotkeyEvent>>;
+    /// the global push-to-talk shortcut; call once. It follows `trigger` (empty: no
+    /// shortcut), and says in `status` how that went. `toggle`: the arguments that make
+    /// this program start or stop listening, for systems that can only run a command
+    fn hotkey(&self, trigger: watch::Receiver<String>, toggle: Vec<String>) -> Hotkey;
 }
 
 #[cfg(target_os = "linux")]
@@ -83,7 +148,10 @@ impl Platform for Headless {
         // closed: a `Some(..) = recv()` select arm stays disabled
         mpsc::channel(1).1
     }
-    fn hotkey(&self, _: &str) -> anyhow::Result<mpsc::Receiver<HotkeyEvent>> {
-        Ok(mpsc::channel(1).1)
+    fn hotkey(&self, _: watch::Receiver<String>, _: Vec<String>) -> Hotkey {
+        Hotkey::fixed(HotkeyStatus {
+            state: HotkeyState::Off,
+            ..Default::default()
+        })
     }
 }

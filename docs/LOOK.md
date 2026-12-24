@@ -67,10 +67,10 @@ vynkor-desktop look undo                    # undo the assistant's last change
 
 ## In the app
 
-Settings → Look edits this file: the ready-made looks («Berry», «Night»), text size, spacing
-and corners, the navigation, the home layout, animations and sounds. Its Colors block (light, dark or
+Settings → Appearance and → Home edit this file: the ready-made looks («Berry», «Night»), text size, spacing
+and corners, the navigation, the home layout, animations and sounds. Its Theme block (light, dark or
 system, and the accent) writes [`theme.json`](THEME.md). Changing one control keeps the rest of the file, hand-edited keys too;
-picking a ready-made look replaces the file with that look. «Reset the look» removes it.
+picking a ready-made look replaces the file with that look. «Reset the appearance» removes it and `theme.json`.
 
 ## The assistant
 
@@ -91,7 +91,7 @@ Example `look_change`:
 - A bad key or value fails the whole call; nothing is written.
 - Each change is stored with the files as they were before it, in `look-history.json` beside
   `look.json` (20 newest).
-- The window shows «Look changed: <summary>» with **Undo** for 8 seconds. Settings → Look →
+- The window shows «Look changed: <summary>» with **Undo** for 8 seconds. Settings → Appearance →
   «Changes by the assistant» lists the last 8; undoing an older one also undoes the newer ones.
 - The agent only sees actions on its allowlist: add `look_get,look_change,look_undo` to
   `AGENT_PLUGIN_ALLOWED_ACTIONS` in the agent's config.

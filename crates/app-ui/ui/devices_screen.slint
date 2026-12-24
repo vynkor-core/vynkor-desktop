@@ -2,7 +2,7 @@ import { AccountState } from "account.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Look } from "look.slint";
-import { Btn, Pill, Toggle, ScreenHeader, Scroller, Notice, Hint, Field, Scrim } from "widgets.slint";
+import { Btn, CopyBtn, Pill, Toggle, ScreenHeader, Scroller, Notice, Hint, Field, Scrim } from "widgets.slint";
 import { Cookie } from "shell.slint";
 
 export struct DeviceItem {
@@ -278,13 +278,14 @@ export global DevicesState {
     in property <bool> pair-open;
     in property <int> pair-stage: 0;
     in property <image> qr;
+    // what the code says, only while it is on show; a secret
+    in property <string> pair-link;
     in property <string> link-text;
     in property <string> countdown;
     in property <bool> pair-busy;
     callback pair-open-clicked();
     callback pair-create(string, string, bool);
     callback pair-close();
-    callback copy-link();
     callback revoke(string);
     callback remove(string);
     // id, preset, then the five grants in the order of the checkboxes
@@ -700,7 +701,7 @@ export component DevicesScreen inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 alignment: end;
-                Btn { text: @tr("Copy link"); clicked => { DevicesState.copy-link(); } }
+                CopyBtn { idle: @tr("Copy link"); copy: DevicesState.pair-link; }
                 Btn { text: @tr("Done"); filled: true; clicked => { DevicesState.pair-close(); } }
             }
         }

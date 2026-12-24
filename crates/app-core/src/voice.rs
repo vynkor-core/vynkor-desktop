@@ -85,6 +85,18 @@ pub struct VoiceHandle {
     /// the text of the latest answer, for the window
     replies: Arc<watch::Sender<String>>,
     meter: Arc<LevelMeter>,
+    /// when `ctl ptt toggle` last came, see [`VoiceHandle::toggle`]
+    toggled: Arc<std::sync::Mutex<Option<std::time::Instant>>>,
+}
+
+/// GNOME runs a shortcut's command again and again while its key is held: after half
+/// a second, then many times a second
+const KEY_REPEAT: std::time::Duration = std::time::Duration::from_millis(700);
+
+/// whether a toggle at `now` is a press of its own and not the key repeating
+fn own_press(last: &mut Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    let before = last.replace(now);
+    before.is_none_or(|b| now.saturating_duration_since(b) >= KEY_REPEAT)
 }
 
 impl VoiceHandle {
@@ -104,6 +116,7 @@ impl VoiceHandle {
             platform,
             replies: Arc::new(watch::channel(String::new()).0),
             meter: Arc::default(),
+            toggled: Arc::default(),
         }
     }
 
@@ -116,6 +129,7 @@ impl VoiceHandle {
             platform,
             replies: Arc::new(watch::channel(String::new()).0),
             meter: Arc::default(),
+            toggled: Arc::default(),
         }
     }
 
@@ -156,6 +170,20 @@ impl VoiceHandle {
         tx.send(VoiceCmd::PttCancel)
             .await
             .map_err(|_| "voice worker disconnected")
+    }
+
+    /// a shortcut that can only run a command: starts, or stops when listening. The
+    /// answer is what it did; None for the repeats of a held key
+    pub async fn toggle(&self) -> Option<bool> {
+        {
+            let mut last = self.toggled.lock().unwrap_or_else(|e| e.into_inner());
+            if !own_press(&mut last, std::time::Instant::now()) {
+                return None;
+            }
+        }
+        let start = self.status() != VoiceStatus::Ready(VoicePhase::Listening);
+        self.ptt(start).await;
+        Some(start)
     }
 
     /// push-to-talk; tells the user why when voice is not ready
@@ -278,6 +306,7 @@ pub fn start(
         platform: platform.clone(),
         replies: replies.clone(),
         meter: meter.clone(),
+        toggled: Arc::default(),
     };
     let (cfg, kernel) = (cfg.clone(), kernel.clone());
     tokio::spawn(async move {
@@ -587,6 +616,18 @@ impl Notifier for PlatformNotifier {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_held_key_toggles_once() {
+        let t0 = std::time::Instant::now();
+        let at = |ms| t0 + std::time::Duration::from_millis(ms);
+        let mut last = None;
+        assert!(own_press(&mut last, at(0)));
+        for ms in [500, 530, 560, 1200, 1230] {
+            assert!(!own_press(&mut last, at(ms)), "{ms}");
+        }
+        assert!(own_press(&mut last, at(2000)));
+    }
 
     #[test]
     fn labels_and_tooltips() {

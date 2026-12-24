@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, Context};
 use tracing::info;
 
-use super::hotkey::APP_ID;
+use super::APP_ID;
 
 /// the icon, also installed by the packages (packaging/)
 pub const ICON_SVG: &str = include_str!("../../../../packaging/io.github.vynkor_core.Vynkor.svg");
@@ -77,7 +77,7 @@ fn packaged_entry_exists(dirs: &[PathBuf]) -> bool {
 
 /// an AppImage runs from a mount that is gone after exit: point at the
 /// image itself
-fn launcher_exe() -> anyhow::Result<PathBuf> {
+pub(super) fn launcher_exe() -> anyhow::Result<PathBuf> {
     if let Some(img) = std::env::var_os("APPIMAGE").map(PathBuf::from) {
         if img.is_file() {
             return Ok(img);

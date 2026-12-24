@@ -7,13 +7,13 @@ sizes. When the theme, dark mode, text size or corners change, the blocks change
 
 There are three ways to get one:
 
-- **Settings → Look → Blocks on home**: add a ready-made block with one click, remove one.
+- **Settings → Home**: add a ready-made block with one click, remove one.
 - **Ask the assistant**: "add the weather to home", "make a block with my tasks and how soon
   they are due", "put this photo on home". It writes the block, or starts from a preset and
   changes it.
 - **The command line**: `vynkor-desktop block add weather`.
 
-Every change goes into the look history: «Undo» in the snackbar, Settings → Look → «Changes by
+Every change goes into the look history: «Undo» in the snackbar, Settings → Appearance → «Changes by
 the assistant» and `vynkor-desktop look undo` all work for blocks.
 
 `crates/blocks/GUIDE.md` is the full reference for writing blocks. The assistant reads it with

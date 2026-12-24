@@ -10,7 +10,7 @@ vynkor-desktop uses a Material 3 palette (light and dark). The first available s
 Light or dark follows the portal `color-scheme` setting unless `theme.json` sets `mode`.
 The file is watched: changes show up immediately, no restart.
 
-Settings → Look → Colors sets the mode and the seed from the app (it writes `theme.json` the
+Settings → Appearance → Theme sets the mode and the seed from the app (it writes `theme.json` the
 same way). The «Night» look brings its own dark palette, used only while `theme.json` does
 not set colors.
 

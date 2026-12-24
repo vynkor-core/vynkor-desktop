@@ -94,6 +94,18 @@ struct Args {
     /// hosted server fixture: running, stopped, ready, or unavailable
     #[arg(long)]
     hosted: Option<String>,
+    /// the settings page: 0 General, 1 Appearance, 2 Home, 3 Voice, 4 Shortcuts, 5 Account
+    #[arg(long)]
+    group: Option<i32>,
+    /// the shortcut's state, as `HotkeyState::as_str` (Settings, Shortcuts)
+    #[arg(long, default_value = "active")]
+    hotkey: String,
+    /// recognition and speech through servers (Settings, Voice)
+    #[arg(long)]
+    servers: bool,
+    /// open the menu of the device card
+    #[arg(long)]
+    menu: bool,
     #[arg(long)]
     out: PathBuf,
 }
@@ -293,6 +305,43 @@ fn sample_plugins(w: &AppWindow) {
         message: "".into(),
         groups: list(shown),
     }]));
+}
+
+fn sample_voice(w: &AppWindow, hotkey: &str, servers: bool) {
+    let about = w.global::<SettingsState>();
+    about.set_app_version("0.3.4".into());
+    about.set_kernel_version("0.1.17".into());
+    use app_ui::{keys, settings::speech_languages};
+    let st = w.global::<SettingsState>();
+    let strings = |v: Vec<String>| list(v.into_iter().map(SharedString::from).collect());
+    let keys = if hotkey == "off" {
+        ""
+    } else {
+        "SUPER+ALT+space"
+    };
+    let detail = match hotkey {
+        "manual" => {
+            "/usr/bin/vynkor-desktop ctl --config /home/me/.config/vyn/config.yaml ptt toggle"
+        }
+        "taken" => "App menu",
+        "failed" => "The desktop did not allow the shortcut",
+        _ => "",
+    };
+    let line = keys::status_line(hotkey, "", detail, false);
+    st.set_hotkey_caps(strings(keys::caps(keys, false)));
+    st.set_hotkey_status(line.text.into());
+    st.set_hotkey_alert(line.alert);
+    st.set_hotkey_command(line.command.into());
+    st.set_language_names(strings(
+        speech_languages("ru").into_iter().map(|l| l.1).collect(),
+    ));
+    st.set_language_index(1);
+    if servers {
+        st.set_stt_provider("openai".into());
+        st.set_tts_provider("openai".into());
+        st.set_stt_key(true);
+        st.set_tts_ready(false);
+    }
 }
 
 fn sample_errors(w: &AppWindow, raw: &str) {
@@ -761,7 +810,7 @@ fn main() -> Result<()> {
         .into(),
     );
     w.set_greeting(app_ui::home::greeting(19).into());
-    w.set_device_name("laptop".into());
+    w.global::<Device>().set_name("laptop".into());
     let look = w.global::<Look>();
     let order: Vec<String> = look.get_cards().iter().map(|s| s.to_string()).collect();
     let mut cards = app_ui::home::today_cards(&order, !a.offline, true, true);
@@ -873,12 +922,19 @@ fn main() -> Result<()> {
                 .to_vec(),
         ));
     }
+    if let Some(g) = a.group {
+        w.set_settings_group(g);
+    }
+    w.global::<Device>().set_menu_open(a.menu);
+    w.global::<Device>().set_connected(!a.offline);
+    w.global::<Device>().set_host(!a.client);
+    sample_voice(&w, &a.hotkey, a.servers);
     if let Some(stage) = &a.account {
-        w.set_settings_group(3);
+        w.set_settings_group(5);
         sample_account(&w, stage, a.error.as_deref(), a.hosted.as_deref())?;
     }
     if let Some(state) = &a.update {
-        w.set_settings_group(4);
+        w.set_settings_group(0);
         let st = w.global::<SettingsState>();
         st.set_update_state(state.as_str().into());
         st.set_update_version("0.4.0".into());
@@ -960,7 +1016,7 @@ fn main() -> Result<()> {
 }
 
 #[test]
-fn store_group_responds_to_one_fast_click() -> Result<()> {
+fn the_window_answers_clicks_and_keys() -> Result<()> {
     let software = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Offscreen(software.clone())))
         .map_err(|err| anyhow::anyhow!("{err}"))?;
@@ -1020,5 +1076,90 @@ fn store_group_responds_to_one_fast_click() -> Result<()> {
         decisions.borrow().last(),
         Some(&("voice", "v#2".into(), false))
     );
+    window.set_approval_goal("".into());
+    window.set_voice_goal("".into());
+
+    // Keys work in the window whatever the layout: Ctrl+б is Ctrl+, on a Russian one.
+    use slint::platform::Key;
+    let settings = window.global::<SettingsState>();
+    settings.on_key_name(|t| app_ui::keys::key_name(&t).unwrap_or_default().into());
+    let press = |text: SharedString| {
+        software.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        software.dispatch_event(WindowEvent::KeyReleased { text });
+    };
+    let ctrl = |text: &str| {
+        let down: SharedString = Key::Control.into();
+        software.dispatch_event(WindowEvent::KeyPressed { text: down.clone() });
+        press(text.into());
+        software.dispatch_event(WindowEvent::KeyReleased { text: down });
+    };
+    ctrl("б");
+    assert_eq!(window.get_screen(), 5);
+    ctrl("2");
+    assert_eq!(window.get_screen(), 1);
+    // not while a request waits for its answer
+    window.set_approval_goal("g#4".into());
+    ctrl(",");
+    assert_eq!(window.get_screen(), 1);
+    window.set_approval_goal("".into());
+
+    // Esc closes the menu of the device card.
+    window.global::<Device>().set_menu_open(true);
+    advance(&software, &mut frame, width as usize, 300);
+    press(Key::Escape.into());
+    assert!(!window.global::<Device>().get_menu_open());
+
+    // The shortcut field listens after a click, takes the keys the window would use, and
+    // stops once a press made a shortcut.
+    let heard = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let keys = heard.clone();
+    settings.on_hotkey_press(move |text, ctrl, _, _, _| {
+        let name = app_ui::keys::key_name(&text).unwrap_or_default();
+        let done = ctrl && !name.is_empty();
+        if done {
+            keys.borrow_mut().push(name);
+        }
+        done
+    });
+    sample_voice(&window, "active", false);
+    window.set_screen(5);
+    window.set_settings_group(4);
+    advance(&software, &mut frame, width as usize, 600);
+    ctrl("2");
+    assert_eq!(window.get_screen(), 1, "nobody listens yet");
+    window.set_screen(5);
+    advance(&software, &mut frame, width as usize, 600);
+    let field = find_field(&software, &window, &mut frame, width as usize);
+    assert!(field, "a click on the keys starts listening");
+    ctrl("2");
+    assert_eq!(heard.borrow().as_slice(), ["2"]);
+    assert_eq!(window.get_screen(), 5, "the field kept the key to itself");
     Ok(())
+}
+
+/// clicks over the right half of the first card until the shortcut field listens
+#[cfg(test)]
+fn find_field(
+    software: &MinimalSoftwareWindow,
+    window: &AppWindow,
+    frame: &mut [Rgb8Pixel],
+    stride: usize,
+) -> bool {
+    let listens = Rc::new(std::cell::Cell::new(false));
+    let on = listens.clone();
+    window
+        .global::<SettingsState>()
+        .on_hotkey_listen(move || on.set(true));
+    let button = slint::platform::PointerEventButton::Left;
+    for y in (100..300).step_by(20) {
+        let position = slint::LogicalPosition::new(770., y as f32);
+        software.dispatch_event(WindowEvent::PointerMoved { position });
+        software.dispatch_event(WindowEvent::PointerPressed { position, button });
+        software.dispatch_event(WindowEvent::PointerReleased { position, button });
+        advance(software, frame, stride, 50);
+        if listens.get() {
+            return true;
+        }
+    }
+    false
 }
