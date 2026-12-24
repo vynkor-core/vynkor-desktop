@@ -243,11 +243,247 @@ export component SearchField inherits Rectangle {
     }
 }
 
+// one of a few choices, side by side on one track; as wide as its labels
+export component Choice inherits Rectangle {
+    in property <[string]> labels;
+    // the chosen one, or -1
+    in property <int> current: -1;
+    callback picked(int);
+    height: 40px;
+    width: row.preferred-width;
+    border-radius: self.height / 2;
+    background: Theme.surface-container-high;
+    row := HorizontalLayout {
+        padding: 4px;
+        spacing: 2px;
+        for label[i] in root.labels: Rectangle {
+            property <bool> on: root.current == i;
+            border-radius: self.height / 2;
+            background: self.on ? Theme.primary : area.has-hover ? Theme.surface-container-highest : transparent;
+            border-width: keys.has-focus ? 2px : 0px;
+            border-color: self.on ? Theme.on-primary : Theme.primary;
+            animate background { duration: Look.anim; }
+            accessible-role: radio-button;
+            accessible-label: label;
+            accessible-checked: self.on;
+            accessible-action-default => { root.picked(i); }
+            keys := FocusScope {
+                focus-on-click: false;
+                key-pressed(event) => {
+                    if (event.text == Key.Return || event.text == " ") {
+                        root.picked(i);
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                Text {
+                    text: label;
+                    font-size: Look.text-small + 1px;
+                    font-weight: 500;
+                    color: on ? Theme.on-primary : Theme.on-surface-variant;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            area := TouchArea { mouse-cursor: pointer; clicked => { root.picked(i); } }
+        }
+    }
+}
+
+// one of many: the chosen label, and a list under it
+export component Select inherits Rectangle {
+    in property <[string]> labels;
+    in property <int> current: -1;
+    callback picked(int);
+    height: 40px;
+    width: 220px;
+    border-radius: Look.r-chip;
+    background: area.has-hover ? Theme.surface-container-highest : Theme.surface-container-high;
+    border-width: keys.has-focus ? 2px : 0px;
+    border-color: Theme.primary;
+    accessible-role: combobox;
+    accessible-value: root.current >= 0 ? root.labels[root.current] : "";
+    accessible-action-expand => { list.show(); }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                list.show();
+                return accept;
+            }
+            if (event.text == Key.DownArrow && root.current + 1 < root.labels.length) {
+                root.picked(root.current + 1);
+                return accept;
+            }
+            if (event.text == Key.UpArrow && root.current > 0) {
+                root.picked(root.current - 1);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 8px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.current >= 0 ? root.labels[root.current] : "";
+            font-size: Look.text-small + 1px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Image {
+            source: @image-url("icons/expand_more.svg");
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+            colorize: Theme.on-surface-variant;
+        }
+    }
+    area := TouchArea { mouse-cursor: pointer; clicked => { list.show(); } }
+    list := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        height: min(300px, root.labels.length * 36px + 12px);
+        Rectangle {
+            border-radius: Look.r-tile;
+            background: Theme.surface-container-highest;
+            clip: true;
+            ScrollView {
+                VerticalLayout {
+                    padding: 6px;
+                    alignment: start;
+                    for label[i] in root.labels: Rectangle {
+                        height: 36px;
+                        border-radius: 10px;
+                        background: root.current == i ? Theme.secondary-container : item.has-hover ? Theme.surface-container-low : transparent;
+                        Text {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            height: parent.height;
+                            text: label;
+                            font-size: Look.text-small + 1px;
+                            color: root.current == i ? Theme.on-secondary-container : Theme.on-surface;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        item := TouchArea { mouse-cursor: pointer; clicked => { root.picked(i); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// a key as it looks on the keyboard
+export component KeyCap inherits Rectangle {
+    in property <string> text;
+    height: 32px;
+    min-width: 34px;
+    border-radius: 9px;
+    background: Theme.surface-container-highest;
+    border-width: 1px;
+    border-color: Theme.outline-variant;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: root.text;
+            font-size: Look.text-small;
+            font-weight: 600;
+            color: Theme.on-surface;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// a label (and a line about it) on the left, a control on the right; the control
+// goes under the label when both do not fit
+export component SettingRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    property <length> control-width: control.preferred-width;
+    property <bool> stacked: root.width < 130px + 20px + root.control-width;
+    property <length> words-width: root.stacked ? root.width : root.width - root.control-width - 20px;
+    height: root.stacked ? words.preferred-height + 10px + control.preferred-height
+        : max(words.preferred-height, control.preferred-height, 40px);
+    words := VerticalLayout {
+        x: 0;
+        y: root.stacked ? 0 : (root.height - self.height) / 2;
+        width: root.words-width;
+        height: self.preferred-height;
+        spacing: 2px;
+        Text {
+            text: root.label;
+            color: Theme.on-surface;
+            font-size: Look.text-body - 1px;
+            font-weight: 500;
+            wrap: word-wrap;
+        }
+        if root.hint != "": Text {
+            text: root.hint;
+            color: Theme.on-surface-variant;
+            font-size: Look.text-caption;
+            wrap: word-wrap;
+        }
+    }
+    control := HorizontalLayout {
+        x: root.stacked ? 0 : root.width - self.width;
+        y: root.stacked ? root.height - self.height : (root.height - self.height) / 2;
+        width: min(self.preferred-width, root.width);
+        height: self.preferred-height;
+        spacing: 8px;
+        @children
+    }
+}
+
+// copies `text`: the toolkit's own clipboard, so it needs no helper program
+export component CopyBtn inherits Btn {
+    in property <string> copy;
+    in property <string> idle: @tr("Copy");
+    property <bool> copied;
+    text: root.copied ? @tr("Copied") : root.idle;
+    buffer := TextInput {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        opacity: 0;
+        read-only: true;
+        text: root.copy;
+    }
+    Timer {
+        interval: 2s;
+        running: root.copied;
+        triggered => { root.copied = false; }
+    }
+    clicked => {
+        buffer.select-all();
+        buffer.copy();
+        root.copied = true;
+    }
+}
+
 // on/off
 export component Switch inherits Rectangle {
     in property <bool> on;
     in property <bool> enabled: true;
+    // what a screen reader says
+    in property <string> label;
     callback toggled();
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checked: root.on;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.toggled(); } }
     width: 52px;
     height: 32px;
     border-radius: 16px;

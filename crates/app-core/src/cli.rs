@@ -397,6 +397,8 @@ pub enum UpdateArg {
 pub enum PttArg {
     Start,
     Stop,
+    /// start, or stop when already listening; for a desktop that runs a command on a key
+    Toggle,
     Cancel,
 }
 

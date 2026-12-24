@@ -9,7 +9,12 @@ use std::sync::{Arc, Mutex};
 
 use tokio::sync::{mpsc, watch};
 
-use crate::{Health, HotkeyEvent, Platform, TrayEvent};
+use crate::{Health, Hotkey, Platform, TrayEvent};
+
+/// host (unsandboxed) apps must name themselves to the portal (since
+/// xdg-desktop-portal 1.20 GlobalShortcuts refuses them otherwise); compositors key binds by it.
+/// the portal resolves it through `<APP_ID>.desktop`
+pub const APP_ID: &str = "io.github.vynkor_core.Vynkor";
 
 pub struct LinuxPlatform {
     tray: watch::Sender<(Health, String)>,
@@ -62,7 +67,12 @@ impl Platform for LinuxPlatform {
             .unwrap_or_else(|| mpsc::channel(1).1)
     }
 
-    fn hotkey(&self, trigger: &str) -> anyhow::Result<mpsc::Receiver<HotkeyEvent>> {
-        hotkey::start(trigger, self.notifier.clone())
+    fn hotkey(&self, trigger: watch::Receiver<String>, mut toggle: Vec<String>) -> Hotkey {
+        // desktops keep the command: it must outlive an AppImage's mount
+        match desktop_entry::launcher_exe() {
+            Ok(exe) => toggle.insert(0, exe.to_string_lossy().into_owned()),
+            Err(_) => toggle.insert(0, "vynkor-desktop".into()),
+        }
+        hotkey::start(trigger, toggle, self.notifier.clone())
     }
 }

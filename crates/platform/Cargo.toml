@@ -20,6 +20,8 @@ ksni = "0.3"
 notify-rust = "4"
 ashpd = { version = "0.13", default-features = false, features = ["tokio", "global_shortcuts"] }
 global-hotkey = "0.9"
+serde.workspace = true
+serde_json.workspace = true
 futures-util = { version = "0.3", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]

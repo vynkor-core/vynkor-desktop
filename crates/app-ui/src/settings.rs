@@ -1,7 +1,7 @@
 //! what the Settings screen shows, as plain data: no Slint in here.
 //!
-//! Role, voice and hotkey are saved by app-core (`SettingsSet`) and take effect
-//! after a restart; the theme is `theme.json`, which the window watches, so it
+//! Role, voice and hotkey are saved by app-core (`SettingsSet`); the hotkey applies
+//! at once, the others after a restart. The theme is `theme.json`, which the window watches, so it
 //! applies at once.
 
 use std::path::Path;
@@ -19,6 +19,8 @@ pub const SWATCHES: [&str; 8] = [
 pub enum Op {
     SettingsGet,
     SettingsSet,
+    /// the key of the speech recognition server went into the secrets vault
+    SttKey,
     /// the wizard: the role was chosen
     ChooseRole(String),
     Join,
@@ -109,6 +111,35 @@ impl SettingsModel {
     pub fn set_request(patch: Value) -> Request {
         Request::SettingsSet { patch }
     }
+}
+
+/// the languages speech can be in, `(code, name)`; an empty code: detect it. A code from
+/// a hand-edited config that is not in the list is added to it
+pub fn speech_languages(saved: &str) -> Vec<(String, String)> {
+    const NAMES: [(&str, &str); 16] = [
+        ("ru", "Русский"),
+        ("en", "English"),
+        ("uz", "Oʻzbekcha"),
+        ("kk", "Қазақша"),
+        ("uk", "Українська"),
+        ("be", "Беларуская"),
+        ("tr", "Türkçe"),
+        ("de", "Deutsch"),
+        ("fr", "Français"),
+        ("es", "Español"),
+        ("it", "Italiano"),
+        ("pt", "Português"),
+        ("pl", "Polski"),
+        ("zh", "中文"),
+        ("ja", "日本語"),
+        ("ko", "한국어"),
+    ];
+    let mut all = vec![(String::new(), crate::i18n::tr("Detect the language"))];
+    all.extend(NAMES.map(|(c, n)| (c.to_string(), n.to_string())));
+    if !all.iter().any(|l| l.0 == saved) {
+        all.push((saved.to_string(), saved.to_string()));
+    }
+    all
 }
 
 /// `#RRGGBB` (the `#` may be left out), normalised to upper case
@@ -262,6 +293,15 @@ mod tests {
         assert!(m.flag(&["voice", "vad"]));
         assert_eq!(m.text(&["hotkey"]), "F1");
         assert_eq!(m.text(&["nope", "x"]), "");
+    }
+
+    #[test]
+    fn a_language_from_a_hand_edited_config_stays_in_the_list() {
+        assert_eq!(speech_languages("ru")[1].0, "ru");
+        assert_eq!(speech_languages("")[0].0, "");
+        let n = speech_languages("ru").len();
+        assert_eq!(speech_languages("eo").len(), n + 1);
+        assert_eq!(speech_languages("eo").last().unwrap().0, "eo");
     }
 
     #[test]

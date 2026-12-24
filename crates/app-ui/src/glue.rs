@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use app_ui::account::{self as account_view, AccountModel, AccountOp, AccountView, UsageView};
+use app_ui::keys::{self, Held, Pressed};
 use app_ui::link;
 use app_ui::onboarding::{self, AiForm, OnboardingModel, Preset, Role};
 use app_ui::settings::{self, Op, SettingsModel, ThemeView};
@@ -16,11 +17,15 @@ use serde_json::json;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
-    AccountState, AppWindow, OnboardingState, SettingsState, UsageBarData, UsageRowData, UsageTotal,
+    AccountState, AppWindow, Device, OnboardingState, SettingsState, UsageBarData, UsageRowData,
+    UsageTotal,
 };
 
 /// settings are re-read this often while the screen is open
 const REFRESH: Duration = Duration::from_secs(5);
+const REFRESH_KEYS: Duration = Duration::from_secs(1);
+/// the name of the recognition server's key in the secrets vault
+const STT_KEY: &str = "voice_stt_key";
 /// the app's own update is asked about this often, and on the About page
 const UPDATE_REFRESH: Duration = Duration::from_secs(20);
 const UPDATE_REFRESH_OPEN: Duration = Duration::from_secs(1);
@@ -34,6 +39,11 @@ pub struct SetupGlue {
     onb: RefCell<OnboardingModel>,
     theme: RefCell<ThemeView>,
     seed_error: RefCell<String>,
+    /// why the last keys pressed cannot be a shortcut
+    hotkey_refused: RefCell<String>,
+    /// the saved shortcut and the language as the lists on screen were made for
+    hotkey_shown: RefCell<Option<String>>,
+    languages: RefCell<(Vec<String>, app_ui::i18n::Lang)>,
     theme_path: PathBuf,
     handle: tokio::runtime::Handle,
     socket: PathBuf,
@@ -71,6 +81,9 @@ impl SetupGlue {
             onb: RefCell::default(),
             theme: RefCell::new(settings::read_theme(&theme_path)),
             seed_error: RefCell::default(),
+            hotkey_refused: RefCell::default(),
+            hotkey_shown: RefCell::new(None),
+            languages: RefCell::new((Vec::new(), app_ui::i18n::current())),
             theme_path,
             handle,
             socket,
@@ -112,6 +125,12 @@ impl SetupGlue {
         self.send(Op::SettingsSet, settings::SettingsModel::set_request(patch));
     }
 
+    /// None: the default keys, empty: no shortcut
+    fn set_hotkey(self: &Rc<Self>, trigger: Option<&str>) {
+        self.hotkey_refused.borrow_mut().clear();
+        self.set(json!({"hotkey": {"trigger": trigger}}));
+    }
+
     fn write_theme(&self, seed: Option<&str>, mode: Option<&str>) {
         match settings::write_theme(&self.theme_path, seed, mode) {
             Ok(()) => self.seed_error.borrow_mut().clear(),
@@ -137,7 +156,38 @@ impl SetupGlue {
         let g = self.clone();
         st.on_set_role(move |r| g.set(json!({ "role": r.as_str() })));
         let g = self.clone();
-        st.on_set_hotkey(move |t| g.set(json!({"hotkey": {"trigger": t.trim()}})));
+        st.on_hotkey_listen(move || g.hotkey_refused.borrow_mut().clear());
+        let g = self.clone();
+        st.on_hotkey_press(move |text, control, alt, shift, meta| {
+            // Slint swaps these two on a Mac, so that ⌘ is `control` everywhere
+            let (ctrl, sup) = if cfg!(target_os = "macos") {
+                (meta, control)
+            } else {
+                (control, meta)
+            };
+            let held = Held {
+                ctrl,
+                alt,
+                shift,
+                sup,
+            };
+            match keys::pressed(&text, held) {
+                Pressed::More => false,
+                Pressed::Refused(why) => {
+                    *g.hotkey_refused.borrow_mut() = why;
+                    false
+                }
+                Pressed::Done(trigger) => {
+                    g.set_hotkey(Some(&trigger));
+                    true
+                }
+            }
+        });
+        let g = self.clone();
+        st.on_hotkey_clear(move || g.set_hotkey(Some("")));
+        let g = self.clone();
+        st.on_hotkey_default(move || g.set_hotkey(None));
+        st.on_key_name(|t| keys::key_name(&t).unwrap_or_default().into());
         let g = self.clone();
         st.on_set_stt_provider(move |p| g.set(json!({"voice": {"stt": {"provider": p.as_str()}}})));
         let g = self.clone();
@@ -145,9 +195,26 @@ impl SetupGlue {
         let g = self.clone();
         st.on_set_tts_server(move |u| g.set(json!({"voice": {"tts": {"base_url": u.trim()}}})));
         let g = self.clone();
-        st.on_set_language(move |l| g.set(json!({"voice": {"stt": {"language": l.trim()}}})));
+        st.on_set_stt_server(move |u| g.set(json!({"voice": {"stt": {"base_url": u.trim()}}})));
         let g = self.clone();
-        st.on_set_vad(move |on| g.set(json!({"voice": {"vad": on}})));
+        st.on_set_stt_key(move |key| {
+            let key = key.trim();
+            if !key.is_empty() {
+                g.send(
+                    Op::SttKey,
+                    Request::SecretSet {
+                        name: STT_KEY.into(),
+                        value: key.into(),
+                    },
+                );
+            }
+        });
+        let g = self.clone();
+        st.on_set_language(move |i| {
+            if let Some(code) = g.languages.borrow().0.get(i as usize) {
+                g.set(json!({"voice": {"stt": {"language": code}}}));
+            }
+        });
         let g = self.clone();
         st.on_apply_seed(move |s| match settings::validate_seed(&s) {
             Ok(seed) => g.write_theme(Some(&seed), None),
@@ -155,14 +222,6 @@ impl SetupGlue {
         });
         let g = self.clone();
         st.on_set_mode(move |m| g.write_theme(None, Some(m.as_str())));
-        let g = self.clone();
-        st.on_reset_theme(move || {
-            if let Err(e) = settings::reset_theme(&g.theme_path) {
-                *g.seed_error.borrow_mut() = e.to_string();
-            }
-            *g.theme.borrow_mut() = settings::read_theme(&g.theme_path);
-            g.seed_error.borrow_mut().clear();
-        });
         let g = self.clone();
         st.on_restart(move || g.send(Op::Restart, Request::Restart));
         let g = self.clone();
@@ -183,10 +242,16 @@ impl SetupGlue {
                 tracing::warn!(%e, "look preset not applied");
             }
         });
+        let g = self.clone();
         st.on_look_reset(move || {
             if let Err(e) = theme::look_edit::reset(&look()) {
                 tracing::warn!(%e, "look not reset");
             }
+            *g.seed_error.borrow_mut() = match settings::reset_theme(&g.theme_path) {
+                Ok(()) => String::new(),
+                Err(e) => e.to_string(),
+            };
+            *g.theme.borrow_mut() = settings::read_theme(&g.theme_path);
         });
     }
 
@@ -362,11 +427,14 @@ impl SetupGlue {
             if let Some((next, req)) = follow {
                 self.send(next, req);
             }
+            if op == Op::SttKey && matches!(resp, Response::Ok { .. }) {
+                self.set(json!({"voice": {"stt": {"key_secret": STT_KEY}}}));
+            }
             if op == Op::SettingsSet && matches!(resp, Response::Ok { .. }) {
                 self.fetch();
             }
         }
-        let every = if screen == 5 && w.get_settings_group() == 4 {
+        let every = if screen == 5 && w.get_settings_group() == 0 {
             UPDATE_REFRESH_OPEN
         } else {
             UPDATE_REFRESH
@@ -375,8 +443,15 @@ impl SetupGlue {
             self.update_fetch.set(Some(Instant::now()));
             self.send(Op::Update, Request::UpdateGet);
         }
-        let due = self.last_fetch.get().is_none_or(|t| t.elapsed() >= REFRESH);
-        if screen == 5 && due {
+        let menu = w.global::<Device>().get_menu_open();
+        // a new shortcut shows how it went right away
+        let every = if screen == 5 && w.get_settings_group() == 4 {
+            REFRESH_KEYS
+        } else {
+            REFRESH
+        };
+        let due = self.last_fetch.get().is_none_or(|t| t.elapsed() >= every);
+        if (screen == 5 || menu) && due {
             *self.theme.borrow_mut() = settings::read_theme(&self.theme_path);
             self.fetch();
         }
@@ -390,7 +465,7 @@ impl SetupGlue {
             .get()
             .is_none_or(|t| t.elapsed() >= every);
         let wizard_ai = self.onb.borrow().open && self.onb.borrow().step == onboarding::Step::Ai;
-        if (screen == 4 || screen == 5 || wizard_ai || self.account.borrow().linking())
+        if (screen == 4 || screen == 5 || menu || wizard_ai || self.account.borrow().linking())
             && account_due
             && !self.account.borrow().busy
         {
@@ -413,19 +488,52 @@ impl SetupGlue {
         self.render_account(w);
     }
 
+    fn render_voice(&self, st: &SettingsState, s: &SettingsModel) {
+        let strings = |v: Vec<String>| {
+            let v: Vec<SharedString> = v.into_iter().map(SharedString::from).collect();
+            ModelRc::new(VecModel::from(v))
+        };
+        let mac = cfg!(target_os = "macos");
+        let trigger = s.text(&["hotkey"]);
+        let lang = app_ui::i18n::current();
+        let shown = format!("{lang:?} {trigger}");
+        if self.hotkey_shown.borrow().as_ref() != Some(&shown) {
+            st.set_hotkey_caps(strings(keys::caps(&trigger, mac)));
+            *self.hotkey_shown.borrow_mut() = Some(shown);
+        }
+        let status = |k| s.text(&["hotkey_status", k]);
+        let line = keys::status_line(&status("state"), &status("keys"), &status("detail"), mac);
+        st.set_hotkey_status(line.text.into());
+        st.set_hotkey_alert(line.alert);
+        st.set_hotkey_command(line.command.into());
+        st.set_hotkey_refused(self.hotkey_refused.borrow().as_str().into());
+
+        st.set_stt_builtin(s.flag(&["voice", "stt_builtin"]));
+        st.set_stt_server(s.text(&["voice", "stt_server"]).into());
+        st.set_stt_key(s.flag(&["voice", "stt_key"]));
+        let saved = s.text(&["voice", "language"]);
+        let all = settings::speech_languages(&saved);
+        let codes: Vec<String> = all.iter().map(|l| l.0.clone()).collect();
+        let at = codes.iter().position(|c| *c == saved);
+        let next = (codes, lang);
+        if *self.languages.borrow() != next {
+            st.set_language_names(strings(all.into_iter().map(|l| l.1).collect()));
+            *self.languages.borrow_mut() = next;
+        }
+        st.set_language_index(at.map_or(-1, |i| i as i32));
+    }
+
     fn render(&self, w: &AppWindow) {
         let s = self.settings.borrow();
         let t = self.theme.borrow();
         let st = w.global::<SettingsState>();
         st.set_role(s.role().into());
         st.set_restart_banner(s.restart_banner());
-        st.set_hotkey(s.text(&["hotkey"]).into());
+        self.render_voice(&st, &s);
         st.set_stt_provider(s.text(&["voice", "stt_provider"]).into());
         st.set_tts_provider(s.text(&["voice", "tts_provider"]).into());
         st.set_tts_server(s.text(&["voice", "tts_server"]).into());
         st.set_tts_ready(s.flag(&["voice", "tts_ready"]));
-        st.set_language(s.text(&["voice", "language"]).into());
-        st.set_vad(s.flag(&["voice", "vad"]));
         st.set_error(s.error.as_str().into());
         st.set_seed(t.seed.as_str().into());
         st.set_seed_error(self.seed_error.borrow().as_str().into());

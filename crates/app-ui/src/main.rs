@@ -84,7 +84,7 @@ fn main() -> anyhow::Result<()> {
         .global::<SettingsState>()
         .set_ui_language(ui_language.as_str().into());
     app_ui::ui::wire_humanize(&window);
-    window.set_device_name(device_name().into());
+    window.global::<Device>().set_name(device_name().into());
     let mut palette_rx = rt.block_on(start_theme_watch())?;
     let mut look_rx = rt.block_on(async { theme::watch_look(theme::config_look_path()) })?;
     // the task holds the latest pair, so a change of either repaints with both
@@ -312,6 +312,7 @@ fn main() -> anyhow::Result<()> {
             w.set_status(m.status_text().into());
             w.set_last_reply(m.last_reply.as_str().into());
             w.set_connected(m.connected);
+            w.global::<Device>().set_connected(m.connected);
             let listening = m.connected && m.listening;
             if listening != w.get_listening() {
                 sound::play(if listening {
@@ -327,7 +328,7 @@ fn main() -> anyhow::Result<()> {
                 let cards: Vec<SharedString> = w.get_today_cards().iter().collect();
                 blocks_glue.poll(&w, &cards);
             }
-            w.set_role_host(dev.borrow().role != "client");
+            w.global::<Device>().set_host(dev.borrow().role != "client");
             let mut d = dev.borrow_mut();
             while let Ok((generation, resp)) = pair_rx.try_recv() {
                 if generation == d.generation
@@ -546,20 +547,6 @@ fn wire_devices(
             send_pair(&handle, &socket, req, generation, &tx);
         }
     });
-    st.on_copy_link({
-        let dev = dev.clone();
-        move || {
-            let link = dev.borrow().ticket.as_ref().map(|t| t.link.clone());
-            if let Some(link) = link.filter(|l| !l.is_empty()) {
-                // off the ui thread; the link goes over stdin, nothing is logged
-                std::thread::spawn(move || {
-                    if let Err(e) = devices::copy_to_clipboard(&link) {
-                        tracing::warn!(error = %e, "copying the link failed");
-                    }
-                });
-            }
-        }
-    });
     st.on_relay_set({
         let (handle, socket, tx, dev) = (
             handle.clone(),
@@ -661,6 +648,7 @@ fn show_devices(
             if cache.as_ref().map(|(id, _)| id.as_str()) != Some(t.id.as_str()) {
                 let img = slint::Image::from_rgba8(devices::qr_image(&t.link));
                 *cache = Some((t.id.clone(), img));
+                st.set_pair_link(t.link.as_str().into());
             }
             if let Some((_, img)) = cache.as_ref() {
                 st.set_qr(img.clone());
@@ -668,6 +656,7 @@ fn show_devices(
         }
         None => {
             if cache.take().is_some() {
+                st.set_pair_link(SharedString::default());
                 st.set_qr(slint::Image::default());
             }
         }

@@ -15,8 +15,8 @@ the window, starting the app first when it is not running.
 Half a minute after the start and then twice a day the app reads
 `https://dl.vynkor.win/desktop/updates.json`, downloads a newer version into
 `<data_dir>/desktop/updates` and says that it is ready. It installs only after **Install and
-restart**, on the window's note or in Settings, About; there the automatic part can be turned
-off too. Nothing about the computer is sent. From a terminal: `vynkor-desktop ctl update`,
+restart**, on the window's note, in the menu of the device card or in
+Settings, General; there the automatic part can be turned off too. Nothing about the computer is sent. From a terminal: `vynkor-desktop ctl update`,
 `ctl update check`, `ctl update install`.
 
 - AppImage: the file is replaced where it lies.
@@ -63,8 +63,7 @@ button turns into **Stop**: the turn ends as "Stopped" (needs the `agent` plugin
 
 On a host the **Devices** screen lists the paired devices with their grants, changes grants
 (presets guest/user/owner or single grants), revokes and removes them (both ask first), and
-pairs a new device: pick a name and a preset, scan the QR code (or **Copy link**, needs
-`wl-copy` on Linux). The QR is single use and disappears when the device pairs or the ticket expires
+pairs a new device: pick a name and a preset, scan the QR code (or **Copy link**). The QR is single use and disappears when the device pairs or the ticket expires
 (5 minutes). Devices are managed only on the host, the same way as `vyn device`; on a client
 the screen shows the host, the state of the link and why it is down. The same from the
 terminal: `vynkor-desktop ctl devices [pair NAME --preset P | grants ID ... | revoke ID | remove ID]`.
@@ -81,24 +80,35 @@ newer.
 
 ## Push-to-talk hotkey
 
-Hold the shortcut to talk, or tap it once to start and again to stop.
-On Wayland it goes through the `GlobalShortcuts` portal; on X11 the app grabs
-the key itself. The preferred trigger is `desktop.hotkey.trigger` in the
-config (default `SUPER+ALT+space`, on a Mac `SHIFT+ALT+space`). On a Mac the
-launcher owns the shortcut and the menu bar turns it on or off.
+Hold the shortcut to talk, or tap it once to start and again to stop. The default is
+`SUPER+ALT+space`, on a Mac `SHIFT+ALT+space`. Change it in Settings, Shortcuts: click the
+keys and press new ones. A change works at once, and the line under the keys says how it
+went. The same setting is `desktop.hotkey.trigger` in the config; an empty text turns the
+shortcut off.
+
+How the key is taken depends on the desktop:
+
+| Desktop | How | Hold to talk |
+|---|---|---|
+| Hyprland | the app binds the key itself and binds it again after each config reload | yes |
+| KDE Plasma, GNOME 48 and later (Debian 13) | the `GlobalShortcuts` portal; the desktop may ask, and its keyboard settings have the last word | yes |
+| GNOME before 48 (Ubuntu 22.04 and 24.04, Debian 12) on Wayland | a custom shortcut named «Talk to Vynkor» in GNOME's keyboard settings | no, a press starts and the next one stops |
+| Any desktop on X11 | the app grabs the key | yes |
+| Sway, niri and others without that portal | bind `vynkor-desktop ctl ptt toggle` yourself; Settings shows the exact command to copy | with `ctl ptt start` on the press and `ctl ptt stop` on the release |
+| macOS | the launcher registers it; the menu bar turns it on or off | yes |
+
+A key that your Hyprland config already has is never touched: if it is bound to
+`global, io.github.vynkor_core.Vynkor:ptt` it works as before, otherwise Settings says
+what holds it.
 
 The portal identifies the app as `io.github.vynkor_core.Vynkor`. On the first
 run the app writes a hidden `~/.local/share/applications/io.github.vynkor_core.Vynkor.desktop`,
 because the portal will not accept an app id without one.
 
-Hyprland ignores the preferred trigger, so bind the key yourself:
+To try a desktop without the app: `cargo run -p vynkor-platform --example hotkey -- CTRL+F9`.
 
-```
-# hyprland.conf
-bind = SUPER ALT, space, global, io.github.vynkor_core.Vynkor:ptt
--- hyprland.lua
-hl.bind("SUPER + ALT + space", hl.dsp.global("io.github.vynkor_core.Vynkor:ptt"))
-```
+In the window: Ctrl+, opens the settings, Ctrl+N a new chat, Ctrl+1 to Ctrl+5 the screens
+(⌘ on a Mac). They work in every keyboard layout.
 
 ## Plugins screen
 
@@ -172,14 +182,26 @@ A client needs at least one local plugin, which it mirrors to the host.
 
 ## Settings
 
-The Settings screen changes the role, voice (speech in and out: on device or an
-OpenAI-compatible server, language, VAD), the push-to-talk hotkey and the theme (a swatch,
-`#RRGGBB`, light/dark/system, Reset), and shows the app and kernel versions. What the app
+Settings open from the card with this computer's name at the bottom of the menu, or with
+Ctrl+,. The same menu has the account, the light and dark mode, pairing a phone and a restart.
+
+- **General**: the window's language, sounds, where the assistant runs (this computer or
+  another one), updates and versions
+- **Appearance**: the theme, colors, sizes and the menu; what the assistant changed, with Undo
+- **Home**: the Today column, the voice button and the blocks
+- **Voice**: recognition and reading aloud, each on this computer or through a server
+- **Shortcuts**: push to talk, and the keys of the window
+- **Account**
+
+What the app
 itself writes goes to `desktop.local.yaml` next to the main config and is laid over its
 `desktop:` section (and the `bridge:` / `device_id` a pairing produced), so a hand-edited
-main file keeps its comments; a broken local file is ignored with a warning. Role, voice
-and hotkey need a restart: a banner says so and its button restarts the app. Reading answers
+main file keeps its comments; a broken local file is ignored with a warning. The role and voice
+need a restart: a banner says so and its button restarts the app. The shortcut and the
+appearance apply at once. Reading answers
 out through a server needs its address (`desktop.voice.tts.base_url`); OpenAI itself is refused,
 it shuts down its speech models on 2027-01-06. Recognition through OpenAI works and uses
-`gpt-transcribe`. The theme
-applies at once. `vynkor-desktop ctl settings` prints what the screen shows (no secrets).
+`gpt-transcribe`; its key goes into the secrets vault as `voice_stt_key`. The built-in
+recognition model and voice are Russian. Skipping recognition when a recording holds no
+speech is always on; `desktop.voice.vad: false` in the config turns it off.
+`vynkor-desktop ctl settings` prints what the screen shows (no secrets).

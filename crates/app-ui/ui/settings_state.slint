@@ -1,0 +1,82 @@
+// what the settings show and change; `src/glue.rs` fills it. The device menu uses it too.
+export struct Swatch {
+    name: string,
+    color: color,
+}
+
+// one look change the assistant made; `id` goes back to `look-undo`
+export struct LookChange {
+    id: string,
+    summary: string,
+    when: string,
+}
+
+export global SettingsState {
+    in property <string> role: "host";
+    in property <bool> restart-banner: false;
+    // push to talk: the saved keys as caps (none: turned off), and how it is doing
+    in property <[string]> hotkey-caps;
+    in property <string> hotkey-status;
+    in property <bool> hotkey-alert;
+    // a command to bind by hand, when the desktop leaves no other way
+    in property <string> hotkey-command;
+    // why the last keys pressed cannot be a shortcut
+    in property <string> hotkey-refused;
+    // a key while the field listens: ctrl, alt, shift, super; true: that was it
+    callback hotkey-press(string, bool, bool, bool, bool) -> bool;
+    callback hotkey-listen();
+    callback hotkey-clear();
+    callback hotkey-default();
+    // the name of a typed key, the same in every keyboard layout
+    pure callback key-name(string) -> string;
+    in property <bool> mac;
+    in property <string> stt-provider: "sherpa";
+    in property <string> tts-provider: "sherpa";
+    // address of the OpenAI-compatible server that reads answers out
+    in property <string> tts-server;
+    in property <bool> tts-ready: true;
+    // the recognition model is the one the app brings, which knows Russian
+    in property <bool> stt-builtin: true;
+    in property <string> stt-server;
+    in property <bool> stt-key;
+    // the language of speech: the names, and which one is saved
+    in property <[string]> language-names;
+    in property <int> language-index;
+    in property <string> error;
+    in property <string> seed;
+    in property <string> seed-error;
+    in property <string> theme-mode: "system";
+    in property <[Swatch]> swatches;
+    in property <string> app-version;
+    in property <string> kernel-version;
+    // the app's own update; `update-state` as in ipc-local `Response::Update`
+    in property <string> update-state: "unknown";
+    in property <string> update-version;
+    in property <int> update-percent;
+    in property <string> update-error;
+    in property <bool> update-auto: true;
+    in property <bool> update-can-install: true;
+    callback update-check();
+    callback update-install();
+    callback update-set-auto(bool);
+    // the window's language: system, en or ru
+    in property <string> ui-language: "system";
+    callback set-ui-language(string);
+    callback set-role(string);
+    callback set-stt-provider(string);
+    callback set-tts-provider(string);
+    callback set-tts-server(string);
+    callback set-stt-server(string);
+    callback set-stt-key(string);
+    callback set-language(int);
+    callback apply-seed(string);
+    callback set-mode(string);
+    callback restart();
+    // look.json: one key, a preset, or everything (the colors too) back to the defaults
+    callback look-set(string, string);
+    callback look-preset(string);
+    callback look-reset();
+    // the assistant's changes, newest first; undoing one also undoes the later ones
+    in property <[LookChange]> look-changes;
+    callback look-undo(string);
+}

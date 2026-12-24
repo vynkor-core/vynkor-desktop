@@ -115,13 +115,15 @@ pub async fn run(mut events: mpsc::Receiver<HotkeyEvent>, voice: VoiceHandle) {
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut started: Option<Instant> = None;
     loop {
-        let now = Instant::now();
+        // the time is taken after the wait: a press is as old as its event, not as the
+        // last tick, or a tap would pass for a hold
         let action = tokio::select! {
             ev = events.recv() => match ev {
-                Some(ev) => ptt.on_event(now, ev),
+                Some(ev) => ptt.on_event(Instant::now(), ev),
                 None => return,
             },
             _ = tick.tick() => {
+                let now = Instant::now();
                 let stale = started.is_some_and(|t| now.saturating_duration_since(t) >= RESYNC_AFTER)
                     && voice.phase() != Some(VoicePhase::Listening);
                 if stale && ptt.listening() {
@@ -135,7 +137,7 @@ pub async fn run(mut events: mpsc::Receiver<HotkeyEvent>, voice: VoiceHandle) {
         if let Some(action) = action {
             info!(?action, "ptt");
             let start = action == PttAction::Start;
-            started = start.then_some(now);
+            started = start.then(Instant::now);
             voice.ptt(start).await;
         }
     }
@@ -222,5 +224,37 @@ mod tests {
         p.on_event(t, Pressed);
         assert_eq!(p.force_stop(), Some(Stop));
         assert_eq!(p.on_event(t + ms(900), Released), None);
+    }
+
+    /// the loop wakes once a second; a press must not count from there
+    #[tokio::test]
+    async fn a_tap_long_after_the_last_tick_is_still_a_tap() {
+        use tokio::sync::watch;
+        let link = crate::agent_link::AgentLink::spawn(
+            "/nonexistent/vyn.sock".into(),
+            None,
+            watch::channel(vynkor::bridge::BridgeStatus::Disabled).1,
+        );
+        let (cmds, mut heard) = mpsc::channel(8);
+        let (_phase, phase) = watch::channel(VoicePhase::Listening);
+        let voice = VoiceHandle::ready(cmds, phase, link, platform::headless());
+        let (keys, events) = mpsc::channel(8);
+        tokio::spawn(run(events, voice));
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        keys.send(Pressed).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        keys.send(Released).await.unwrap();
+        assert!(matches!(
+            heard.recv().await,
+            Some(voice::VoiceCmd::PttStart)
+        ));
+        let next = tokio::time::timeout(Duration::from_millis(600), heard.recv()).await;
+        assert!(
+            next.is_err(),
+            "stopped by the release of a tap: {:?}",
+            next.is_ok()
+        );
+        keys.send(Pressed).await.unwrap();
+        assert!(matches!(heard.recv().await, Some(voice::VoiceCmd::PttStop)));
     }
 }

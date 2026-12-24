@@ -17,7 +17,7 @@ use app_core::voice;
 use clap::Parser;
 use ipc_local::{Request, Response};
 use platform::TrayEvent;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 use tracing::{info, warn};
 use vynkor::cli::{device, devices, plugin, tls, token, Commands};
 use vynkor::embed::InstanceLockError;
@@ -230,6 +230,7 @@ async fn run_ctl(cmd: CtlCmd, socket: &std::path::Path) -> Result<()> {
         CtlCmd::Ptt { action } => match action {
             PttArg::Start => Request::Ptt { start: true },
             PttArg::Stop => Request::Ptt { start: false },
+            PttArg::Toggle => Request::PttToggle,
             PttArg::Cancel => Request::PttCancel,
         },
         CtlCmd::Confirm { answer } => Request::Confirm {
@@ -791,14 +792,24 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         voice.status_watch(),
     ));
     // no hotkey is not fatal: ctl still drives the app
-    let hotkey = platform
-        .hotkey(cfg.desktop.hotkey.trigger())
-        .unwrap_or_else(|e| {
-            warn!(error = %format!("{e:#}"), "global hotkey disabled");
-            mpsc::channel(1).1
-        });
-    tokio::spawn(ptt::run(hotkey, voice.clone()));
-    let setup = app_core::setup::Setup::new(&cfg).with_plugins_reload(kernel.reload.clone());
+    let (trigger, trigger_rx) = watch::channel(cfg.desktop.hotkey.trigger().to_string());
+    let toggle = ["ctl", "--config"]
+        .map(String::from)
+        .into_iter()
+        .chain([
+            std::path::absolute(&cfg.path)
+                .unwrap_or_else(|_| cfg.path.clone())
+                .to_string_lossy()
+                .into_owned(),
+            "ptt".into(),
+            "toggle".into(),
+        ])
+        .collect();
+    let hotkey = platform.hotkey(trigger_rx, toggle);
+    tokio::spawn(ptt::run(hotkey.events, voice.clone()));
+    let setup = app_core::setup::Setup::new(&cfg)
+        .with_plugins_reload(kernel.reload.clone())
+        .with_hotkey(trigger, hotkey.status);
     let updater = {
         let platform = platform.clone();
         std::sync::Arc::new(app_core::updates::Updater::new(
@@ -960,12 +971,21 @@ impl AfterRestart {
     }
 }
 
+/// after a package update Linux names the running program `/path/app (deleted)`; the
+/// new one lies at `/path/app`
+fn without_deleted_mark(exe: std::path::PathBuf) -> std::path::PathBuf {
+    match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(path) if !exe.exists() => path.into(),
+        _ => exe,
+    }
+}
+
 /// replaces this process with a fresh one on the same arguments, or with
 /// `program` after an update; only returns on failure
 fn reexec(program: Option<std::path::PathBuf>, after: &AfterRestart) -> anyhow::Error {
     use std::os::unix::process::CommandExt;
     let exe = match program.map_or_else(std::env::current_exe, Ok) {
-        Ok(e) => e,
+        Ok(e) => without_deleted_mark(e),
         Err(e) => return anyhow!("cannot find myself to restart: {e}"),
     };
     let err = std::process::Command::new(exe)
@@ -1011,6 +1031,14 @@ async fn run_vyn(args: &[String], path: &std::path::Path) -> Result<()> {
 #[cfg(test)]
 mod start_error_tests {
     use super::*;
+
+    #[test]
+    fn a_restart_after_an_update_starts_the_new_program() {
+        let new = without_deleted_mark("/opt/no/such/vynkor-desktop (deleted)".into());
+        assert_eq!(new, std::path::Path::new("/opt/no/such/vynkor-desktop"));
+        let me = std::env::current_exe().unwrap();
+        assert_eq!(without_deleted_mark(me.clone()), me);
+    }
 
     #[test]
     fn the_unit_comes_from_the_cgroup_path() {

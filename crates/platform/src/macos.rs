@@ -11,9 +11,9 @@ use std::{
     process::{Command, Stdio},
     sync::Arc,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
-use crate::{Health, HotkeyEvent, Platform, TrayEvent};
+use crate::{trigger::Trigger, Health, Hotkey, HotkeyState, HotkeyStatus, Platform, TrayEvent};
 
 pub(super) fn start() -> Arc<dyn Platform> {
     if std::env::var_os(LAUNCHER_ENV).is_some() {
@@ -112,10 +112,33 @@ impl Platform for MacPlatform {
         mpsc::channel(1).1
     }
 
-    fn hotkey(&self, trigger: &str) -> anyhow::Result<mpsc::Receiver<HotkeyEvent>> {
+    fn hotkey(&self, mut trigger: watch::Receiver<String>, _: Vec<String>) -> Hotkey {
         // the launcher registers it and sends push-to-talk over the ctl socket
-        tell_launcher(&shortcut_line(trigger));
-        Ok(mpsc::channel(1).1)
+        let (tx, status) = watch::channel(HotkeyStatus::default());
+        tokio::spawn(async move {
+            loop {
+                let text = trigger.borrow_and_update().clone();
+                let (state, detail) = match Trigger::parse(&text) {
+                    _ if text.is_empty() => (HotkeyState::Off, String::new()),
+                    Ok(_) => (HotkeyState::Active, String::new()),
+                    Err(e) => (HotkeyState::Failed, e),
+                };
+                // an unknown key makes the launcher let go of the old one
+                tell_launcher(&shortcut_line(&text));
+                tx.send_replace(HotkeyStatus {
+                    state,
+                    keys: text,
+                    detail,
+                });
+                if trigger.changed().await.is_err() {
+                    return;
+                }
+            }
+        });
+        Hotkey {
+            events: mpsc::channel(1).1,
+            status,
+        }
     }
 }
 

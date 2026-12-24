@@ -7812,8 +7812,8 @@ dependencies = [
 
 [[package]]
 name = "vynkor"
-version = "0.1.16"
-source = "git+https://github.com/vynkor-core/vynkor?rev=6a0d5933bdd360004b68dec22cc6b902b635b758#6a0d5933bdd360004b68dec22cc6b902b635b758"
+version = "0.1.17"
+source = "git+https://github.com/vynkor-core/vynkor?rev=66cc2062ebca5a5ec41343fbf3ea32d97fdc3144#66cc2062ebca5a5ec41343fbf3ea32d97fdc3144"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -7903,6 +7903,7 @@ dependencies = [
  "ksni",
  "nix 0.29.0",
  "notify-rust",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",
