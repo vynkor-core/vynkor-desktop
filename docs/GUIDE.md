@@ -68,6 +68,15 @@ the screen shows the host, the state of the link and why it is down. The same fr
 terminal: `vynkor-desktop ctl devices [pair NAME --preset P | grants ID ... | revoke ID | remove ID]`.
 The pairing link is a secret: do not paste it anywhere you would not paste a password.
 
+### Notifications from the host
+
+A computer connected to a host also shows the host's notifications: reminders,
+finished tasks and whatever plugins say through `notify`. They come within about
+15 seconds while the connection is up. After a pause you get the last three and
+how many more there were. Quiet ones, such as those during "do not disturb" on
+the host, stay in the host's inbox. The host needs the `notify` plugin 0.1.4 or
+newer.
+
 ## Push-to-talk hotkey
 
 Hold the shortcut to talk, or tap it once to start and again to stop.

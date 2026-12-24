@@ -10,6 +10,7 @@ pub mod config;
 pub mod ctl;
 pub mod devices;
 pub mod history;
+pub mod host_notices;
 pub mod join;
 pub mod kernel;
 pub mod local_settings;
