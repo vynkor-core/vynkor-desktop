@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{anyhow, bail};
 use sherpa_onnx::{
-    OfflineRecognizer, OfflineRecognizerConfig, OfflineStream, OfflineTransducerModelConfig,
+    OfflineOmnilingualAsrCtcModelConfig, OfflineRecognizer, OfflineRecognizerConfig,
+    OfflineSenseVoiceModelConfig, OfflineStream, OfflineTransducerModelConfig,
     OfflineWhisperModelConfig,
 };
 
@@ -17,6 +18,8 @@ use voice::{SttProvider, SttSession};
 pub enum SttModelType {
     Transducer,
     Whisper,
+    SenseVoice,
+    Omnilingual,
 }
 
 pub struct SherpaStt {
@@ -36,12 +39,13 @@ impl SherpaStt {
         }
     }
 
-    fn recognizer(&self) -> anyhow::Result<Arc<OfflineRecognizer>> {
+    /// `language`: sense-voice takes it at load time and keeps it
+    fn recognizer(&self, language: &str) -> anyhow::Result<Arc<OfflineRecognizer>> {
         let mut slot = self.loaded.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(r) = slot.as_ref() {
             return Ok(r.clone());
         }
-        let cfg = build_config(&self.dir, self.model_type, self.threads)?;
+        let cfg = build_config(&self.dir, self.model_type, language, self.threads)?;
         let r = OfflineRecognizer::create(&cfg).ok_or_else(|| {
             anyhow!(
                 "sherpa-onnx failed to load the {:?} model from {}",
@@ -57,7 +61,7 @@ impl SherpaStt {
 
 impl SttProvider for SherpaStt {
     fn start(&self, language: &str) -> anyhow::Result<Box<dyn SttSession>> {
-        let recognizer = self.recognizer()?;
+        let recognizer = self.recognizer(language)?;
         let stream = recognizer.create_stream();
         if self.model_type == SttModelType::Whisper {
             stream.set_option("language", language);
@@ -139,6 +143,7 @@ fn model_file(dir: &Path, stem: &str) -> anyhow::Result<String> {
 fn build_config(
     dir: &Path,
     model_type: SttModelType,
+    language: &str,
     threads: i32,
 ) -> anyhow::Result<OfflineRecognizerConfig> {
     let mut cfg = OfflineRecognizerConfig::default();
@@ -156,6 +161,19 @@ fn build_config(
                 decoder: Some(model_file(dir, "decoder")?),
                 task: Some("transcribe".to_string()),
                 ..Default::default()
+            };
+        }
+        SttModelType::SenseVoice => {
+            cfg.model_config.sense_voice = OfflineSenseVoiceModelConfig {
+                model: Some(model_file(dir, "model")?),
+                language: Some(language.to_string()),
+                // digits and punctuation
+                use_itn: true,
+            };
+        }
+        SttModelType::Omnilingual => {
+            cfg.model_config.omnilingual = OfflineOmnilingualAsrCtcModelConfig {
+                model: Some(model_file(dir, "model")?),
             };
         }
     }
@@ -191,7 +209,7 @@ mod tests {
         ] {
             std::fs::write(d.path().join(f), b"x").unwrap();
         }
-        let cfg = build_config(d.path(), SttModelType::Transducer, 1).unwrap();
+        let cfg = build_config(d.path(), SttModelType::Transducer, "ru", 1).unwrap();
         let enc = cfg.model_config.transducer.encoder.unwrap();
         assert!(enc.ends_with("encoder.int8.onnx"), "{enc}");
         let prefixed = tempfile::tempdir().unwrap();

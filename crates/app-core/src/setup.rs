@@ -36,6 +36,17 @@ pub struct Setup {
         watch::Sender<String>,
         watch::Receiver<platform::HotkeyStatus>,
     )>,
+    /// the running voice: it takes a change at once
+    voice: Option<watch::Sender<Option<config::VoiceInput>>>,
+    /// what the running app started with, to tell whether a restart would change anything
+    started: Started,
+    /// saved since the start and read only at the next one (a pairing, the AI's key)
+    restart_owed: std::sync::atomic::AtomicBool,
+}
+
+struct Started {
+    role: config::AppRole,
+    voice: config::VoiceConfig,
 }
 
 fn state_of(cfg: &LoadedConfig) -> SetupState {
@@ -68,6 +79,12 @@ impl Setup {
             )),
             updater: None,
             hotkey: None,
+            voice: None,
+            started: Started {
+                role: cfg.desktop.role,
+                voice: cfg.desktop.voice.clone(),
+            },
+            restart_owed: Default::default(),
         }
     }
 
@@ -84,6 +101,12 @@ impl Setup {
         status: watch::Receiver<platform::HotkeyStatus>,
     ) -> Self {
         self.hotkey = Some((trigger, status));
+        self
+    }
+
+    /// voice settings apply at once instead of after a restart
+    pub fn with_voice(mut self, voice: watch::Sender<Option<config::VoiceInput>>) -> Self {
+        self.voice = Some(voice);
         self
     }
 
@@ -112,22 +135,17 @@ impl Setup {
             return err(e);
         }
         // a client kernel refuses to start without a plugin to mirror to the
-        // host: this computer's own. Checked before the ticket is spent
+        // host: this computer's own, or the built-in status when it has none.
         // A Mac switching away from host mode should advertise only its
         // built-in status capability, never mirror its local host plugins.
         #[cfg(target_os = "macos")]
-        let local = vec![crate::mac_device::ID.to_string()];
+        let local = vec![crate::device::ID.to_string()];
         #[cfg(not(target_os = "macos"))]
         let local: Vec<String> = match self.current() {
+            Ok(c) if c.kernel.plugins.is_empty() => vec![crate::device::ID.to_string()],
             Ok(c) => c.kernel.plugins.iter().map(|p| p.id.clone()).collect(),
             Err(e) => return err(format!("{e:#}")),
         };
-        if local.is_empty() {
-            return err(
-                "This computer has no plugins to share with the host. Install at least one \
-                 (for example mic or sound), then connect",
-            );
-        }
         match crate::join::join(link, name, &self.data_dir).await {
             Ok(joined) => {
                 let mut bridge = joined.bridge.clone();
@@ -154,6 +172,8 @@ impl Setup {
                 let resp = self.commit(next, true);
                 if matches!(resp, Response::Error { .. }) {
                     joined.remove_ca();
+                } else {
+                    self.owe_restart();
                 }
                 resp
             }
@@ -201,7 +221,10 @@ impl Setup {
         })
         .await;
         match applied {
-            Ok(()) => resp.unwrap_or_else(|| err("not applied")),
+            Ok(()) => {
+                self.owe_restart();
+                resp.unwrap_or_else(|| err("not applied"))
+            }
             Err(e) => err(e),
         }
     }
@@ -451,6 +474,19 @@ impl Setup {
         }
     }
 
+    fn owe_restart(&self) {
+        self.restart_owed
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// whether a restart would change anything now. A setting put back to what is
+    /// running needs none
+    fn restart_needed(&self, cfg: &LoadedConfig) -> bool {
+        self.restart_owed.load(std::sync::atomic::Ordering::Relaxed)
+            || cfg.desktop.role != self.started.role
+            || (self.voice.is_none() && cfg.desktop.voice != self.started.voice)
+    }
+
     fn current(&self) -> anyhow::Result<LoadedConfig> {
         config::load(&self.main)
     }
@@ -458,12 +494,25 @@ impl Setup {
     /// the new state after a save, for the window
     fn publish(&self, cfg: &LoadedConfig) {
         self.state.send_replace(state_of(cfg));
+        if let Some(tx) = &self.voice {
+            let next = config::voice_input(cfg);
+            tx.send_if_modified(|cur| {
+                let same = match (&*cur, &next) {
+                    (Some(a), Some(b)) => a.same(b),
+                    (None, None) => true,
+                    _ => false,
+                };
+                *cur = next;
+                !same
+            });
+        }
     }
 
     pub fn settings_get(&self) -> Response {
         match self.current() {
             Ok(cfg) => {
                 let mut data = settings_json(&cfg);
+                data["restart_needed"] = self.restart_needed(&cfg).into();
                 if let Some((_, status)) = &self.hotkey {
                     let s = status.borrow();
                     data["hotkey_status"] = json!({
@@ -524,7 +573,7 @@ impl Setup {
             next.voice = Some(merged);
         }
         let restart = obj.contains_key("role")
-            || obj.contains_key("voice")
+            || (obj.contains_key("voice") && self.voice.is_none())
             || (trigger.is_some() && self.hotkey.is_none());
         let saved = self.commit(next, restart);
         if let (Response::Ok { .. }, Some((tx, _)), Some(t)) = (&saved, &self.hotkey, trigger) {
@@ -605,6 +654,23 @@ pub fn kernel_version() -> String {
         .to_string()
 }
 
+/// the free models by language: `{"ru": {"stt": 57, "tts": 64}}`, megabytes still to
+/// download; `tts` is null where there is no voice
+fn speech_models(cfg: &LoadedConfig) -> Value {
+    use voice::models::{have, stt_for, tts_for, ModelSpec, OFFERED};
+    let root = crate::voice::models_root(&cfg.kernel);
+    let left = |m: &ModelSpec| if have(m, &root) { 0 } else { m.mb };
+    OFFERED
+        .into_iter()
+        .chain(["", cfg.desktop.voice.stt.language.as_str()])
+        .map(|l| {
+            let models = json!({"stt": left(stt_for(l)), "tts": tts_for(l).map(left)});
+            (l.to_string(), models)
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
 /// no secrets: keys are never in the config
 pub fn settings_json(cfg: &LoadedConfig) -> Value {
     let v = &cfg.desktop.voice;
@@ -631,6 +697,7 @@ pub fn settings_json(cfg: &LoadedConfig) -> Value {
                 || v.tts.server().is_some(),
             "language": v.stt.language,
             "vad": v.vad,
+            "models": speech_models(cfg),
         },
         "onboarding": config::onboarding_step(cfg),
         "first_run": config::first_run(cfg),
@@ -753,6 +820,58 @@ mod tests {
     }
 
     #[test]
+    fn a_setting_put_back_needs_no_restart() {
+        let (_d, s) = setup(None, None);
+        let needed = |s: &Setup| {
+            let Response::Settings { data } = s.settings_get() else {
+                panic!()
+            };
+            data["restart_needed"].as_bool().unwrap()
+        };
+        let stt = |p: &str| json!({"voice": {"stt": {"provider": p}}});
+        assert!(!needed(&s));
+        ok(s.settings_set(&stt("openai")));
+        assert!(needed(&s));
+        ok(s.settings_set(&stt("sherpa")));
+        assert!(!needed(&s));
+        ok(s.settings_set(&json!({"role": "client"})));
+        assert!(needed(&s));
+        ok(s.settings_set(&json!({"role": "host"})));
+        assert!(!needed(&s));
+        // the running voice takes the change itself
+        let (tx, mut rx) = watch::channel(None);
+        let s = s.with_voice(tx);
+        rx.mark_unchanged();
+        assert_eq!(ok(s.settings_set(&stt("openai"))), "applied");
+        assert!(!needed(&s));
+        assert!(rx.has_changed().unwrap());
+        rx.mark_unchanged();
+        ok(s.settings_set(&json!({"hotkey": {"trigger": "F9"}})));
+        assert!(
+            !rx.has_changed().unwrap(),
+            "nothing about the voice changed"
+        );
+    }
+
+    #[test]
+    fn the_voice_waits_for_the_language() {
+        let (_d, s) = setup(None, None);
+        let (tx, rx) = watch::channel(None);
+        let s = s.with_voice(tx);
+        ok(s.settings_set(&json!({"hotkey": {"trigger": "F9"}})));
+        assert!(rx.borrow().is_none());
+        ok(s.settings_set(&json!({"voice": {"stt": {"language": "uz"}}, "onboarding": "prefs"})));
+        assert_eq!(rx.borrow().as_ref().unwrap().voice.stt.language, "uz");
+        let Response::Settings { data } = s.settings_get() else {
+            panic!()
+        };
+        let models = &data["voice"]["models"];
+        assert!(models["uz"]["stt"].as_u64().unwrap() > 0);
+        assert!(models["uz"]["tts"].is_null());
+        assert!(models["ru"]["tts"].is_number());
+    }
+
+    #[test]
     fn settings_tell_when_speech_has_no_server() {
         let (_d, s) = setup(None, None);
         let voice = |patch: Value| {
@@ -774,7 +893,7 @@ mod tests {
     fn onboarding_step_applies_without_restart_and_is_published() {
         let (_d, s) = setup(None, None);
         let rx = s.state_watch();
-        assert_eq!(rx.borrow().onboarding, "role");
+        assert_eq!(rx.borrow().onboarding, "language");
         assert!(rx.borrow().first_run);
         ok(s.settings_set(&json!({"role": "host"})));
         let m = ok(s.settings_set(&json!({"onboarding": "ai"})));

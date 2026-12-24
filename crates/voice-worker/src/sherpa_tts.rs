@@ -1,13 +1,14 @@
-//! local tts: sherpa-onnx piper (vits) or kokoro. Ported from the speech
+//! local tts: sherpa-onnx piper (vits), kokoro or supertonic. Ported from the speech
 //! plugin's `synth/src/provider/sherpa.rs`; the model loads on first use.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{anyhow, bail};
 use sherpa_onnx::{
     GenerationConfig, OfflineTts, OfflineTtsConfig, OfflineTtsKokoroModelConfig,
-    OfflineTtsModelConfig, OfflineTtsVitsModelConfig,
+    OfflineTtsModelConfig, OfflineTtsSupertonicModelConfig, OfflineTtsVitsModelConfig,
 };
 
 use crate::sherpa_stt::require_file;
@@ -17,12 +18,15 @@ use voice::{split_sentences, Pcm, TtsProvider};
 pub enum TtsModelType {
     Piper,
     Kokoro,
+    /// one model for many languages; needs to be told which
+    Supertonic,
 }
 
 pub struct SherpaTts {
     dir: PathBuf,
     model_type: TtsModelType,
     voice: Option<String>,
+    language: Option<String>,
     threads: i32,
     loaded: Mutex<Option<Arc<OfflineTts>>>,
 }
@@ -32,12 +36,14 @@ impl SherpaTts {
         model_dir: PathBuf,
         model_type: TtsModelType,
         voice: Option<String>,
+        language: Option<String>,
         threads: i32,
     ) -> Self {
         SherpaTts {
             dir: model_dir,
             model_type,
             voice,
+            language,
             threads,
             loaded: Mutex::new(None),
         }
@@ -69,6 +75,11 @@ impl TtsProvider for SherpaTts {
         let gen = GenerationConfig {
             sid,
             speed: 1.0,
+            extra: self
+                .language
+                .as_ref()
+                .filter(|_| self.model_type == TtsModelType::Supertonic)
+                .map(|l| HashMap::from([("lang".to_string(), l.as_str().into())])),
             ..Default::default()
         };
         for sentence in split_sentences(text) {
@@ -152,15 +163,40 @@ fn build_config(
         },
         TtsModelType::Kokoro => OfflineTtsModelConfig {
             kokoro: OfflineTtsKokoroModelConfig {
-                model: Some(require_file(dir, &["model.onnx"])?),
+                model: Some(require_file(dir, &["model.onnx", "model.int8.onnx"])?),
                 voices: Some(require_file(dir, &["voices.bin"])?),
                 tokens: Some(require_file(dir, &["tokens.txt"])?),
                 data_dir: Some(require_dir(dir, "espeak-ng-data")?),
+                // the many-language models look words up here
+                lexicon: Some(["lexicon-us-en.txt", "lexicon-zh.txt"].map(|f| dir.join(f)))
+                    .filter(|l| l.iter().all(|f| f.is_file()))
+                    .map(|l| l.map(|f| f.to_string_lossy().into_owned()).join(",")),
                 ..Default::default()
             },
             num_threads: threads,
             ..Default::default()
         },
+        TtsModelType::Supertonic => {
+            let int8 = |stem: &str| {
+                require_file(
+                    dir,
+                    &[&format!("{stem}.int8.onnx"), &format!("{stem}.onnx")],
+                )
+            };
+            OfflineTtsModelConfig {
+                supertonic: OfflineTtsSupertonicModelConfig {
+                    duration_predictor: Some(int8("duration_predictor")?),
+                    text_encoder: Some(int8("text_encoder")?),
+                    vector_estimator: Some(int8("vector_estimator")?),
+                    vocoder: Some(int8("vocoder")?),
+                    tts_json: Some(require_file(dir, &["tts.json"])?),
+                    unicode_indexer: Some(require_file(dir, &["unicode_indexer.bin"])?),
+                    voice_style: Some(require_file(dir, &["voice.bin"])?),
+                },
+                num_threads: threads,
+                ..Default::default()
+            }
+        }
     };
     Ok(OfflineTtsConfig {
         model,
@@ -186,7 +222,7 @@ mod tests {
     #[test]
     fn missing_voice_files_are_named() {
         let d = tempfile::tempdir().unwrap();
-        let tts = SherpaTts::new(d.path().into(), TtsModelType::Piper, None, 1);
+        let tts = SherpaTts::new(d.path().into(), TtsModelType::Piper, None, None, 1);
         let err = tts.synthesize("x", &mut |_| true).unwrap_err();
         assert!(format!("{err:#}").contains("model.onnx"), "{err:#}");
     }
@@ -207,6 +243,7 @@ mod tests {
         let tts = SherpaTts::new(
             root.join("tts/piper-ru_RU-denis-medium"),
             TtsModelType::Piper,
+            None,
             None,
             2,
         );

@@ -526,7 +526,12 @@ impl TurnCtx {
             let _ = r.send(answer);
         }
         if speak && !say.is_empty() {
-            self.speak(&say).await;
+            if d.tts.speaks() {
+                self.speak(&say).await;
+            } else {
+                // no voice for this language: the answer is read, not heard
+                d.notifier.notify("Vynkor", &say);
+            }
         }
     }
 
@@ -631,63 +636,212 @@ impl TurnCtx {
     }
 }
 
+/// how the first word says yes or no, in every language on offer: people switch
+/// languages mid-talk, and no word here means the opposite in another one
+const YES: &[&str] = &[
+    "да",
+    "ага",
+    "разрешаю",
+    "yes",
+    "yeah",
+    "ok",
+    "okay",
+    "ha",
+    "ҳа",
+    "xo\u{2bb}p",
+    "иә",
+    "ия",
+    "так",
+    "evet",
+    "ja",
+    "oui",
+    "sí",
+    "si",
+    "sì",
+    "sim",
+    "tak",
+    "はい",
+    "ええ",
+    "네",
+    "예",
+];
+const NO: &[&str] = &[
+    "нет",
+    "не",
+    "отмена",
+    "no",
+    "nope",
+    "yo\u{2bb}q",
+    "yoq",
+    "йўқ",
+    "жоқ",
+    "ні",
+    "hayır",
+    "nein",
+    "non",
+    "não",
+    "nao",
+    "nie",
+    "いいえ",
+    "아니요",
+    "아니",
+];
+/// these are written without spaces, so only the beginning is compared
+const YES_CJK: &[&str] = &["是", "好", "对", "可以", "はい", "네"];
+const NO_CJK: &[&str] = &["不", "取消", "否", "没", "いいえ", "だめ", "아니"];
+
 /// first word, lowercased, punctuation stripped. None: neither yes nor no
 pub fn yes_no(text: &str) -> Option<bool> {
     let first = text
         .split_whitespace()
         .next()?
         .trim_matches(|c: char| !c.is_alphanumeric())
-        .to_lowercase();
-    match first.as_str() {
-        "да" | "ага" | "разрешаю" | "yes" => Some(true),
-        "нет" | "не" | "отмена" | "no" => Some(false),
-        _ => None,
+        .to_lowercase()
+        // one letter in Uzbek, typed and recognised with any of these
+        .replace(['\'', '\u{2018}', '\u{2019}', '`', '\u{2bc}'], "\u{2bb}")
+        // İ lowercases to i with a dot above
+        .replace('\u{307}', "");
+    if NO.contains(&first.as_str()) || NO_CJK.iter().any(|w| first.starts_with(w)) {
+        return Some(false);
     }
+    if YES.contains(&first.as_str()) || YES_CJK.iter().any(|w| first.starts_with(w)) {
+        return Some(true);
+    }
+    None
 }
 
 /// spoken prompts follow the stt language: the voice reads that language.
 /// notifications and logs stay English
 struct Phrases {
-    ru: bool,
+    /// `{}` is the tool
+    confirm: &'static str,
+    declined: &'static str,
+    failed: &'static str,
+    mic: &'static str,
 }
 
 impl Phrases {
     fn for_language(lang: &str) -> Self {
-        Phrases {
-            ru: lang.eq_ignore_ascii_case("ru") || lang.to_lowercase().starts_with("ru-"),
+        let p = |confirm, declined, failed, mic| Phrases {
+            confirm,
+            declined,
+            failed,
+            mic,
+        };
+        match crate::models::base_language(lang).as_str() {
+            "ru" => p(
+                "Нужно подтверждение: {}. Скажите «да» или «нет».",
+                "Хорошо, отменено.",
+                "Не получилось",
+                "микрофон недоступен",
+            ),
+            "uz" => p(
+                "Tasdiqlash kerak: {}. «Ha» yoki «yo\u{2bb}q» deng.",
+                "Yaxshi, bekor qilindi.",
+                "Bajarib bo\u{2bb}lmadi",
+                "mikrofon ishlamayapti",
+            ),
+            "kk" => p(
+                "Растау керек: {}. «Иә» немесе «жоқ» деңіз.",
+                "Жақсы, тоқтатылды.",
+                "Орындалмады",
+                "микрофон қолжетімсіз",
+            ),
+            "uk" => p(
+                "Потрібне підтвердження: {}. Скажіть «так» або «ні».",
+                "Добре, скасовано.",
+                "Не вдалося",
+                "мікрофон недоступний",
+            ),
+            "be" => p(
+                "Патрэбна пацвярджэнне: {}. Скажыце «так» або «не».",
+                "Добра, скасавана.",
+                "Не атрымалася",
+                "мікрафон недаступны",
+            ),
+            "tr" => p(
+                "Onay gerekiyor: {}. Evet ya da hayır deyin.",
+                "Tamam, iptal edildi.",
+                "Olmadı",
+                "mikrofon kullanılamıyor",
+            ),
+            "de" => p(
+                "Bestätigung nötig: {}. Sagen Sie Ja oder Nein.",
+                "In Ordnung, abgebrochen.",
+                "Das hat nicht geklappt",
+                "Mikrofon nicht verfügbar",
+            ),
+            "fr" => p(
+                "Confirmation nécessaire : {}. Dites oui ou non.",
+                "D\u{2019}accord, annulé.",
+                "Ça n\u{2019}a pas marché",
+                "microphone indisponible",
+            ),
+            "es" => p(
+                "Hace falta confirmar: {}. Diga sí o no.",
+                "De acuerdo, cancelado.",
+                "No ha funcionado",
+                "micrófono no disponible",
+            ),
+            "it" => p(
+                "Serve una conferma: {}. Dica sì o no.",
+                "Va bene, annullato.",
+                "Non ha funzionato",
+                "microfono non disponibile",
+            ),
+            "pt" => p(
+                "É preciso confirmar: {}. Diga sim ou não.",
+                "Tudo bem, cancelado.",
+                "Não deu certo",
+                "microfone indisponível",
+            ),
+            "pl" => p(
+                "Potrzebne potwierdzenie: {}. Powiedz tak lub nie.",
+                "Dobrze, anulowano.",
+                "Nie udało się",
+                "mikrofon niedostępny",
+            ),
+            "zh" => p(
+                "需要确认：{}。请说“是”或“不”。",
+                "好的，已取消。",
+                "没有成功",
+                "麦克风不可用",
+            ),
+            "ja" => p(
+                "確認が必要です：{}。「はい」か「いいえ」で答えてください。",
+                "わかりました、取り消しました。",
+                "うまくいきませんでした",
+                "マイクが使えません",
+            ),
+            "ko" => p(
+                "확인이 필요합니다: {}. 네 또는 아니요라고 말씀해 주세요.",
+                "네, 취소했습니다.",
+                "실패했습니다",
+                "마이크를 사용할 수 없습니다",
+            ),
+            _ => p(
+                "Confirmation needed: {}. Say yes or no.",
+                "Okay, cancelled.",
+                "That didn't work",
+                "microphone unavailable",
+            ),
         }
     }
 
     fn confirm(&self, tool: &str) -> String {
-        if self.ru {
-            format!("Нужно подтверждение: {tool}. Скажите «да» или «нет».")
-        } else {
-            format!("Confirmation needed: {tool}. Say yes or no.")
-        }
+        self.confirm.replace("{}", tool)
     }
 
     fn declined(&self) -> &'static str {
-        if self.ru {
-            "Хорошо, отменено."
-        } else {
-            "Okay, cancelled."
-        }
+        self.declined
     }
 
     fn failed(&self, m: &str) -> String {
-        if self.ru {
-            format!("Не получилось: {m}")
-        } else {
-            format!("That didn't work: {m}")
-        }
+        format!("{}: {m}", self.failed)
     }
 
     fn mic_unavailable(&self, err: &str) -> String {
-        if self.ru {
-            format!("Не получилось: микрофон недоступен ({err})")
-        } else {
-            format!("That didn't work: microphone unavailable ({err})")
-        }
+        format!("{}: {} ({err})", self.failed, self.mic)
     }
 }
 
@@ -712,9 +866,60 @@ mod tests {
     }
 
     #[test]
+    fn yes_no_in_other_languages() {
+        for y in [
+            "Ha.",
+            "Иә",
+            "Так!",
+            "Evet",
+            "Ja, bitte",
+            "Oui",
+            "Sí",
+            "Sì",
+            "Sim",
+            "Tak",
+        ] {
+            assert_eq!(yes_no(y), Some(true), "{y}");
+        }
+        for n in [
+            "Yo'q",
+            "Yo\u{2018}q.",
+            "Жоқ",
+            "Ні",
+            "Hayır",
+            "Nein",
+            "Non",
+            "Não",
+            "Nie",
+        ] {
+            assert_eq!(yes_no(n), Some(false), "{n}");
+        }
+        for (t, want) in [
+            ("是的。", true),
+            ("不是", false),
+            ("好的", true),
+            ("取消吧", false),
+        ] {
+            assert_eq!(yes_no(t), Some(want), "{t}");
+        }
+        for (t, want) in [
+            ("はい、お願いします", true),
+            ("いいえ。", false),
+            ("네", true),
+            ("아니요", false),
+        ] {
+            assert_eq!(yes_no(t), Some(want), "{t}");
+        }
+    }
+
+    #[test]
     fn prompts_follow_the_language() {
         assert!(Phrases::for_language("ru").declined().starts_with("Хорошо"));
-        assert!(Phrases::for_language("ru-RU").ru);
+        assert_eq!(
+            Phrases::for_language("ru-RU").confirm("x"),
+            "Нужно подтверждение: x. Скажите «да» или «нет»."
+        );
+        assert!(Phrases::for_language("de").confirm("x").contains("Ja"));
         assert_eq!(Phrases::for_language("en").declined(), "Okay, cancelled.");
     }
 }

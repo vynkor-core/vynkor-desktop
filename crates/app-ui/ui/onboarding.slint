@@ -1,12 +1,14 @@
 import { Theme } from "theme.slint";
 import { Look } from "look.slint";
-import { Btn, Pill, Hint, ErrorText, Field, Notice, Reveal } from "widgets.slint";
+import { Btn, Pill, Hint, ErrorText, Field, Notice, Reveal, Choice, SettingRow } from "widgets.slint";
+import { KeyField, Line, Option, RowSwitch } from "settings_screen.slint";
+import { SettingsState } from "settings_state.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Cookie, Logo } from "shell.slint";
 import { AccountState, AccountPanel } from "account.slint";
 
 export global OnboardingState {
-    // 0 welcome, 1 role, 2 pairing link, 3 AI, 4 test, 5 done, 6 base plugins
+    // 0 language, 1 role, 2 pairing link, 3 AI, 4 test, 5 done, 6 base plugins, 7 basic settings
     in property <int> step: 0;
     in property <string> progress;
     // 1-based position on the path and its length; 0 before the role is chosen
@@ -23,7 +25,16 @@ export global OnboardingState {
     in property <bool> restart-needed: false;
     // what the base install said
     in property <string> basics-note;
-    callback begin();
+    // the languages of speech, the one picked and what its models take
+    in property <[string]> languages;
+    in property <int> language: -1;
+    in property <string> language-note;
+    // the speech models on their way, on every later step
+    in property <string> voice-note;
+    in property <bool> voice-alert;
+    callback pick-language(int);
+    callback language-done();
+    callback prefs-done();
     callback install-basics();
     callback skip-basics();
     callback later();
@@ -141,6 +152,33 @@ component ModelRow inherits Rectangle {
     }
 }
 
+// one language of the grid
+component LanguageTile inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    border-radius: Look.r-chip;
+    background: root.selected ? Theme.primary : (ta.has-hover ? Theme.surface-container-highest : Theme.dark ? Theme.surface-container-high : Theme.surface);
+    animate background { duration: Look.anim; }
+    accessible-role: radio-button;
+    accessible-label: root.text;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+    Text {
+        width: parent.width - 12px;
+        text: root.text;
+        color: root.selected ? Theme.on-primary : Theme.on-surface;
+        font-size: Look.text-small + 1px;
+        font-weight: root.selected ? 600 : 500;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+}
+
 // where on the path the wizard is
 component StepDots inherits HorizontalLayout {
     in property <int> at;
@@ -224,6 +262,8 @@ export component OnboardingScreen inherits Rectangle {
     in-out property <string> model: OnboardingState.preset-model(0);
     in-out property <string> key;
     in-out property <string> link;
+    // the host to connect to is a server in Vynkor Cloud
+    in-out property <bool> cloud: false;
 
     property <bool> wide: root.width >= 900px;
     property <length> art-w: root.wide ? min(520px, root.width * 0.42) : 0px;
@@ -278,18 +318,43 @@ export component OnboardingScreen inherits Rectangle {
                         count: OnboardingState.step-count;
                     }
 
-                // ---- welcome
+                // ---- language
                 if OnboardingState.step == 0: Reveal {
                     spacing: 16px;
                     StepTitle { text: @tr("Welcome to Vynkor"); }
-                    Hint { text: @tr("Your assistant, running on your own computers. Setting it up takes a minute."); }
+                    Hint { text: @tr("Which language will you speak with the assistant?"); }
+                    grid := Rectangle {
+                        property <int> columns: self.width < 440px ? 3 : 4;
+                        property <length> cell: (self.width - 8px * (self.columns - 1)) / self.columns;
+                        height: ceil(OnboardingState.languages.length / self.columns) * 52px - 8px;
+                        for l[i] in OnboardingState.languages: LanguageTile {
+                            x: mod(i, grid.columns) * (grid.cell + 8px);
+                            y: floor(i / grid.columns) * 52px;
+                            width: grid.cell;
+                            height: 44px;
+                            text: l;
+                            selected: OnboardingState.language == i;
+                            clicked => { OnboardingState.pick-language(i); }
+                        }
+                    }
+                    Hint { text: OnboardingState.language-note; }
+                    SettingRow {
+                        label: @tr("Window language");
+                        Choice {
+                            labels: ["English", "Русский"];
+                            current: SettingsState.ui-russian ? 1 : 0;
+                            picked(i) => { SettingsState.set-ui-language(i == 1 ? "ru" : "en"); }
+                        }
+                    }
+                    if OnboardingState.error != "": Notice { raw: OnboardingState.error; }
                     HorizontalLayout {
                         spacing: 8px;
                         alignment: start;
                         Btn {
-                            text: @tr("Get started");
+                            text: @tr("Next");
                             filled: true;
-                            clicked => { OnboardingState.begin(); }
+                            enabled: !OnboardingState.busy && OnboardingState.language >= 0;
+                            clicked => { OnboardingState.language-done(); }
                         }
                         Btn {
                             text: @tr("Later");
@@ -298,30 +363,112 @@ export component OnboardingScreen inherits Rectangle {
                     }
                 }
 
+                // ---- basic settings
+                if OnboardingState.step == 7: Reveal {
+                    spacing: 14px;
+                    StepTitle { text: @tr("Make it yours"); }
+                    Hint { text: @tr("All of this is in Settings too."); }
+                    SettingRow {
+                        label: @tr("Theme");
+                        Choice {
+                            labels: [@tr("Berry"), @tr("Night")];
+                            current: Look.preset == "berry" ? 0 : Look.preset == "night" ? 1 : -1;
+                            picked(i) => { SettingsState.look-preset(i == 1 ? "night" : "berry"); }
+                        }
+                    }
+                    Line { }
+                    SettingRow {
+                        label: @tr("Mode");
+                        Choice {
+                            labels: [@tr("Light"), @tr("Dark"), @tr("As the system")];
+                            current: SettingsState.theme-mode == "light" ? 0 : SettingsState.theme-mode == "dark" ? 1 : 2;
+                            picked(i) => { SettingsState.set-mode(i == 0 ? "light" : i == 1 ? "dark" : "system"); }
+                        }
+                    }
+                    Line { }
+                    RowSwitch {
+                        label: @tr("Sounds");
+                        hint: @tr("When it starts listening, answers or fails");
+                        on: Look.sounds;
+                        toggled => { SettingsState.look-set("sounds", Look.sounds ? "false" : "true"); }
+                    }
+                    Line { }
+                    SettingRow {
+                        label: @tr("Push to talk");
+                        hint: @tr("Works in every program. Click the keys to change them.");
+                        KeyField { }
+                    }
+                    if SettingsState.hotkey-refused != "": ErrorText { text: SettingsState.hotkey-refused; }
+                    if SettingsState.hotkey-refused == "" && SettingsState.hotkey-alert: ErrorText { text: SettingsState.hotkey-status; }
+                    if OnboardingState.error != "": Notice { raw: OnboardingState.error; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Btn {
+                            text: @tr("Next");
+                            filled: true;
+                            enabled: !OnboardingState.busy;
+                            clicked => { OnboardingState.prefs-done(); }
+                        }
+                        Btn {
+                            text: @tr("Back");
+                            clicked => { OnboardingState.back(); }
+                        }
+                    }
+                }
+
                 // ---- role
                 if OnboardingState.step == 1: Reveal {
                     spacing: 16px;
-                    StepTitle { text: @tr("What is this computer for?"); }
+                    StepTitle { text: @tr("Is Vynkor already running somewhere?"); }
                     RoleCard {
-                        title: @tr("This computer is the host");
+                        title: @tr("No, set it up on this computer");
                         icon: @image-url("icons/computer.svg");
-                        body: @tr("It runs the assistant and your plugins. Your other devices connect to it.");
+                        body: @tr("The assistant and its plugins will run here. Phones and other computers can connect to it.");
                         clicked => { OnboardingState.choose-role("host"); }
                     }
                     RoleCard {
-                        title: @tr("Connect to a host");
+                        title: @tr("Yes, on another computer or my own server");
                         icon: @image-url("icons/link.svg");
-                        body: @tr("Use the assistant that already runs on another computer. You will need its pairing link.");
-                        clicked => { OnboardingState.choose-role("client"); }
+                        body: @tr("This computer connects to it. You will need a pairing link from there.");
+                        clicked => {
+                            root.cloud = false;
+                            OnboardingState.choose-role("client");
+                        }
+                    }
+                    if AccountState.configured: RoleCard {
+                        title: @tr("Yes, a server in Vynkor Cloud");
+                        icon: @image-url("icons/cloud.svg");
+                        body: @tr("This computer connects to the server you rent. The link is on its page.");
+                        clicked => {
+                            root.cloud = true;
+                            OnboardingState.choose-role("client");
+                        }
                     }
                     if OnboardingState.error != "": Notice { raw: OnboardingState.error; }
+                    HorizontalLayout {
+                        alignment: start;
+                        Btn {
+                            text: @tr("Back");
+                            clicked => { OnboardingState.back(); }
+                        }
+                    }
                 }
 
                 // ---- client: the pairing link
                 if OnboardingState.step == 2: Reveal {
                     spacing: 16px;
                     StepTitle { text: @tr("Paste the pairing link"); }
-                    Hint { text: @tr("On the host, open Devices, choose Pair a device and copy the link. It works once and expires in a few minutes."); }
+                    if !root.cloud: Hint { text: @tr("On the host, open Devices, choose Pair a device and copy the link. It works once and expires in a few minutes."); }
+                    if root.cloud: Hint { text: @tr("Open the page of your server, create a one-time link there and copy it."); }
+                    if root.cloud: HorizontalLayout {
+                        alignment: start;
+                        Btn {
+                            text: @tr("Open the server page");
+                            tonal: true;
+                            clicked => { AccountState.open-site("server"); }
+                        }
+                    }
                     Field {
                         text <=> root.link;
                         input-type: password;
@@ -377,25 +524,27 @@ export component OnboardingScreen inherits Rectangle {
                 // ---- host: the AI
                 if OnboardingState.step == 3: Reveal {
                     spacing: 12px;
-                    StepTitle { text: @tr("Choose the AI"); }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-                        if AccountState.configured: Pill {
-                            text: "Vynkor AI";
-                            selected: root.vynkor;
-                            clicked => { root.vynkor = true; }
-                        }
-                        Pill {
-                            text: @tr("Own key");
-                            selected: !root.vynkor && !root.local;
-                            clicked => { root.pick-local(false); }
-                        }
-                        Pill {
-                            text: @tr("Local (Ollama)");
-                            selected: !root.vynkor && root.local;
-                            clicked => { root.pick-local(true); }
-                        }
+                    StepTitle { text: @tr("What will the assistant think with?"); }
+                    if AccountState.configured: Option {
+                        icon: @image-url("icons/person.svg");
+                        title: @tr("Vynkor account");
+                        text: @tr("Sign in with Google in the browser. No keys to get, answers are paid with credits.");
+                        selected: root.vynkor;
+                        clicked => { root.vynkor = true; }
+                    }
+                    Option {
+                        icon: @image-url("icons/key.svg");
+                        title: @tr("Your own key");
+                        text: @tr("OpenAI, OpenRouter or a compatible service. You pay them directly.");
+                        selected: !root.vynkor && !root.local;
+                        clicked => { root.pick-local(false); }
+                    }
+                    Option {
+                        icon: @image-url("icons/computer.svg");
+                        title: @tr("Ollama on this computer");
+                        text: @tr("Free and private. Needs a strong computer.");
+                        selected: !root.vynkor && root.local;
+                        clicked => { root.pick-local(true); }
                     }
                     if root.vynkor: AccountPanel { wizard: true; working: OnboardingState.busy; }
                     if root.vynkor && AccountState.error == "" && OnboardingState.error != "": Notice { raw: OnboardingState.error; }
@@ -547,6 +696,10 @@ export component OnboardingScreen inherits Rectangle {
                         }
                     }
                 }
+
+                // the speech models come in while the person goes on
+                if OnboardingState.step != 0 && OnboardingState.voice-note != "" && !OnboardingState.voice-alert: Hint { text: OnboardingState.voice-note; }
+                if OnboardingState.step != 0 && OnboardingState.voice-note != "" && OnboardingState.voice-alert: ErrorText { text: OnboardingState.voice-note; }
                 }
             }
         }

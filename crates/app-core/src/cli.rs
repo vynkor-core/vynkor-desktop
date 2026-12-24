@@ -23,9 +23,9 @@ pub enum AppCmd {
     #[cfg(target_os = "macos")]
     #[command(hide = true)]
     MacStartHost,
-    #[cfg(target_os = "macos")]
+    /// the built-in plugin of a client, started by its kernel
     #[command(hide = true)]
-    MacDevicePlugin,
+    DevicePlugin,
     /// run the app (default)
     Run,
     /// show the app window (starts it if needed)

@@ -39,7 +39,7 @@ for an OpenAI-compatible service, or a local Ollama.
 - Your messages, with the context the assistant needs, go to the AI you chose.
   With Ollama on this computer they stay here.
 - Speech is recognised and spoken on this computer unless you set a speech
-  server in Settings. The speech models are downloaded on first use.
+  server in Settings. The speech models for your language are downloaded when you choose it.
 - The plugin store is read from `dl.vynkor.win`. Every plugin's signature is
   checked before it is installed.
 - Plugins you install talk to their own services, such as the weather one.

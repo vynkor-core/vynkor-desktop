@@ -106,7 +106,7 @@ async fn dispatch(app: AppCli) -> Result<()> {
                 return Ok(());
             }
             let socket = ctl::socket_path(&cfg.desktop)?;
-            let patch = serde_json::json!({"role":"host","onboarding":"basics"});
+            let patch = serde_json::json!({"role":"host","onboarding":"language"});
             let req = Request::SettingsSet {
                 patch: patch.clone(),
             };
@@ -119,10 +119,9 @@ async fn dispatch(app: AppCli) -> Result<()> {
             };
             report(&response)
         }
-        #[cfg(target_os = "macos")]
-        AppCmd::MacDevicePlugin => {
+        AppCmd::DevicePlugin => {
             use vynkor_sdk::Plugin;
-            app_core::mac_device::MacDevice.run().await?;
+            app_core::device::Device.run().await?;
             Ok(())
         }
         AppCmd::Open => {
@@ -608,6 +607,14 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
                 && cfg.kernel.jwt_secret.is_some()),
         "Open Vynkor.app to pair with a host or configure this Mac as a host."
     );
+    // a clean installation: nothing was there to load
+    #[cfg(not(target_os = "macos"))]
+    let cfg = if cfg.main_exists {
+        cfg
+    } else {
+        config::prepare_config(&cfg.path)?;
+        config::load(&cfg.path)?
+    };
     // before the kernel: a second app on the same socket must not start one
     let ctl_server = CtlServer::bind(&ctl::socket_path(&cfg.desktop)?)?;
     let mut kernel = match KernelHandle::start(&cfg).await {
@@ -757,7 +764,10 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
     let plugin_ids: Vec<String> = kcfg.plugins.iter().map(|p| p.id.clone()).collect();
     if let Some(w) = status::host_plugins_warning(role, &plugin_ids) {
         warn!("{w}");
-        platform.notify("Vynkor", &w, false);
+        // the first-run wizard is about to install them
+        if app_core::config::onboarding_step(&cfg) == "done" {
+            platform.notify("Vynkor", &w, false);
+        }
     }
     let host = status::bridge_host(&kcfg);
     let first = diagnose(
@@ -779,10 +789,10 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         state_tx,
     ));
     let block_link = link.clone();
+    let (voice_input, voice_input_rx) = watch::channel(app_core::config::voice_input(&cfg));
     let voice = voice::start(
-        &cfg.desktop.voice,
-        &kcfg,
-        kcfg.data_dir.join("desktop/models"),
+        voice_input_rx,
+        voice::models_root(&kcfg),
         link,
         platform.clone(),
     );
@@ -809,7 +819,8 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
     tokio::spawn(ptt::run(hotkey.events, voice.clone()));
     let setup = app_core::setup::Setup::new(&cfg)
         .with_plugins_reload(kernel.reload.clone())
-        .with_hotkey(trigger, hotkey.status);
+        .with_hotkey(trigger, hotkey.status)
+        .with_voice(voice_input);
     let updater = {
         let platform = platform.clone();
         std::sync::Arc::new(app_core::updates::Updater::new(

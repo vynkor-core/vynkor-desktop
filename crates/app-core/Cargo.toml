@@ -31,6 +31,7 @@ serde_json.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 base64 = "0.22"
 ring = "0.17.14"
+tempfile.workspace = true
 flate2 = "1"
 # Vynkor Relay: the connection out, and the one inside it that ends here
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
@@ -43,11 +44,7 @@ url = "2"
 # the plugin store: same registry, ledger and drop-ins as the `vynm` cli
 vynkor-manager = { git = "https://github.com/vynkor-core/vynkor-manager", rev = "428746c03ef7d219705d8ba02e400bcbe943a039" }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-tempfile.workspace = true
-
 [dev-dependencies]
-tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 axum = "0.8"
 axum-server = { version = "0.8", features = ["tls-rustls"] }

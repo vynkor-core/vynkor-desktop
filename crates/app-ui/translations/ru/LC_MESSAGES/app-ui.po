@@ -7,11 +7,17 @@ msgstr ""
 msgid "AI (category)"
 msgstr "ИИ"
 
+msgid "All of this is in Settings too."
+msgstr "Всё это есть и в настройках."
+
 msgid "Already in use: {}. Choose a different shortcut."
 msgstr "Уже занято: {}. Выберите другое сочетание."
 
 msgid "Another color"
 msgstr "Другой цвет"
+
+msgid "Another language downloads its own speech models"
+msgstr "Для другого языка скачаются свои модели речи"
 
 msgid "Another program uses this shortcut. Choose a different one."
 msgstr "Это сочетание занято другой программой. Выберите другое."
@@ -82,6 +88,9 @@ msgstr "Автоматизация"
 msgid "Back"
 msgstr "Назад"
 
+msgid "Belarusian, English, French, German, Italian, Polish, Russian, Spanish and Ukrainian are told apart. Choose a language to have it read out in its own voice."
+msgstr "Различаются английский, белорусский, испанский, итальянский, немецкий, польский, русский, украинский и французский. Чтобы ответы читал голос нужного языка, выберите язык."
+
 msgid "Berry"
 msgstr "Berry"
 
@@ -139,9 +148,6 @@ msgstr "Проверяю..."
 msgid "Choose a model"
 msgstr "Выберите модель"
 
-msgid "Choose the AI"
-msgstr "Выберите ИИ"
-
 msgid "Close"
 msgstr "Закрыть"
 
@@ -156,9 +162,6 @@ msgstr "Подключить"
 
 msgid "Connect a phone"
 msgstr "Подключить телефон"
-
-msgid "Connect to a host"
-msgstr "Подключиться к хосту"
 
 msgid "Connected"
 msgstr "Подключено"
@@ -256,6 +259,9 @@ msgstr "Док"
 msgid "Done"
 msgstr "Готово"
 
+msgid "Downloading the speech models: {}"
+msgstr "Скачиваю модели речи: {}"
+
 msgid "Earlier"
 msgstr "Раньше"
 
@@ -295,20 +301,17 @@ msgstr "Найти модели"
 msgid "Finish"
 msgstr "Готово"
 
-msgid "Free, private and works without internet. A Russian voice."
-msgstr "Бесплатно, приватно и без интернета. Голос русский."
+msgid "Free and private. Needs a strong computer."
+msgstr "Бесплатно и приватно. Нужен мощный компьютер."
 
-msgid "Free, private and works without internet. Understands Russian only."
-msgstr "Бесплатно, приватно и без интернета. Понимает только русский."
+msgid "Free, private and works without internet."
+msgstr "Бесплатно, приватно и без интернета."
 
 msgid "Free, private and works without internet. Uses your own model."
 msgstr "Бесплатно, приватно и без интернета. Работает на вашей модели."
 
 msgid "General"
 msgstr "Основные"
-
-msgid "Get started"
-msgstr "Начать"
 
 msgid "Good afternoon"
 msgstr "Добрый день"
@@ -397,6 +400,9 @@ msgstr "Ставлю..."
 msgid "Integrations (category)"
 msgstr "Интеграции"
 
+msgid "Is Vynkor already running somewhere?"
+msgstr "Vynkor уже где-то работает?"
+
 msgid "It answered: {}"
 msgstr "Ответ: {}"
 
@@ -405,9 +411,6 @@ msgstr "Оно исчезнет из списка и потеряет досту
 
 msgid "It is locked out at once, also if it is connected now. You can pair it again later."
 msgstr "Доступ закроется сразу, даже если оно сейчас подключено. Потом его можно привязать снова."
-
-msgid "It runs the assistant and your plugins. Your other devices connect to it."
-msgstr "На нём работают ассистент и ваши плагины. Остальные устройства подключаются к нему."
 
 msgid "It works"
 msgstr "Работает"
@@ -426,6 +429,9 @@ msgstr "Язык"
 
 msgid "Language and sounds"
 msgstr "Язык и звуки"
+
+msgid "Language of speech"
+msgstr "Язык речи"
 
 msgid "Large"
 msgstr "Крупный"
@@ -457,9 +463,6 @@ msgstr "Загружаю магазин…"
 msgid "Loading…"
 msgstr "Загрузка…"
 
-msgid "Local (Ollama)"
-msgstr "Локально (Ollama)"
-
 msgid "Look"
 msgstr "Вид"
 
@@ -468,6 +471,9 @@ msgstr "Изменение вида отменено: {}"
 
 msgid "Look changed: {}"
 msgstr "Вид изменён: {}"
+
+msgid "Make it yours"
+msgstr "Настройте под себя"
 
 msgid "Manage Vynkor itself"
 msgstr "Управлять самим Vynkor"
@@ -517,6 +523,9 @@ msgstr "Новая ссылка"
 msgid "New skills for the assistant"
 msgstr "Новые умения для ассистента"
 
+msgid "Next"
+msgstr "Дальше"
+
 msgid "Night"
 msgstr "Night"
 
@@ -544,6 +553,9 @@ msgstr "Плагинов пока нет. Добавьте их в магази�
 msgid "No plugins match. Try other words or another category."
 msgstr "Ничего не нашлось. Попробуйте другие слова или категорию."
 
+msgid "No, set it up on this computer"
+msgstr "Нет, поставить на этот компьютер"
+
 msgid "Normal"
 msgstr "Обычно"
 
@@ -562,6 +574,9 @@ msgstr "Не отправлено: {}"
 msgid "Not set"
 msgstr "Не задано"
 
+msgid "Not signed in"
+msgstr "Вход не выполнен"
+
 msgid "Nothing found"
 msgstr "Ничего не найдено"
 
@@ -573,6 +588,9 @@ msgstr "Копия без связи"
 
 msgid "Offline copy: new messages wait for the host"
 msgstr "Копия без связи: новые сообщения ждут хост"
+
+msgid "Ollama on this computer"
+msgstr "Ollama на этом компьютере"
 
 msgid "Ollama URL"
 msgstr "Адрес Ollama"
@@ -595,6 +613,12 @@ msgstr "В сети"
 msgid "Open Devices to check the connection"
 msgstr "Откройте «Устройства», чтобы проверить связь"
 
+msgid "Open the page of your server, create a one-time link there and copy it."
+msgstr "Откройте страницу сервера, создайте там одноразовую ссылку и скопируйте её."
+
+msgid "Open the server page"
+msgstr "Открыть страницу сервера"
+
 msgid "Open the vynkor app on the phone and scan this code. The link works once and expires in {}."
 msgstr "Откройте приложение vynkor на телефоне и отсканируйте код. Ссылка одноразовая и истечёт через {}."
 
@@ -603,6 +627,9 @@ msgstr "Для OpenAI нужен, для своего сервера не все
 
 msgid "OpenAI or your own server"
 msgstr "OpenAI или свой сервер"
+
+msgid "OpenAI, OpenRouter or a compatible service. You pay them directly."
+msgstr "OpenAI, OpenRouter или совместимый сервис. Платите им напрямую."
 
 msgid "Owner"
 msgstr "Владелец"
@@ -784,6 +811,9 @@ msgstr "Показывать уведомления"
 msgid "Sign in to Vynkor"
 msgstr "Войти в Vynkor"
 
+msgid "Sign in with Google in the browser. No keys to get, answers are paid with credits."
+msgstr "Вход через Google в браузере. Ключи не нужны, ответы оплачиваются кредитами."
+
 msgid "Size and shape"
 msgstr "Размер и форма"
 
@@ -825,6 +855,9 @@ msgstr "Говорю…"
 
 msgid "Speech"
 msgstr "Речь"
+
+msgid "Speech does not work now: {}"
+msgstr "Речь сейчас не работает: {}"
 
 msgid "Sphere"
 msgstr "Сфера"
@@ -883,8 +916,17 @@ msgstr "Размер текста"
 msgid "The assistant and its plugins run here. Phones and other computers connect to it."
 msgstr "Ассистент и плагины работают здесь. Телефоны и другие компьютеры подключаются сюда."
 
+msgid "The assistant and its plugins will run here. Phones and other computers can connect to it."
+msgstr "Ассистент и плагины будут работать здесь. Телефоны и другие компьютеры смогут подключаться."
+
 msgid "The desktop did not allow the shortcut"
 msgstr "система не разрешила это сочетание"
+
+msgid "The free speech models are already here."
+msgstr "Бесплатные модели речи уже скачаны."
+
+msgid "The free speech models are downloaded in the background: {} MB."
+msgstr "Бесплатные модели речи скачаются в фоне: {} МБ."
 
 msgid "The shortcut does not work: {}"
 msgstr "Сочетание не работает: {}"
@@ -925,6 +967,9 @@ msgstr "Магазин пуст."
 msgid "Theme"
 msgstr "Тема"
 
+msgid "There is no free voice for this language yet, so answers are shown, not spoken."
+msgstr "Бесплатного голоса для этого языка пока нет: ответы будут показаны, а не озвучены."
+
 msgid "Thinking"
 msgstr "Думаю"
 
@@ -934,11 +979,14 @@ msgstr "Думаю…"
 msgid "This computer"
 msgstr "Этот компьютер"
 
+msgid "This computer connects to it. You will need a pairing link from there."
+msgstr "Этот компьютер подключится к нему. Понадобится ссылка для привязки оттуда."
+
+msgid "This computer connects to the server you rent. The link is on its page."
+msgstr "Этот компьютер подключится к арендованному серверу. Ссылка есть на его странице."
+
 msgid "This computer is paired with the host. Restart Vynkor to connect."
 msgstr "Компьютер привязан к хосту. Перезапустите Vynkor, чтобы подключиться."
-
-msgid "This computer is the host"
-msgstr "Этот компьютер — хост"
 
 msgid "This desktop does not let apps set a shortcut. Bind a key to this command in its settings:"
 msgstr "Эта система не даёт приложениям задавать сочетания. Назначьте клавишу на эту команду в её настройках:"
@@ -979,14 +1027,14 @@ msgstr "Напишите или поговорите на главной"
 msgid "Understanding speech"
 msgstr "Распознавание речи"
 
-msgid "Understands many languages. Your recordings go to that server."
-msgstr "Понимает много языков. Записи голоса уходят на этот сервер."
-
 msgid "Undo"
 msgstr "Отменить"
 
 msgid "Undone: {}"
 msgstr "Отменено: {}"
+
+msgid "Unpacking the speech models…"
+msgstr "Распаковываю модели речи…"
 
 msgid "Unpacking voice models…"
 msgstr "Распаковываю голосовые модели…"
@@ -1002,9 +1050,6 @@ msgstr "Пользоваться сохранёнными ключами и па
 
 msgid "Use the AI"
 msgstr "Пользоваться ИИ"
-
-msgid "Use the assistant that already runs on another computer. You will need its pairing link."
-msgstr "Пользоваться ассистентом, который уже работает на другом компьютере. Понадобится его ссылка для привязки."
 
 msgid "User"
 msgstr "Пользователь"
@@ -1060,14 +1105,14 @@ msgstr "Жду «да» или «нет»"
 msgid "Welcome to Vynkor"
 msgstr "Добро пожаловать в Vynkor"
 
-msgid "What is this computer for?"
-msgstr "Для чего этот компьютер?"
-
 msgid "What it may do"
 msgstr "Права доступа"
 
 msgid "What the assistant can do right now. Turn one off to stop it."
 msgstr "Что ассистент умеет прямо сейчас. Выключите плагин, чтобы остановить его."
+
+msgid "What will the assistant think with?"
+msgstr "Чем ассистент будет думать?"
 
 msgid "What {} can do"
 msgstr "Что может {}"
@@ -1081,11 +1126,23 @@ msgstr "Когда начинает слушать, отвечает или чт
 msgid "Where the assistant runs"
 msgstr "Где работает ассистент"
 
+msgid "Which language will you speak with the assistant?"
+msgstr "На каком языке будете говорить с ассистентом?"
+
 msgid "Working…"
 msgstr "Работаю…"
 
 msgid "Works in every program. Click the keys to change them."
 msgstr "Работает в любой программе. Чтобы изменить, нажмите на клавиши."
+
+msgid "Window language"
+msgstr "Язык окна"
+
+msgid "Yes, a server in Vynkor Cloud"
+msgstr "Да, сервер в Vynkor Cloud"
+
+msgid "Yes, on another computer or my own server"
+msgstr "Да, на другом компьютере или своём сервере"
 
 msgid "Yesterday"
 msgstr "Вчера"
@@ -1095,9 +1152,6 @@ msgstr "Вы говорите"
 
 msgid "Your assistant, on your own computers."
 msgstr "Ваш ассистент на ваших компьютерах."
-
-msgid "Your assistant, running on your own computers. Setting it up takes a minute."
-msgstr "Ваш ассистент работает на ваших компьютерах. Настройка займёт минуту."
 
 msgid "downloading"
 msgstr "загрузка"
@@ -1135,11 +1189,20 @@ msgstr "работаю…"
 msgid "Your desktop uses: {}. Hold to talk, or tap to start and tap again to stop."
 msgstr "В системе задано: {}. Удерживайте, пока говорите. Или нажмите, чтобы начать, и ещё раз, чтобы закончить."
 
+msgid "Your own key"
+msgstr "Свой ключ"
+
 msgid "Your own server"
 msgstr "Свой сервер"
 
+msgid "Your recordings go to that server."
+msgstr "Записи уходят на этот сервер."
+
 msgid "{} cr."
 msgstr "{} кр."
+
+msgid "{} credits"
+msgstr "{} кредитов"
 
 msgid "{} d ago"
 msgstr "{} дн назад"
@@ -1176,9 +1239,6 @@ msgid_plural "{n} plugins: new skills for the assistant"
 msgstr[0] "{n} плагин: новые умения для ассистента"
 msgstr[1] "{n} плагина: новые умения для ассистента"
 msgstr[2] "{n} плагинов: новые умения для ассистента"
-
-msgid "Own key"
-msgstr "Свой ключ"
 
 msgid "Account"
 msgstr "Аккаунт"

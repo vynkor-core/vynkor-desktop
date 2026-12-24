@@ -69,18 +69,22 @@ pub fn normalize(pref: &str) -> &'static str {
     }
 }
 
+/// like `ru_RU.UTF-8`, or empty
+pub fn system_locale(env: impl Fn(&str) -> Option<String>) -> String {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(|k| env(k))
+        .find(|v| !v.is_empty())
+        .unwrap_or_default()
+}
+
 /// the language a saved choice means, given the locale variables
 pub fn resolve(pref: &str, env: impl Fn(&str) -> Option<String>) -> Lang {
     match normalize(pref) {
         "en" => Lang::En,
         "ru" => Lang::Ru,
         _ => {
-            let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
-                .iter()
-                .filter_map(|k| env(k))
-                .find(|v| !v.is_empty())
-                .unwrap_or_default();
-            if locale.starts_with("ru") {
+            if system_locale(env).starts_with("ru") {
                 Lang::Ru
             } else {
                 Lang::En

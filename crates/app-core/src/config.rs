@@ -33,7 +33,7 @@ pub struct DesktopConfig {
 
 pub use platform::trigger::DEFAULT as DEFAULT_HOTKEY;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VoiceConfig {
     #[serde(default)]
@@ -105,6 +105,9 @@ pub enum SttModelType {
     #[default]
     Transducer,
     Whisper,
+    #[serde(rename = "sense-voice")]
+    SenseVoice,
+    Omnilingual,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
@@ -113,9 +116,32 @@ pub enum TtsModelType {
     #[default]
     Piper,
     Kokoro,
+    Supertonic,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+impl SttModelType {
+    /// the worker's name for it
+    pub fn engine(self) -> &'static str {
+        match self {
+            SttModelType::Transducer => "transducer",
+            SttModelType::Whisper => "whisper",
+            SttModelType::SenseVoice => "sense-voice",
+            SttModelType::Omnilingual => "omnilingual",
+        }
+    }
+}
+
+impl TtsModelType {
+    pub fn engine(self) -> &'static str {
+        match self {
+            TtsModelType::Piper => "piper",
+            TtsModelType::Kokoro => "kokoro",
+            TtsModelType::Supertonic => "supertonic",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SttConfig {
     #[serde(default)]
@@ -123,6 +149,7 @@ pub struct SttConfig {
     /// set: use this dir and never download
     #[serde(default)]
     pub model_dir: Option<PathBuf>,
+    /// what is in `model_dir`
     #[serde(default)]
     pub model_type: SttModelType,
     #[serde(default = "default_language")]
@@ -181,7 +208,7 @@ fn default_language() -> String {
     "ru".into()
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct TtsConfig {
     #[serde(default)]
@@ -189,6 +216,7 @@ pub struct TtsConfig {
     /// set: use this dir and never download
     #[serde(default)]
     pub model_dir: Option<PathBuf>,
+    /// what is in `model_dir`
     #[serde(default)]
     pub model_type: TtsModelType,
     /// sherpa: `sid:N` for a multi-speaker model; openai: the voice name
@@ -235,16 +263,44 @@ pub struct LoadedConfig {
 
 /// no main config and no role chosen yet: nobody has set this app up
 pub fn first_run(cfg: &LoadedConfig) -> bool {
-    !cfg.main_exists && cfg.local.as_ref().and_then(|l| l.role).is_none()
+    let local = cfg.local.as_ref();
+    let asking = local
+        .and_then(|l| l.onboarding.as_deref())
+        .is_some_and(|step| ["language", "prefs", "role"].contains(&step));
+    (!cfg.main_exists || asking) && local.and_then(|l| l.role).is_none()
 }
 
-/// `role|pair|ai|test|done`: where the setup wizard stands. An install that has a
+/// one of [`local_settings::STEPS`]: where the setup wizard stands. An install that has a
 /// config of its own never sees it
 pub fn onboarding_step(cfg: &LoadedConfig) -> String {
     match cfg.local.as_ref().and_then(|l| l.onboarding.as_deref()) {
         Some(step) => step.to_string(),
-        None if first_run(cfg) => "role".into(),
+        None if first_run(cfg) => "language".into(),
         None => "done".into(),
+    }
+}
+
+/// what the voice runs with; None until the first-run wizard knows the language, so that
+/// no model is downloaded for the wrong one
+pub fn voice_input(cfg: &LoadedConfig) -> Option<VoiceInput> {
+    (onboarding_step(cfg) != "language").then(|| VoiceInput {
+        voice: cfg.desktop.voice.clone(),
+        kernel: cfg.kernel.clone(),
+    })
+}
+
+#[derive(Debug, Clone)]
+pub struct VoiceInput {
+    pub voice: VoiceConfig,
+    /// where the API keys of speech servers come from
+    pub kernel: vynkor::utils::config::Config,
+}
+
+impl VoiceInput {
+    /// whether the voice would run the same way with `other`
+    pub fn same(&self, other: &VoiceInput) -> bool {
+        let secrets = |v: &VoiceInput| v.kernel.plugins.iter().any(|p| p.id == "secrets");
+        self.voice == other.voice && secrets(self) == secrets(other)
     }
 }
 
@@ -331,7 +387,8 @@ pub fn load_with_local(path: &Path, local: Option<LocalSettings>) -> anyhow::Res
         }
     }
     #[cfg(target_os = "macos")]
-    apply_macos_paths(path, &mut kernel, desktop.role)?;
+    apply_macos_paths(path, &mut kernel)?;
+    add_device_plugin(&mut kernel, desktop.role)?;
 
     Ok(LoadedConfig {
         path: path.to_path_buf(),
@@ -343,15 +400,57 @@ pub fn load_with_local(path: &Path, local: Option<LocalSettings>) -> anyhow::Res
     })
 }
 
+/// what a clean installation starts with: the kernel refuses to run without a secret of its
+/// own. The first-run wizard is noted next to it, as the config file alone would mean that
+/// everything is set up
+#[cfg(not(target_os = "macos"))]
+pub fn prepare_config(path: &Path) -> anyhow::Result<()> {
+    if path.exists() {
+        return Ok(());
+    }
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let local = local_settings::local_path(path);
+    if !local.exists() {
+        let first = LocalSettings {
+            onboarding: Some("language".into()),
+            ..Default::default()
+        };
+        local_settings::save(&local, &first)?;
+    }
+    write_new(dir, path, &format!("jwt_secret: {}\n", new_secret()?))
+}
+
+fn new_secret() -> anyhow::Result<String> {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    use ring::rand::{SecureRandom, SystemRandom};
+    let mut secret = [0_u8; 32];
+    SystemRandom::new()
+        .fill(&mut secret)
+        .map_err(|_| anyhow::anyhow!("cannot create local authentication secret"))?;
+    Ok(URL_SAFE_NO_PAD.encode(secret))
+}
+
+/// private (0600) and never over a file that is there
+fn write_new(dir: &Path, path: &Path, text: &str) -> anyhow::Result<()> {
+    use std::io::Write;
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+    temp.write_all(text.as_bytes())?;
+    temp.as_file().sync_all()?;
+    match temp.persist_noclobber(path) {
+        Ok(_) => Ok(()),
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error.error.into()),
+    }
+}
+
 /// Seed authentication for a clean installation without replacing user files.
 #[cfg(target_os = "macos")]
 pub fn prepare_mac_config(path: &Path) -> anyhow::Result<()> {
-    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-    use ring::rand::{SecureRandom, SystemRandom};
-    use std::{
-        io::Write,
-        os::unix::fs::{DirBuilderExt, MetadataExt},
-    };
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 
     if path.exists() {
         return Ok(());
@@ -369,29 +468,18 @@ pub fn prepare_mac_config(path: &Path) -> anyhow::Result<()> {
         meta.is_dir() && meta.uid() == ipc_local::effective_uid() && meta.mode() & 0o022 == 0,
         "configuration directory must be privately writable"
     );
-    let mut secret = [0_u8; 32];
-    SystemRandom::new()
-        .fill(&mut secret)
-        .map_err(|_| anyhow::anyhow!("cannot create local authentication secret"))?;
-    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-    writeln!(
-        temp,
-        "jwt_secret: {}\nbind: 127.0.0.1\ndesktop:\n  role: client",
-        URL_SAFE_NO_PAD.encode(secret)
-    )?;
-    temp.as_file().sync_all()?;
-    match temp.persist_noclobber(path) {
-        Ok(_) => Ok(()),
-        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
-        Err(error) => Err(error.error.into()),
-    }
+    let secret = new_secret()?;
+    write_new(
+        dir,
+        path,
+        &format!("jwt_secret: {secret}\nbind: 127.0.0.1\ndesktop:\n  role: client\n"),
+    )
 }
 
 #[cfg(target_os = "macos")]
 fn apply_macos_paths(
     path: &Path,
     kernel: &mut vynkor::utils::config::Config,
-    role: AppRole,
 ) -> anyhow::Result<()> {
     let explicit: serde_yaml::Value = if path.exists() {
         serde_yaml::from_str(&std::fs::read_to_string(path)?)?
@@ -416,20 +504,33 @@ fn apply_macos_paths(
     if explicit.get("socket_path").is_none() {
         kernel.socket_path = runtime.join("vyn.sock").to_string_lossy().into_owned();
     }
-    if role == AppRole::Client {
-        kernel
-            .plugins
-            .retain(|plugin| plugin.id != crate::mac_device::ID);
-        kernel.plugins.push(vynkor::utils::config::PluginDef {
-            id: crate::mac_device::ID.into(),
-            binary: std::env::current_exe()?.to_string_lossy().into_owned(),
-            args: vec!["mac-device-plugin".into()],
-            restart: "on-failure".into(),
-            max_restarts: 5,
-            max_vmem_mb: Some(0),
-            ..Default::default()
-        });
+    Ok(())
+}
+
+/// the plugin a client brings itself: always on a Mac, elsewhere when it was paired with
+/// nothing else to share
+fn add_device_plugin(
+    kernel: &mut vynkor::utils::config::Config,
+    role: AppRole,
+) -> anyhow::Result<()> {
+    let id = crate::device::ID;
+    let mirrored = kernel
+        .bridge
+        .as_ref()
+        .is_some_and(|b| b.mirror.iter().any(|m| m == id));
+    if role != AppRole::Client || !(cfg!(target_os = "macos") || mirrored) {
+        return Ok(());
     }
+    kernel.plugins.retain(|plugin| plugin.id != id);
+    kernel.plugins.push(vynkor::utils::config::PluginDef {
+        id: id.into(),
+        binary: std::env::current_exe()?.to_string_lossy().into_owned(),
+        args: vec![crate::device::COMMAND.into()],
+        restart: "on-failure".into(),
+        max_restarts: 5,
+        max_vmem_mb: Some(0),
+        ..Default::default()
+    });
     Ok(())
 }
 
@@ -643,5 +744,5 @@ fn mac_first_run_config_is_private_and_keeps_existing_secret() {
         .kernel
         .plugins
         .iter()
-        .any(|p| p.id == crate::mac_device::ID));
+        .any(|p| p.id == crate::device::ID));
 }

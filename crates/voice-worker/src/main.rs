@@ -1,6 +1,6 @@
 //! one speech engine behind stdio, for the app's `voice::worker` client.
-//! `vynkor-voice-worker stt --dir <model dir> [--model-type transducer|whisper]`
-//! `vynkor-voice-worker tts --dir <model dir> [--model-type piper|kokoro] [--voice sid:N]`
+//! `vynkor-voice-worker stt --dir <model dir> [--model-type transducer|whisper|sense-voice|omnilingual]`
+//! `vynkor-voice-worker tts --dir <model dir> [--model-type piper|kokoro|supertonic] [--voice sid:N] [--language xx]`
 
 use std::fs::File;
 use std::path::PathBuf;
@@ -29,6 +29,8 @@ enum Cli {
         model_type: Tts,
         #[arg(long)]
         voice: Option<String>,
+        #[arg(long)]
+        language: Option<String>,
         #[arg(long, default_value_t = 2)]
         threads: i32,
     },
@@ -38,12 +40,15 @@ enum Cli {
 enum Stt {
     Transducer,
     Whisper,
+    SenseVoice,
+    Omnilingual,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Tts {
     Piper,
     Kokoro,
+    Supertonic,
 }
 
 fn main() -> ExitCode {
@@ -64,6 +69,8 @@ fn main() -> ExitCode {
             let t = match model_type {
                 Stt::Transducer => SttModelType::Transducer,
                 Stt::Whisper => SttModelType::Whisper,
+                Stt::SenseVoice => SttModelType::SenseVoice,
+                Stt::Omnilingual => SttModelType::Omnilingual,
             };
             serve_stt(&SherpaStt::new(dir, t, threads), std::io::stdin(), out)
         }
@@ -71,14 +78,16 @@ fn main() -> ExitCode {
             dir,
             model_type,
             voice,
+            language,
             threads,
         } => {
             let t = match model_type {
                 Tts::Piper => TtsModelType::Piper,
                 Tts::Kokoro => TtsModelType::Kokoro,
+                Tts::Supertonic => TtsModelType::Supertonic,
             };
             serve_tts(
-                &SherpaTts::new(dir, t, voice, threads),
+                &SherpaTts::new(dir, t, voice, language, threads),
                 std::io::stdin(),
                 out,
             )

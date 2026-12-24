@@ -22,4 +22,8 @@ pub trait TtsProvider: Send + Sync {
     /// returning false aborts
     fn synthesize(&self, text: &str, sink: &mut dyn FnMut(Pcm) -> bool) -> anyhow::Result<()>;
     fn unload(&self);
+    /// false: there is no voice, answers are shown instead
+    fn speaks(&self) -> bool {
+        true
+    }
 }

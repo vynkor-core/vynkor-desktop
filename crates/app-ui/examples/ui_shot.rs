@@ -56,7 +56,7 @@ struct Args {
     /// devices: open the pairing dialog at this stage (0 form, 1 code, 2 expired)
     #[arg(long)]
     pair: Option<i32>,
-    /// onboarding: the step to show (0 welcome, 1 role, 2 link, 3 AI, 4 test, 5 done, 6 basics)
+    /// onboarding: the step to show (0 language, 1 role, 2 link, 3 AI, 4 test, 5 done, 6 basics, 7 settings)
     #[arg(long, default_value_t = 0)]
     step: i32,
     /// show this raw error wherever a screen has one
@@ -336,6 +336,8 @@ fn sample_voice(w: &AppWindow, hotkey: &str, servers: bool) {
         speech_languages("ru").into_iter().map(|l| l.1).collect(),
     ));
     st.set_language_index(1);
+    st.set_ui_russian(app_ui::i18n::current() == app_ui::i18n::Lang::Ru);
+    st.set_voice_note(app_ui::i18n::tr("Another language downloads its own speech models").into());
     if servers {
         st.set_stt_provider("openai".into());
         st.set_tts_provider("openai".into());
@@ -841,15 +843,27 @@ fn main() -> Result<()> {
             w.set_onboarding_open(true);
             let st = w.global::<OnboardingState>();
             st.set_step(a.step);
-            // host path: welcome, role, basics, AI, test; client: welcome, role, link, done
+            let names = app_ui::settings::speech_languages("").into_iter().skip(1);
+            st.set_languages(list(names.map(|l| l.1.into()).collect()));
+            st.set_language(0);
+            st.set_language_note(
+                app_ui::i18n::trf(
+                    "The free speech models are downloaded in the background: {} MB.",
+                    &[&121],
+                )
+                .into(),
+            );
+            st.set_voice_note(
+                app_ui::i18n::trf("Downloading the speech models: {}", &[&"42%"]).into(),
+            );
+            // host path: language, settings, role, basics, AI, test; client: …, link, done
             let (at, of, role) = match a.step {
-                0 => (0, 0, ""),
-                1 => (0, 0, ""),
-                2 => (3, 4, "client"),
-                5 => (4, 4, "client"),
-                6 => (3, 5, "host"),
-                3 => (4, 5, "host"),
-                _ => (5, 5, "host"),
+                0 | 1 | 7 => (0, 0, ""),
+                2 => (4, 5, "client"),
+                5 => (5, 5, "client"),
+                6 => (4, 6, "host"),
+                3 => (5, 6, "host"),
+                _ => (6, 6, "host"),
             };
             st.set_step_at(at);
             st.set_step_count(of);
