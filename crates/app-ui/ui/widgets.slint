@@ -481,6 +481,7 @@ export component Snackbar inherits Rectangle {
     in property <string> text;
     in property <string> action;
     in property <bool> shown;
+    in property <image> icon: @image-url("icons/palette.svg");
     // how far from the bottom when shown
     in property <length> lift: 24px;
     callback act();
@@ -506,7 +507,7 @@ export component Snackbar inherits Rectangle {
             padding-right: 6px;
             spacing: 4px;
             Image {
-                source: @image-url("icons/palette.svg");
+                source: root.icon;
                 colorize: Theme.primary-container;
                 width: 20px;
                 height: 20px;

@@ -237,6 +237,16 @@ pub enum Request {
         #[serde(default)]
         wizard: bool,
     },
+    /// is there a newer version of the app, and how far is it
+    UpdateGet,
+    /// look for one now and download it
+    UpdateCheck,
+    /// install the downloaded version and restart
+    UpdateInstall,
+    /// look and download without being asked
+    UpdateAuto {
+        on: bool,
+    },
 }
 
 /// pushed by the app to a `Subscribe` connection; levels are 0..=1
@@ -410,6 +420,11 @@ pub enum Response {
     /// `{configured, server, signed_in, email, linking: {code, url} | null,
     /// me: <the server's /api/me> | null, error}`
     Account {
+        data: serde_json::Value,
+    },
+    /// `{state, version, percent, error, auto, can_install}`; `state` is
+    /// `unknown|checking|current|available|downloading|ready|installing|failed`
+    Update {
         data: serde_json::Value,
     },
     /// the store catalog; each item is

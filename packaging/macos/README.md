@@ -47,6 +47,10 @@ disk image from a browser does carry it: after dragging the app, run
 `xattr -dr com.apple.quarantine /Applications/Vynkor.app`. A Homebrew cask sets
 the mark too, and the official cask repository takes only notarized apps.
 
+An installed app updates itself from the next version on, see "Updates" in
+[docs/GUIDE.md](../../docs/GUIDE.md). It gets a new version once
+`packaging/publish-updates.sh` has signed it.
+
 ## Build and package on a Mac
 
 Extract the Desktop source on the Mac. Install Xcode Command Line Tools
@@ -153,5 +157,5 @@ actual hardware, including the downloaded voice models and linked Sherpa
 runtime. Native forwarding of remote task notifications to a separate
 macOS client remains open.
 
-Not available on a Mac: the update service, the Vynkor Relay connector with its
-"connect this phone?" question, and the plugin sandbox.
+Not available on a Mac: the Vynkor Relay connector with its "connect this
+phone?" question, and the plugin sandbox.

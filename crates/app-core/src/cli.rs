@@ -184,6 +184,11 @@ pub enum CtlCmd {
     Settings,
     /// stop cleanly and start again with the saved settings
     Restart,
+    /// the app's own updates: what is known, `check` for one, `install` it
+    Update {
+        #[arg(value_enum)]
+        action: Option<UpdateArg>,
+    },
     /// one question through the agent, to check the AI works
     AiTest,
     /// the plugin store: list or search the catalog, install, update, remove
@@ -355,6 +360,12 @@ impl KindArg {
 pub enum SecretCmd {
     /// store NAME; the value is read from stdin (hidden at a terminal)
     Set { name: String },
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateArg {
+    Check,
+    Install,
 }
 
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]

@@ -443,7 +443,11 @@ async fn handle(
             | Request::AccountSignOut
             | Request::AccountOpen { .. }
             | Request::AccountUsage { .. }
-            | Request::AccountUseAi { .. }),
+            | Request::AccountUseAi { .. }
+            | Request::UpdateGet
+            | Request::UpdateCheck
+            | Request::UpdateInstall
+            | Request::UpdateAuto { .. }),
         ) => match &setup {
             Some(s) => s.handle(&req, &voice).await,
             None => Response::Error {
@@ -665,6 +669,10 @@ pub fn render(r: &Response) -> (String, bool) {
             false,
         ),
         Response::Models { models } => (printable(&models.join("\n")), false),
+        Response::Update { data } => (
+            serde_json::to_string_pretty(data).unwrap_or_default(),
+            false,
+        ),
         Response::Account { data } => (
             serde_json::to_string_pretty(data).unwrap_or_default(),
             false,

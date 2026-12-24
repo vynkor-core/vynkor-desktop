@@ -27,4 +27,5 @@ pub mod store;
 pub mod theme_cmd;
 pub mod ui_events;
 pub mod ui_proc;
+pub mod updates;
 pub mod voice;

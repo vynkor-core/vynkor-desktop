@@ -261,6 +261,22 @@ export component AppWindow inherits Window {
         act => { root.snack-act(); }
         close => { root.snack-close(); }
     }
+    // a downloaded update; closing it leaves the button in Settings, About
+    property <string> update-put-off;
+    Snackbar {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        icon: @image-url("icons/info.svg");
+        text: @tr("Vynkor {} is ready", SettingsState.update-version);
+        action: @tr("Install and restart");
+        shown: SettingsState.update-state == "ready" && root.update-put-off != SettingsState.update-version
+            && !root.snack-shown && !(root.screen == 5 && root.settings-group == 4);
+        lift: root.nav == "dock" ? 96px : 24px;
+        act => { SettingsState.update-install(); }
+        close => { root.update-put-off = SettingsState.update-version; }
+    }
     if (root.approval-goal != "" || root.voice-goal != "") && !root.onboarding-open: Scrim {
         Rectangle {
             width: min(parent.width - 48px, 464px);
