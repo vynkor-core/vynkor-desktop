@@ -1,33 +1,73 @@
-import { Look, Big, Caption, Chip, Icon, Icons } from "vynkor";
+import { Look, Theme, Big, Label, Caption, Chip, Icon, Icons } from "vynkor";
 
-// weather now on a tonal card; the colors come from Card, so it reads
-// well on any card style and theme
+// weather now; `code` is the WMO code of the sky
 export component Block inherits Rectangle {
     in property <float> temp;
     in property <float> feels;
     in property <float> wind;
+    in property <string> unit;
+    in property <float> code;
+    in property <float> high;
+    in property <float> low;
     in property <bool> loading;
     in property <string> error;
+    in property <string> clear;
+    in property <string> cloudy;
+    in property <string> overcast;
+    in property <string> fog;
+    in property <string> rain;
+    in property <string> snow;
+    in property <string> storm;
+    in property <string> feels-like;
+    in property <string> wind-is;
+    in property <string> kmh;
+    in property <string> nothing;
+    property <bool> known: !root.loading && root.error == "";
+    property <string> sky: root.code < 1 ? root.clear
+        : root.code < 3 ? root.cloudy
+        : root.code < 45 ? root.overcast
+        : root.code < 50 ? root.fog
+        : root.code < 70 || (root.code >= 80 && root.code < 85) ? root.rain
+        : root.code < 90 ? root.snow : root.storm;
 
-    HorizontalLayout {
-        spacing: 14px;
-        VerticalLayout {
-            alignment: center;
-            Icon { source: Icons.cloud; width: 40px; height: 40px; }
+    VerticalLayout {
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 14px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: root.known && root.code < 1 ? Icons.light-mode : root.known && root.code >= 95 ? Icons.bolt : Icons.cloud;
+                    width: 40px;
+                    height: 40px;
+                }
+            }
+            Big {
+                text: root.known ? round(root.temp) + "°" : "–";
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Label {
+                    text: root.known ? root.sky : root.loading ? "…" : root.nothing;
+                    font-weight: 600;
+                    wrap: no-wrap;
+                    overflow: elide;
+                }
+                if root.known: Caption {
+                    text: root.feels-like + " " + round(root.feels) + "°";
+                    wrap: no-wrap;
+                    overflow: elide;
+                }
+            }
         }
-        VerticalLayout {
-            alignment: center;
-            spacing: 4px;
-            horizontal-stretch: 1;
-            Big { text: root.loading ? "…" : root.error != "" ? "–" : round(root.temp) + "°"; }
-            Caption {
-                text: root.error != "" ? "No weather right now" : "Feels like " + round(root.feels) + "°";
-            }
-            if root.error == "": HorizontalLayout {
-                alignment: start;
-                padding-top: 4px;
-                Chip { text: "Wind " + round(root.wind) + " km/h"; }
-            }
+        if root.known: HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            Chip { text: round(root.low) + "° … " + round(root.high) + "°"; }
+            Chip { text: root.wind-is + " " + round(root.wind) + " " + (root.unit == "km/h" ? root.kmh : root.unit); }
         }
     }
 }

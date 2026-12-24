@@ -1,4 +1,4 @@
-import { Look, Picture } from "vynkor";
+import { Look, Picture, Icon, Icons } from "vynkor";
 
 // one picture of the user's, filling the width with rounded corners
 export component Block inherits Rectangle {
@@ -9,6 +9,11 @@ export component Block inherits Rectangle {
             source: root.photo;
             height: 180px;
             border-radius: Look.r-card;
+            if root.photo.width == 0: Icon {
+                source: Icons.image;
+                width: 40px;
+                height: 40px;
+            }
         }
     }
 }

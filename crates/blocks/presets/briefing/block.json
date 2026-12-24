@@ -1,19 +1,78 @@
 {
-  "title": "Morning briefing",
+  "title": {
+    "en": "Briefing",
+    "ru": "Сводка"
+  },
   "sources": {
-    "weather": { "action": "weather_now", "every": "15m" },
-    "calendar": { "action": "event_upcoming", "params": { "limit": 3, "horizon_days": 1 }, "every": "5m" },
-    "tasks": { "action": "task_list", "params": { "status": "pending", "limit": 3 }, "every": "5m" }
+    "w": {
+      "action": "weather_now",
+      "every": "15m"
+    },
+    "e": {
+      "action": "event_upcoming",
+      "params": {
+        "limit": 3,
+        "horizon_days": 1
+      },
+      "every": "5m"
+    },
+    "t": {
+      "action": "task_list",
+      "params": {
+        "status": "pending",
+        "limit": 3
+      },
+      "every": "5m"
+    }
   },
   "fields": {
-    "weather-summary": { "from": "weather", "path": "/summary", "type": "text" },
+    "sky": {
+      "from": "w",
+      "path": "/summary",
+      "type": "text"
+    },
+    "temp": {
+      "from": "w",
+      "path": "/current/temperature_2m",
+      "type": "number"
+    },
     "events": {
-      "from": "calendar", "path": "/events", "type": "list",
-      "item": { "title": "/title", "at": { "path": "/start_ms", "time": "%H:%M" } }
+      "from": "e",
+      "path": "/events",
+      "type": "list",
+      "item": {
+        "title": "/title",
+        "at": {
+          "path": "/start_ms",
+          "time": "%H:%M"
+        }
+      }
     },
     "tasks": {
-      "from": "tasks", "path": "/tasks", "type": "list",
-      "item": { "title": "/title" }
+      "from": "t",
+      "path": "/tasks",
+      "type": "list",
+      "item": {
+        "title": "/title"
+      }
+    }
+  },
+  "texts": {
+    "events-name": {
+      "en": "Plans",
+      "ru": "Планы"
+    },
+    "tasks-name": {
+      "en": "Tasks",
+      "ru": "Задачи"
+    },
+    "free": {
+      "en": "Nothing planned for today",
+      "ru": "На сегодня ничего нет"
+    },
+    "done": {
+      "en": "Everything is done",
+      "ru": "Всё сделано"
     }
   }
 }

@@ -81,7 +81,7 @@ impl AccessModel {
                 let first = rows.first().map_or(-1, |r| r.mode);
                 let same = rows.iter().all(|r| r.mode == first);
                 let name = match id.as_str() {
-                    "desktop" => tr("This app: the look and the blocks"),
+                    "desktop" => tr("This app: the look and the widgets"),
                     _ => crate::store::plugin_copy(&id, &text(&g["name"]), "").0,
                 };
                 Group {
@@ -154,15 +154,16 @@ pub fn known_label(name: &str) -> Option<String> {
         "look_get" => "See how the app looks",
         "look_change" => "Change the theme and the look",
         "look_undo" => "Undo a change of the look",
-        "block_list" => "List the blocks on Home",
-        "block_get" => "Read a block",
-        "block_put" => "Make a block of its own",
-        "block_add" => "Put a ready-made block on Home",
-        "block_remove" => "Remove a block",
-        "block_refresh" => "Refresh the blocks",
-        "block_presets" => "See the ready-made blocks",
-        "block_sources" => "See what blocks can show",
-        "block_guide" => "Read how blocks are made",
+        "block_list" => "List the widgets on Home",
+        "block_get" => "Read a widget",
+        "block_put" => "Make a widget of its own",
+        "block_add" => "Put a ready-made widget on Home",
+        "block_remove" => "Remove a widget",
+        "block_refresh" => "Refresh the widgets",
+        "block_update" => "Update a widget to its new version",
+        "block_presets" => "See the ready-made widgets",
+        "block_sources" => "See what widgets can show",
+        "block_guide" => "Read how widgets are made",
         "sys_info" => "See how the computer is doing",
         "sys_battery" => "See the battery",
         "sys_procs" => "See the running programs",

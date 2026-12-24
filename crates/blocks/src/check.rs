@@ -182,6 +182,17 @@ pub fn compile(source: &str, spec: &BlockSpec) -> Result<ComponentDefinition, St
             Some(_) => {}
         }
     }
+    for name in spec.texts.keys() {
+        match has(name) {
+            None => problems.push(format!(
+                "text {name:?} needs `in property <string> {name};` in Block"
+            )),
+            Some(t) if t != ValueType::String => problems.push(format!(
+                "property {name:?} must be <string> to match block.json"
+            )),
+            Some(_) => {}
+        }
+    }
     for (name, t) in &props {
         if let Some((want, spelled)) = builtin_type(name) {
             if *t != want {

@@ -1,17 +1,53 @@
 {
-  "title": "Tasks",
-  "sources": {
-    "t": { "action": "task_list", "params": { "status": "pending", "limit": 5 }, "every": "5m" }
+  "title": {
+    "en": "Tasks",
+    "ru": "Задачи"
   },
-  "fields": {
-    "total": { "from": "t", "path": "/total", "type": "number" },
-    "tasks": {
-      "from": "t", "path": "/tasks", "type": "list",
-      "item": { "title": "/title", "due": { "path": "/due_ms", "time": "relative" } }
+  "sources": {
+    "t": {
+      "action": "task_list",
+      "params": {
+        "status": "pending",
+        "limit": 5
+      },
+      "every": "5m"
     }
   },
-  "buttons": {
-    "add": { "say": "Add a task" },
-    "refresh": { "refresh": true }
+  "fields": {
+    "total": {
+      "from": "t",
+      "path": "/total",
+      "type": "number"
+    },
+    "tasks": {
+      "from": "t",
+      "path": "/tasks",
+      "type": "list",
+      "item": {
+        "title": "/title",
+        "due": {
+          "path": "/due_ms",
+          "time": "relative"
+        }
+      }
+    }
+  },
+  "texts": {
+    "name": {
+      "en": "Tasks",
+      "ru": "Задачи"
+    },
+    "done": {
+      "en": "Everything is done",
+      "ru": "Всё сделано"
+    },
+    "more": {
+      "en": "More:",
+      "ru": "Ещё:"
+    },
+    "nothing": {
+      "en": "No answer from the tasks right now",
+      "ru": "Задачи сейчас недоступны"
+    }
   }
 }

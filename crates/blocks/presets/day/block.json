@@ -1,3 +1,20 @@
 {
-  "title": "The day so far"
+  "title": {
+    "en": "The day so far",
+    "ru": "День"
+  },
+  "texts": {
+    "left": {
+      "en": "left",
+      "ru": "осталось"
+    },
+    "hours": {
+      "en": "h",
+      "ru": "ч"
+    },
+    "minutes": {
+      "en": "min",
+      "ru": "мин"
+    }
+  }
 }

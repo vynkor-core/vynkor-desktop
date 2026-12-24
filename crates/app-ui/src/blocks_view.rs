@@ -35,6 +35,8 @@ pub struct SlotInfo {
     pub version: u64,
     /// the card style from block.json: plain, tonal, accent, outline or none
     pub card: String,
+    /// the plugin it needs, when that is not installed
+    pub missing: String,
 }
 
 type PressFn = Rc<dyn Fn(&str, &str)>;
@@ -53,6 +55,7 @@ struct View {
     title: String,
     spec: Option<BlockSpec>,
     broken: String,
+    missing: String,
     factory: ComponentFactory,
     live: Rc<RefCell<Live>>,
 }
@@ -303,11 +306,12 @@ pub fn restorable(history: &[theme::look_change::Entry]) -> Vec<String> {
 /// the built-in inputs at `now`
 pub fn builtins(now: chrono::DateTime<chrono::Local>, app: &AppBits) -> Vec<(&'static str, Value)> {
     use chrono::{Datelike, Timelike};
+    let lang = blocks::lang::current();
     let s = |x: String| Value::String(x.into());
     vec![
         ("now-time", s(now.format("%H:%M").to_string())),
-        ("now-date", s(format!("{} {}", now.day(), now.format("%B")))),
-        ("weekday", s(now.format("%A").to_string())),
+        ("now-date", s(format!("{} {}", now.day(), lang.month(&now)))),
+        ("weekday", s(lang.weekday(&now).into())),
         (
             "minute",
             Value::Number(f64::from(now.hour() * 60 + now.minute())),
@@ -426,6 +430,7 @@ impl BlockViews {
                             title: id,
                             spec: None,
                             broken: why,
+                            missing: String::new(),
                             factory: ComponentFactory::default(),
                             live,
                         },
@@ -451,6 +456,14 @@ impl BlockViews {
                             start.inputs.insert(name.clone(), Value::Image(img));
                         }
                     }
+                    start.inputs.extend(
+                        b.spec
+                            .texts
+                            .iter()
+                            .map(|(name, t)| (name.clone(), Value::String(t.as_str().into()))),
+                    );
+                    // code or texts changed: what it was waiting for did not
+                    let missing = self.views.remove(&b.id).map(|v| v.missing);
                     let live = Rc::new(RefCell::new(start));
                     let (broken, factory) = match built {
                         Ok(def) => (String::new(), self.factory(&b.id, def, live.clone())),
@@ -463,6 +476,7 @@ impl BlockViews {
                             title: b.spec.title.clone(),
                             spec: Some(b.spec),
                             broken,
+                            missing: missing.unwrap_or_default(),
                             factory,
                             live,
                         },
@@ -514,7 +528,15 @@ impl BlockViews {
             factory: v.factory.clone(),
             version: v.hash,
             card: v.live.borrow().card.name().to_string(),
+            missing: v.missing.clone(),
         })
+    }
+
+    /// the plugin block `id` waits for; empty: none
+    pub fn set_missing(&mut self, id: &str, plugin: &str) {
+        if let Some(v) = self.views.get_mut(id) {
+            v.missing = plugin.to_string();
+        }
     }
 
     /// the button `button` of block `id`, as its spec says
@@ -558,6 +580,26 @@ impl BlockViews {
     }
 }
 
+/// ready-made widgets as they look with their made-up data
+pub fn preview(views: &mut BlockViews, list: &[blocks::Preset]) {
+    views.sync(
+        list.iter()
+            .map(|p| {
+                let spec = p.parsed().map_err(|e| (p.name.clone(), e))?;
+                Ok(blocks::Block {
+                    id: p.name.clone(),
+                    slint: p.slint.clone(),
+                    spec,
+                })
+            })
+            .collect(),
+    );
+    for p in list {
+        let sample = p.sample(blocks::lang::current());
+        views.set_values(&p.name, sample, "", false);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -595,6 +637,7 @@ export component Block inherits Rectangle {
                 id: block.into(),
                 slint: slint.map(String::from),
                 spec: None,
+                origin: None,
             }),
         };
         // a: v1 created, then replaced → the newest change had a version before it

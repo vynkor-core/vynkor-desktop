@@ -1,13 +1,14 @@
-# Free blocks
+# Widgets
 
-A free block is a small card in the «Today» column of the home screen: the weather, the next
+A widget (a "block" in the code, the files and the assistant's actions) is a small card in the «Today» column of the home screen: the weather, the next
 events, music controls, a photo, anything the assistant can draw from plugin data. The app loads
 it while it runs (`slint-interpreter`), feeds it data, and keeps it in the app's colors, fonts and
 sizes. When the theme, dark mode, text size or corners change, the blocks change with them.
 
 There are three ways to get one:
 
-- **Settings → Home**: add a ready-made block with one click, remove one.
+- **Store → Widgets**: the ready-made ones as they look on home, added with one click.
+  Settings → Home lists yours.
 - **Ask the assistant**: "add the weather to home", "make a block with my tasks and how soon
   they are due", "put this photo on home". It writes the block, or starts from a preset and
   changes it.
@@ -19,7 +20,7 @@ the assistant» and `vynkor-desktop look undo` all work for blocks.
 `crates/blocks/GUIDE.md` is the full reference for writing blocks. The assistant reads it with
 `block_guide`. This page is the overview, with pictures.
 
-## Ready-made blocks
+## Ready-made widgets
 
 | | |
 |---|---|
@@ -36,8 +37,30 @@ In dark mode:
 | ![weather dark](img/blocks/weather-dark.png) | ![plans dark](img/blocks/plans-dark.png) |
 | ![now-playing dark](img/blocks/now-playing-dark.png) | ![tasks dark](img/blocks/tasks-dark.png) |
 
-Once added, a preset is an ordinary block in `~/.config/vynkor/blocks/<id>/`. Change it by hand
-or ask the assistant to change it. Their code is in `crates/blocks/presets/`.
+A widget whose plugin is not installed says so and offers to install it.
+
+### Your copy and the original
+
+Adding one makes a copy in `~/.config/vynkor/blocks/<id>/`. It is yours: change it by hand or ask
+the assistant. `origin.json` beside it remembers which original and version it came from.
+
+| Your copy | When the original gets a new version |
+|---|---|
+| not changed | it is replaced by itself; «Undo» brings the old one back, and then it stays |
+| changed | nothing happens to it. Settings → Home offers: let the assistant move your changes over, take the new one, or keep yours |
+
+### Where the originals come from
+
+They are in `crates/blocks/presets/<name>/` and come with the app: `block.slint` and `block.json`
+as below, and `widget.json` with the version, what it is in both languages, and made-up data for
+the preview. New ones and new versions can also come between releases: the app looks at
+`https://dl.vynkor.win/desktop/widgets.json` twice a day, unless updates are turned off. The file
+is signed with the update key (another purpose line than the list of updates), each widget goes
+through the same checks as any other, and a widget for a newer app waits (`min_app`). Without the
+internet the built-in ones stay.
+
+To change an original: edit it, run `scripts/widget-history.py`, which raises its version, and merge.
+`packaging/publish-widgets.sh` then offers it to every app.
 
 ## What a block is
 
@@ -55,56 +78,97 @@ Here is the `plans` preset whole, as an example:
 
 ```json
 {
-  "title": "Plans",
-  "sources": {
-    "e": { "action": "event_upcoming", "params": { "limit": 4, "horizon_days": 1 }, "every": "5m" }
+  "title": {
+    "en": "Plans",
+    "ru": "Планы"
   },
-  "fields": {
-    "next": { "from": "e", "path": "/events/0/title", "type": "text" },
-    "next-in": { "from": "e", "path": "/events/0/start_ms", "type": "time", "format": "relative" },
-    "events": {
-      "from": "e", "path": "/events", "type": "list",
-      "item": { "title": "/title", "at": { "path": "/start_ms", "time": "%H:%M" } }
+  "sources": {
+    "e": {
+      "action": "event_upcoming",
+      "params": {
+        "limit": 4,
+        "horizon_days": 1
+      },
+      "every": "5m"
     }
   },
-  "buttons": {
-    "plan": { "say": "What do I have today?" }
+  "fields": {
+    "next-in": {
+      "from": "e",
+      "path": "/events/0/start_ms",
+      "type": "time",
+      "format": "relative"
+    },
+    "events": {
+      "from": "e",
+      "path": "/events",
+      "type": "list",
+      "item": {
+        "title": "/title",
+        "at": {
+          "path": "/start_ms",
+          "time": "%H:%M"
+        }
+      }
+    }
+  },
+  "texts": {
+    "name": {
+      "en": "Plans",
+      "ru": "Планы"
+    },
+    "free": {
+      "en": "Nothing planned for today",
+      "ru": "На сегодня ничего нет"
+    },
+    "nothing": {
+      "en": "No answer from the calendar right now",
+      "ru": "Календарь сейчас недоступен"
+    }
   }
 }
 ```
 
 ```slint
-import { Look, Label, Caption, Chip, Divider, Icons, Btn } from "vynkor";
+import { Head, Icons, Label, Caption, Divider } from "vynkor";
 
+// the next events of the day: times come formatted from block.json
 export component Block inherits Rectangle {
-    in property <string> next;
     in property <string> next-in;
     in property <[{title: string, at: string}]> events;
     in property <bool> loading;
-    callback press(string);
+    in property <string> error;
+    in property <string> name;
+    in property <string> free;
+    in property <string> nothing;
 
     VerticalLayout {
         spacing: 10px;
-        HorizontalLayout {
-            spacing: 8px;
-            Label { text: "Plans"; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-            if root.next != "": Chip { text: root.next-in; strong: true; icon: Icons.schedule; }
+        Head {
+            icon: Icons.calendar-month;
+            text: root.name;
+            note: root.next-in;
         }
         if root.events.length == 0: Caption {
-            text: root.loading ? "Looking at the calendar…" : "Nothing planned for today";
+            text: root.loading ? "…" : root.error != "" ? root.nothing : root.free;
         }
         for e[i] in root.events: VerticalLayout {
-            spacing: 8px;
+            spacing: 10px;
             if i > 0: Divider { }
             HorizontalLayout {
                 spacing: 12px;
-                Caption { text: e.at; width: 44px; vertical-alignment: center; }
-                Label { text: e.title; wrap: no-wrap; overflow: elide; }
+                Caption {
+                    text: e.at;
+                    width: 44px;
+                    vertical-alignment: center;
+                }
+                Label {
+                    text: e.title;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
             }
-        }
-        HorizontalLayout {
-            alignment: start;
-            Btn { text: "Plan my day"; tonal: true; clicked => { root.press("plan"); } }
         }
     }
 }
@@ -112,7 +176,8 @@ export component Block inherits Rectangle {
 
 Every field in `block.json` is an `in property` of the same name. The calendar answers with
 `start_ms`, milliseconds since 1970, and the spec turns it into `10:00` for the list and
-`in 25 min` for the chip. The block itself never sees raw numbers.
+`in 25 min` for the note. The block itself never sees raw numbers. `texts` are its words in the
+window's language; `title` and a button's `say` may be given per language too.
 
 ## Fitting the theme and the background
 
@@ -227,6 +292,7 @@ A source is called at most once every 30 s this way, whatever asks.
 | `block_list` | none | blocks: id, title, place in «Today», whether it works and why not |
 | `block_get` | `id` | the block's code and spec |
 | `block_put` | `id`, `slint`, `spec`, `summary`, optional `position`, `files` | checks and compiles, then writes it and puts the card in «Today» |
+| `block_update` | `id`, optional `keep` | takes the new version of the original, or stays with the changed one |
 | `block_refresh` | optional `id` | fetches now |
 | `block_remove` | `id`, `summary` | removes the block and its card |
 
@@ -236,8 +302,8 @@ A mistake changes nothing. The error says `line:column: what is wrong`. When «T
 
 The app gives these actions to the agent by itself, and raises its `AGENT_PLUGIN_AI_MAX_TOKENS`
 to 4096 and `AGENT_PLUGIN_MAX_STEPS` to 20, which a block needs. Settings → Permissions turns
-them off. A ready-made block whose plugin is not installed is put on Home empty, and the reply
-says so (`missing_plugin`).
+them off. A widget whose plugin is not installed is put on Home with an **Install** button,
+and the reply says so (`missing_plugin`).
 A full reference config with every desktop action is in
 [`docs/config/agent.yaml`](config/agent.yaml).
 
@@ -260,7 +326,7 @@ only from `"vynkor"`. Both are checked when a block is written and again when it
 can't reach files, the network or other programs: a block sees only its inputs and can only
 call `press`. Buttons may run only the media actions above. Anything that changes data is a `say`
 button, so the assistant's usual confirmations apply. A block that doesn't compile or crashes
-while loading shows «Block "<title>" isn't working» with the reason, **Remove**, and, when there
+while loading shows «Widget "<title>" isn't working» with the reason, **Remove**, and, when there
 is an earlier version, **Bring back the previous one**.
 
 ## Building and pictures

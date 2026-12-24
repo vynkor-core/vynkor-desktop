@@ -1,17 +1,50 @@
 {
-  "title": "Plans",
-  "sources": {
-    "e": { "action": "event_upcoming", "params": { "limit": 4, "horizon_days": 1 }, "every": "5m" }
+  "title": {
+    "en": "Plans",
+    "ru": "Планы"
   },
-  "fields": {
-    "next": { "from": "e", "path": "/events/0/title", "type": "text" },
-    "next-in": { "from": "e", "path": "/events/0/start_ms", "type": "time", "format": "relative" },
-    "events": {
-      "from": "e", "path": "/events", "type": "list",
-      "item": { "title": "/title", "at": { "path": "/start_ms", "time": "%H:%M" } }
+  "sources": {
+    "e": {
+      "action": "event_upcoming",
+      "params": {
+        "limit": 4,
+        "horizon_days": 1
+      },
+      "every": "5m"
     }
   },
-  "buttons": {
-    "plan": { "say": "What do I have today?" }
+  "fields": {
+    "next-in": {
+      "from": "e",
+      "path": "/events/0/start_ms",
+      "type": "time",
+      "format": "relative"
+    },
+    "events": {
+      "from": "e",
+      "path": "/events",
+      "type": "list",
+      "item": {
+        "title": "/title",
+        "at": {
+          "path": "/start_ms",
+          "time": "%H:%M"
+        }
+      }
+    }
+  },
+  "texts": {
+    "name": {
+      "en": "Plans",
+      "ru": "Планы"
+    },
+    "free": {
+      "en": "Nothing planned for today",
+      "ru": "На сегодня ничего нет"
+    },
+    "nothing": {
+      "en": "No answer from the calendar right now",
+      "ru": "Календарь сейчас недоступен"
+    }
   }
 }

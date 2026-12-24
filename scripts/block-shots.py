@@ -8,10 +8,12 @@ block out and saves it to docs/img/blocks/. Needs Pillow and a built ui_shot:
     python3 scripts/block-shots.py [path/to/ui_shot]
 """
 
+import os
 import pathlib
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
 
@@ -61,13 +63,13 @@ def main():
     ui_shot = sys.argv[1] if len(sys.argv) > 1 else str(
         pathlib.Path.home() / ".cache/vd-target/debug/examples/ui_shot")
     OUT.mkdir(parents=True, exist_ok=True)
-    for p in PRESETS:
-        shot(ui_shot, OUT / f"{p}.png", p)
-    for p in DARK:
-        shot(ui_shot, OUT / f"{p}-dark.png", p, dark=True)
+    jobs = [(f"{p}.png", p, {}) for p in PRESETS]
+    jobs += [(f"{p}-dark.png", p, {"dark": True}) for p in DARK]
     for s in STYLES:
-        shot(ui_shot, OUT / f"card-{s}.png", "battery", card=s)
-        shot(ui_shot, OUT / f"card-{s}-dark.png", "battery", dark=True, card=s)
+        jobs.append((f"card-{s}.png", "battery", {"card": s}))
+        jobs.append((f"card-{s}-dark.png", "battery", {"dark": True, "card": s}))
+    with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 2)) as pool:
+        list(pool.map(lambda j: shot(ui_shot, OUT / j[0], j[1], **j[2]), jobs))
 
 
 if __name__ == "__main__":

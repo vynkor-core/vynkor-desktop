@@ -225,7 +225,9 @@ fn sample_store(w: &AppWindow, empty: bool, view: i32) {
         count: items.len() as i32,
     });
     st.set_groups(list(chips.collect()));
-    st.set_counts(list((0..3).map(|v| of(v).len() as i32).collect()));
+    st.set_counts(list(
+        (0..3).map(|v| of(v).len() as i32).chain([10]).collect(),
+    ));
     let sections = split.into_iter().map(|(key, items)| StoreSectionData {
         title: groups::title(key).into(),
         items: list(items),
@@ -585,32 +587,17 @@ const COVER_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="256" 
 
 const PHOTO_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F6B38F"/><stop offset="0.6" stop-color="#F7D9C4"/></linearGradient></defs><rect width="640" height="360" fill="url(#s)"/><circle cx="470" cy="150" r="42" fill="#FFF4E8"/><path d="M0 260 L120 170 L220 240 L340 140 L470 250 L560 200 L640 240 L640 360 L0 360 Z" fill="#7A6F9B"/><path d="M0 300 L160 230 L300 290 L440 240 L640 300 L640 360 L0 360 Z" fill="#4C4772"/></svg>"##;
 
-/// made-up answers for a preset, as the core would send them
+/// a preset's made-up data, with a cover for the player
 fn sample_values(name: &str, pics: &std::path::Path) -> serde_json::Value {
-    use serde_json::json;
-    match name {
-        "briefing" => json!({
-            "weather-summary": "Partly cloudy, 8 °C",
-            "events": [{"title":"Class","at":"09:00"},{"title":"Call with Ira","at":"16:30"}],
-            "tasks": [{"title":"Pick up a parcel"},{"title":"Send notes"}]
-        }),
-        "weather" => json!({"temp": 3.6, "feels": 0.4, "wind": 14}),
-        "plans" => json!({"next": "Call with Ira", "next-in": "in 25 min", "events": [
-            {"title": "Call with Ira about the trip", "at": "10:00"},
-            {"title": "Dentist", "at": "14:30"},
-            {"title": "Pick up the bike", "at": "18:00"}]}),
-        "now-playing" => json!({"song": "Clair de Lune", "artist": "Claude Debussy",
-            "state": "Playing", "cover": pics.join("cover.svg")}),
-        "tasks" => json!({"total": 3, "tasks": [
-            {"title": "Buy a gift for Ira", "due": "in 2 h"},
-            {"title": "Pay for the internet", "due": "in 1 day"},
-            {"title": "Book a table for Friday", "due": ""}]}),
-        "battery" => json!({"percent": 72, "state": "discharging"}),
-        "news" => json!({"articles": [
-            {"title": "Night trains return to the Alps this winter", "when": "2 h ago"},
-            {"title": "A new map of the ocean floor, in 3D", "when": "5 h ago"}]}),
-        _ => json!({}),
+    let c = blocks::Catalog::builtin();
+    let p = c.get(name);
+    let mut v = p
+        .map(|p| p.sample(blocks::lang::current()).clone())
+        .unwrap_or_default();
+    if name == "now-playing" {
+        v["cover"] = serde_json::json!(pics.join("cover.svg"));
     }
+    v
 }
 
 /// the named presets with made-up data on home; "broken" does not compile
@@ -627,16 +614,17 @@ fn sample_blocks(
     std::fs::write(pics.join("cover.svg"), COVER_SVG)?;
     std::fs::write(pics.join("photo.svg"), PHOTO_SVG)?;
     let read = |name: &str| -> Result<blocks::Block> {
-        let p = blocks::preset(name).with_context(|| format!("no preset {name}"))?;
+        let c = blocks::Catalog::builtin();
+        let p = c.get(name).with_context(|| format!("no preset {name}"))?;
         let spec = if p.needs_image {
-            blocks::presets::spec_with_image(p, "photo.svg")
+            p.spec_with_image("photo.svg")
         } else {
             p.spec.to_string()
         };
         Ok(blocks::Block {
             id: name.into(),
             spec: blocks::parse_spec(&spec).map_err(anyhow::Error::msg)?,
-            slint: p.slint.into(),
+            slint: p.slint.clone(),
         })
     };
     let mut list = Vec::new();
@@ -672,24 +660,58 @@ fn sample_blocks(
                 can_restore: true,
                 factory: s.factory,
                 card: s.card.into(),
+                missing: std::env::var("MISSING")
+                    .ok()
+                    .filter(|m| id == m)
+                    .unwrap_or_default()
+                    .into(),
             },
             None => BlockSlot::default(),
         })
         .collect();
     w.global::<Blocks>()
         .set_slots(ModelRc::new(VecModel::from(rows)));
-    let presets: Vec<BlockPreset> = blocks::PRESETS
+    let own: Vec<OwnBlock> = names
         .iter()
-        .filter(|p| !p.needs_image)
-        .map(|p| BlockPreset {
-            name: p.name.into(),
-            title: p.parsed_spec().title.into(),
-            about: p.about.into(),
+        .enumerate()
+        .filter_map(|(i, id)| Some((i, v.slot(id)?)))
+        .map(|(i, s)| OwnBlock {
+            id: s.id.into(),
+            title: s.title.into(),
+            newer: i == 1,
         })
         .collect();
     w.global::<Blocks>()
-        .set_presets(ModelRc::new(VecModel::from(presets)));
+        .set_own(ModelRc::new(VecModel::from(own)));
     Ok(v)
+}
+
+/// the Store's widgets
+fn sample_shelf(w: &AppWindow) -> app_ui::blocks_view::BlockViews {
+    let all: Vec<_> = blocks::builtin()
+        .iter()
+        .filter(|p| !p.needs_image)
+        .cloned()
+        .collect();
+    let mut v = app_ui::blocks_view::BlockViews::default();
+    app_ui::blocks_view::preview(&mut v, &all);
+    let rows: Vec<BlockPreset> = all
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| Some((i, p, v.slot(&p.name)?)))
+        .map(|(i, p, s)| BlockPreset {
+            name: p.name.as_str().into(),
+            title: p.title().into(),
+            about: p.about().into(),
+            on_home: if i == 1 { "weather".into() } else { "".into() },
+            ready: true,
+            factory: s.factory,
+            card: s.card.into(),
+        })
+        .collect();
+    w.global::<Blocks>()
+        .set_presets(ModelRc::new(VecModel::from(rows)));
+    v
 }
 
 /// the Account card through the real model, so the words are the app's
@@ -1028,7 +1050,8 @@ fn main() -> Result<()> {
         w.global::<SettingsState>()
             .set_look_changes(ModelRc::new(VecModel::from(rows)));
     }
-    if let Some(v) = &views {
+    let shelf = (a.store_view == 3).then(|| sample_shelf(&w));
+    for v in views.iter().chain(&shelf) {
         let t = chrono::TimeZone::with_ymd_and_hms(&chrono::Local, 2026, 12, 9, 18, 40, 0).unwrap();
         v.tick(t, &app_ui::blocks_view::AppBits::default());
     }

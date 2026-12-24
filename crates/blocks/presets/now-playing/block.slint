@@ -1,4 +1,4 @@
-import { Look, Card, Label, Caption, Picture, Icon, Icons, IconBtn } from "vynkor";
+import { Label, Caption, Picture, Icon, Icons, IconBtn } from "vynkor";
 
 // the playing track with its cover (a local file from the player) and
 // play controls, on the accent card
@@ -7,44 +7,61 @@ export component Block inherits Rectangle {
     in property <string> artist;
     in property <string> state;
     in property <image> cover;
+    in property <string> silence;
+    in property <string> hint;
     callback press(string);
 
     HorizontalLayout {
         spacing: 14px;
-        Rectangle {
-            width: 64px;
-            height: 64px;
-            Picture { width: 64px; height: 64px; source: root.cover; }
-            if root.cover.width == 0: Icon {
-                source: Icons.graphic-eq;
-                width: 28px;
-                height: 28px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 88px;
+                height: 88px;
+                Picture {
+                    width: 88px;
+                    height: 88px;
+                    source: root.cover;
+                }
+                if root.cover.width == 0: Icon {
+                    source: Icons.graphic-eq;
+                    width: 28px;
+                    height: 28px;
+                }
             }
         }
         VerticalLayout {
             alignment: center;
+            horizontal-stretch: 1;
             spacing: 2px;
             Label {
-                text: root.song != "" ? root.song : "Nothing playing";
+                text: root.song != "" ? root.song : root.silence;
                 font-weight: 600;
                 wrap: no-wrap;
                 overflow: elide;
             }
             Caption {
-                text: root.song != "" ? root.artist : "Start music in any player";
+                text: root.song != "" ? root.artist : root.hint;
                 wrap: no-wrap;
                 overflow: elide;
             }
-            HorizontalLayout {
+            if root.song != "": HorizontalLayout {
                 alignment: start;
+                padding-top: 4px;
                 spacing: 4px;
-                IconBtn { icon: Icons.skip-previous; clicked => { root.press("prev"); } }
+                IconBtn {
+                    icon: Icons.skip-previous;
+                    clicked => { root.press("prev"); }
+                }
                 IconBtn {
                     icon: root.state == "Playing" ? Icons.pause : Icons.play-arrow;
                     filled: true;
                     clicked => { root.press("toggle"); }
                 }
-                IconBtn { icon: Icons.skip-next; clicked => { root.press("next"); } }
+                IconBtn {
+                    icon: Icons.skip-next;
+                    clicked => { root.press("next"); }
+                }
             }
         }
     }

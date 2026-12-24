@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Look } from "look.slint";
 import { CookieOrb, SphereOrb } from "orb.slint";
-import { Blocks, BlockCard, BrokenBlockCard } from "blocks.slint";
+import { Blocks, BlockCard, BrokenBlockCard, MissingPluginCard } from "blocks.slint";
 
 component CardTitle inherits Text {
     font-family: Look.font-display;
@@ -159,11 +159,14 @@ component Today inherits VerticalLayout {
         color: Theme.on-surface;
     }
     for c[i] in root.cards: VerticalLayout {
-        if i < Blocks.slots.length && Blocks.slots[i].id != "" && Blocks.slots[i].broken == "": BlockCard {
+        if i < Blocks.slots.length && Blocks.slots[i].id != "" && Blocks.slots[i].broken == "" && Blocks.slots[i].missing == "": BlockCard {
             factory: Blocks.slots[i].factory;
             card: Blocks.slots[i].card;
         }
         if i < Blocks.slots.length && Blocks.slots[i].id != "" && Blocks.slots[i].broken != "": BrokenBlockCard {
+            slot: Blocks.slots[i];
+        }
+        if i < Blocks.slots.length && Blocks.slots[i].id != "" && Blocks.slots[i].broken == "" && Blocks.slots[i].missing != "": MissingPluginCard {
             slot: Blocks.slots[i];
         }
         if c == "suggest": SuggestCard {

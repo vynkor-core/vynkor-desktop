@@ -1,44 +1,48 @@
-import { Look, Big, Label, Caption, Icon, Icons, IconBtn, Btn } from "vynkor";
+import { Head, Icons, Label, Caption, Divider } from "vynkor";
 
 // open tasks with how soon each is due
 export component Block inherits Rectangle {
     in property <float> total;
     in property <[{title: string, due: string}]> tasks;
-    callback press(string);
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> name;
+    in property <string> done;
+    in property <string> more;
+    in property <string> nothing;
 
     VerticalLayout {
         spacing: 10px;
-        HorizontalLayout {
-            spacing: 10px;
-            Big { text: round(root.total); vertical-alignment: center; }
-            Caption {
-                text: root.total == 1 ? "task left" : "tasks left";
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-            IconBtn { icon: Icons.refresh; clicked => { root.press("refresh"); } }
+        Head {
+            icon: Icons.check-circle;
+            text: root.name;
+            note: root.total > 0 ? round(root.total) : "";
         }
-        for t in root.tasks: HorizontalLayout {
+        if root.tasks.length == 0: Caption {
+            text: root.loading ? "…" : root.error != "" ? root.nothing : root.done;
+        }
+        for t[i] in root.tasks: VerticalLayout {
             spacing: 10px;
-            VerticalLayout { alignment: center; Icon { source: Icons.check-circle; } }
-            Label {
-                text: t.title;
-                wrap: no-wrap;
-                overflow: elide;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-            Caption {
-                text: t.due;
-                wrap: no-wrap;
-                horizontal-stretch: 0;
-                horizontal-alignment: right;
-                vertical-alignment: center;
+            if i > 0: Divider { }
+            HorizontalLayout {
+                spacing: 12px;
+                Label {
+                    text: t.title;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                if t.due != "": Caption {
+                    text: t.due;
+                    wrap: no-wrap;
+                    horizontal-stretch: 0;
+                    vertical-alignment: center;
+                }
             }
         }
-        HorizontalLayout {
-            alignment: start;
-            Btn { text: "Add a task"; clicked => { root.press("add"); } }
+        if root.total > root.tasks.length && root.tasks.length > 0: Caption {
+            text: root.more + " " + (round(root.total) - root.tasks.length);
         }
     }
 }

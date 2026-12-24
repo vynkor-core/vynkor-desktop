@@ -1,15 +1,44 @@
 {
-  "title": "News",
+  "title": {
+    "en": "News",
+    "ru": "Новости"
+  },
   "sources": {
-    "r": { "action": "rss_articles", "params": { "unread_only": true, "limit": 4 }, "every": "30m" }
+    "r": {
+      "action": "rss_articles",
+      "params": {
+        "unread_only": true,
+        "limit": 4
+      },
+      "every": "30m"
+    }
   },
   "fields": {
     "articles": {
-      "from": "r", "path": "/articles", "type": "list",
-      "item": { "title": "/title", "when": { "path": "/published_ms", "time": "relative" } }
+      "from": "r",
+      "path": "/articles",
+      "type": "list",
+      "item": {
+        "title": "/title",
+        "when": {
+          "path": "/published_ms",
+          "time": "relative"
+        }
+      }
     }
   },
-  "buttons": {
-    "refresh": { "refresh": true }
+  "texts": {
+    "name": {
+      "en": "News",
+      "ru": "Новости"
+    },
+    "read": {
+      "en": "Nothing new",
+      "ru": "Нового ничего нет"
+    },
+    "nothing": {
+      "en": "No answer from the feeds right now",
+      "ru": "Ленты сейчас недоступны"
+    }
   }
 }

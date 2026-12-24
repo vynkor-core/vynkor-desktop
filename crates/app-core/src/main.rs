@@ -426,6 +426,7 @@ async fn run_blocks(
     hub: std::sync::Arc<UiHub>,
     samples: app_core::block_actions::Samples,
     refresher: app_core::block_poll::Refresher,
+    main_config: std::path::PathBuf,
 ) {
     use app_core::block_poll::tick;
     let files = refresher.files.clone();
@@ -438,12 +439,17 @@ async fn run_blocks(
             _ = every.tick() => {}
             _ = changed.notified() => {}
         }
-        for (id, inputs) in tick(&poller, &link, &files).await {
+        blocks::lang::follow(&files);
+        let installed = config::load(&main_config)
+            .map(|c| c.kernel.plugins.into_iter().map(|p| p.id).collect())
+            .unwrap_or_default();
+        for (id, inputs) in tick(&poller, &link, &files, &installed).await {
             hub.publish(ipc_local::Event::BlockData {
                 id,
                 values: inputs.values,
                 error: inputs.error,
                 loading: inputs.loading,
+                missing: inputs.missing,
             });
         }
         if let (Ok(p), Ok(mut s)) = (poller.lock(), samples.lock()) {
@@ -459,8 +465,9 @@ async fn run_blocks(
 async fn run_block(cmd: BlockCmd, path: &std::path::Path) -> Result<()> {
     use app_core::block_actions::{add, list_text, presets_text, show_text};
     let files = theme::look_change::Files::config();
+    blocks::lang::follow(&files);
     match cmd {
-        BlockCmd::Presets => print!("{}", presets_text()),
+        BlockCmd::Presets => print!("{}", presets_text(&files)),
         BlockCmd::Add {
             preset,
             id,
@@ -491,8 +498,13 @@ async fn run_block(cmd: BlockCmd, path: &std::path::Path) -> Result<()> {
         BlockCmd::List => print!("{}", list_text(&files)),
         BlockCmd::Show { id } => print!("{}", show_text(&files, &id).map_err(anyhow::Error::msg)?),
         BlockCmd::Rm { id } => {
-            let e = blocks::store::remove(&files, &id, "you", &format!("Removed block {id}"))
-                .map_err(anyhow::Error::msg)?;
+            let e = blocks::store::remove(
+                &files,
+                &id,
+                "you",
+                &app_core::block_actions::removed_text(&files, &id),
+            )
+            .map_err(anyhow::Error::msg)?;
             println!("{} (undo: vynkor-desktop look undo)", e.summary);
         }
     }
@@ -666,6 +678,7 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         hub.clone(),
         samples.clone(),
         refresher.clone(),
+        cfg.path.clone(),
     ));
     {
         let refresher = refresher.clone();
@@ -691,6 +704,7 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         let main_config = cfg.path.clone();
         link.on_action(move |action, params| {
             use app_core::look_actions::Notice;
+            blocks::lang::follow(&files);
             let (mut reply, notice) = if action.starts_with("block_") {
                 let samples = samples.clone();
                 let out = app_core::block_actions::handle(&files, action, params, &move |a| {
@@ -706,7 +720,7 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
             } else {
                 app_core::look_actions::handle(&files, action, params)?
             };
-            app_core::block_actions::note_plugins(action, params, &mut reply, &|id| {
+            app_core::block_actions::note_plugins(&files, action, params, &mut reply, &|id| {
                 config::load(&main_config)
                     .is_ok_and(|c| c.kernel.plugins.iter().any(|p| p.id == id))
             });
@@ -856,6 +870,21 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         ))
     };
     tokio::spawn(updater.clone().run());
+    {
+        let (hub, wake, updater) = (hub.clone(), refresher.wake.clone(), updater.clone());
+        tokio::spawn(app_core::widgets::run(
+            theme::look_change::Files::config(),
+            move || updater.auto(),
+            move |e| {
+                hub.publish(ipc_local::Event::Look {
+                    id: e.id,
+                    summary: e.summary,
+                    undone: false,
+                });
+                wake.notify_one();
+            },
+        ));
+    }
     let setup = std::sync::Arc::new(setup.with_updater(updater.clone()));
     let socket = ctl::socket_path(&cfg.desktop)?;
     let ui = std::sync::Arc::new(UiProcess::new(

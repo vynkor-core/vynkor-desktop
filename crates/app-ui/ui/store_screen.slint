@@ -1,6 +1,7 @@
 import { PluginIcon, PluginPage, GroupTitle, DetailSection, DetailText, Fact, PermissionList } from "plugin_parts.slint";
 import { Theme } from "theme.slint";
 import { Look } from "look.slint";
+import { WidgetShelf } from "blocks.slint";
 import { Btn, Hint, IconBtn, Notice, ScreenHeader, Scrim, Scroller, SearchField, Segments } from "widgets.slint";
 
 export struct StoreItemData {
@@ -41,7 +42,7 @@ export global StoreState {
     in property <[StoreGroup]> groups;
     in property <[string]> permissions;
     in property <string> group;
-    // 0 catalog, 1 installed, 2 updates
+    // 0 catalog, 1 installed, 2 updates, 3 widgets
     in-out property <int> view;
     // the size of each view
     in property <[int]> counts;
@@ -448,37 +449,37 @@ export component StoreScreen inherits Rectangle {
                 clicked => { StoreState.refresh(); }
             }
         }
-        if root.width >= 900px: HorizontalLayout {
+        if root.width >= 960px: HorizontalLayout {
             spacing: 12px;
             SearchField {
                 horizontal-stretch: 1;
-                hint: @tr("Search plugins");
+                hint: StoreState.view == 3 ? @tr("Search widgets") : @tr("Search plugins");
                 text <=> StoreState.query;
                 edited(q) => { StoreState.search(q); }
             }
             Segments {
-                width: 440px;
-                labels: [@tr("Catalog"), @tr("My plugins"), @tr("Updates")];
+                width: 540px;
+                labels: [@tr("Catalog"), @tr("My plugins"), @tr("Updates"), @tr("Widgets")];
                 counts: StoreState.counts;
                 current <=> StoreState.view;
                 picked(i) => { StoreState.pick-view(i); }
             }
         }
-        if root.width < 900px: VerticalLayout {
+        if root.width < 960px: VerticalLayout {
             spacing: 10px;
             SearchField {
-                hint: @tr("Search plugins");
+                hint: StoreState.view == 3 ? @tr("Search widgets") : @tr("Search plugins");
                 text <=> StoreState.query;
                 edited(q) => { StoreState.search(q); }
             }
             Segments {
-                labels: [@tr("Catalog"), @tr("My plugins"), @tr("Updates")];
+                labels: [@tr("Catalog"), @tr("My plugins"), @tr("Updates"), @tr("Widgets")];
                 counts: StoreState.counts;
                 current <=> StoreState.view;
                 picked(i) => { StoreState.pick-view(i); }
             }
         }
-        if StoreState.phase == 1 && StoreState.groups.length > 1: Flickable {
+        if StoreState.phase == 1 && StoreState.view != 3 && StoreState.groups.length > 1: Flickable {
             height: chips.preferred-height;
             content-width: chips.preferred-width;
             chips := HorizontalLayout {
@@ -499,15 +500,15 @@ export component StoreScreen inherits Rectangle {
             }
         }
         if StoreState.restart-needed: RestartNotice { }
-        if StoreState.error != "": Notice {
+        if StoreState.error != "" && StoreState.view != 3: Notice {
             expandable: false;
             title: StoreState.phase == 1 ? @tr("Plugin operation failed") : @tr("The store did not answer");
             raw: StoreState.error;
             action: @tr("Refresh");
             act => { StoreState.refresh(); }
         }
-        if StoreState.notice != "" && !StoreState.restart-needed: Hint { text: StoreState.notice; }
-        if StoreState.phase != 1: VerticalLayout {
+        if StoreState.notice != "" && StoreState.view != 3 && !StoreState.restart-needed: Hint { text: StoreState.notice; }
+        if StoreState.phase != 1 && StoreState.view != 3: VerticalLayout {
             vertical-stretch: 1;
             alignment: center;
             Hint {
@@ -515,7 +516,10 @@ export component StoreScreen inherits Rectangle {
                 horizontal-alignment: center;
             }
         }
-        if StoreState.phase == 1: Scroller {
+        if StoreState.view == 3: Scroller {
+            WidgetShelf { inner-width: root.width - 2 * root.inset; }
+        }
+        if StoreState.phase == 1 && StoreState.view != 3: Scroller {
             if StoreState.base-missing > 0 && StoreState.view == 0 && StoreState.group == "" && StoreState.query == "": BaseOffer { }
             if StoreState.sections.length == 0: Hint {
                 text: StoreState.query != "" ? @tr("Nothing matches. Try other words or another tab.")

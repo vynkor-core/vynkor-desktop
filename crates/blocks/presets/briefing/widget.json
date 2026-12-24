@@ -1,0 +1,47 @@
+{
+  "version": 2,
+  "about": {
+    "en": "The weather, the next events and open tasks in one card",
+    "ru": "Погода, ближайшие события и задачи в одной карточке"
+  },
+  "sample": {
+    "en": {
+      "temp": 3.6,
+      "events": [
+        {
+          "title": "Call with Ira about the trip",
+          "at": "10:00"
+        },
+        {
+          "title": "Dentist",
+          "at": "14:30"
+        }
+      ],
+      "tasks": [
+        {
+          "title": "Buy a gift for Ira"
+        }
+      ],
+      "sky": "Partly cloudy"
+    },
+    "ru": {
+      "temp": 3.6,
+      "events": [
+        {
+          "title": "Созвон с Ирой о поездке",
+          "at": "10:00"
+        },
+        {
+          "title": "Стоматолог",
+          "at": "14:30"
+        }
+      ],
+      "tasks": [
+        {
+          "title": "Купить подарок Ире"
+        }
+      ],
+      "sky": "Partly cloudy"
+    }
+  }
+}

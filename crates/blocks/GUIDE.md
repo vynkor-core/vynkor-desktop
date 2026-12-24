@@ -1,6 +1,7 @@
-# Writing free blocks for the Vynkor desktop app
+# Writing widgets for the Vynkor desktop app
 
-A free block is a small card in the «Today» column of the desktop app's home
+The user calls them widgets («виджеты»); say so too. In the action names and files they are
+"blocks". A widget is a small card in the «Today» column of the desktop app's home
 screen. You write it: a Slint component (`slint`) and a JSON spec (`spec`) that
 says what data it reads and what its buttons do. Every change goes into the
 look history, so the user can undo it with one click. Read this once, then use
@@ -8,12 +9,16 @@ look history, so the user can undo it with one click. Read this once, then use
 
 ## The quickest way: a preset
 
-`block_presets` lists ready-made blocks, `block_add {"preset": "weather"}` puts
-one on home. Presets: clock, day, weather, plans, now-playing, tasks, battery,
-news, shortcuts, photo (`"image": "/abs/path.png"` required). After adding, a
-preset is an ordinary block: `block_get` it and `block_put` a changed copy when
-the user wants something a little different. Prefer this over writing from
-nothing.
+`block_presets` lists ready-made widgets, `block_add {"preset": "weather"}` puts
+a copy of one on home; photo needs `"image": "/abs/path.png"`. The copy is the
+user's: `block_get` it and `block_put` a changed one when the user wants
+something a little different. Prefer this over writing from nothing.
+
+A copy nobody changed follows new versions of its original by itself. A changed
+one is left alone; `block_list` then says `original.new_version`. To update it and
+keep the changes: `block_get` gives the user's code and `new_version`; move the
+changes into the new code, `block_put` it, then `block_update {id, keep: true}`.
+`block_update {id}` takes the new version and drops the changes.
 
 ## The workflow
 
@@ -119,6 +124,8 @@ background's text color, so text still reads.
   accent.
 - `Progress { value: 0.0..1.0; }`: a bar.
 - `Divider { }`: a thin line between rows.
+- `Head { icon: Icons.<name>; text; note; }`: the first row of a widget, what it
+  is and a quiet note at the right (a count, a time). Every ready-made list has it.
 - `Picture { source; fit; }`: a picture with rounded corners, `cover` by
   default, 140 px high unless you set `height`.
 - `Icon { source: Icons.<name>; }`: 20 px, tinted `Card.ink-soft`;
@@ -150,6 +157,7 @@ background's text color, so text still reads.
                  "item": { "title": "/title", "at": { "path": "/start_ms", "time": "%H:%M" } } }
   },
   "images": { "logo": "logo.png" },
+  "texts": { "empty": { "en": "Nothing planned", "ru": "Ничего нет" } },
   "buttons": {
     "plan":    { "say": "What do I have today?" },
     "read":    { "say": "Read me my plans", "speak": true },
@@ -160,7 +168,10 @@ background's text color, so text still reads.
 }
 ```
 
-- `title`: 1 to 60 characters, shown when the block breaks.
+- `title`: 1 to 60 characters, shown in Settings and when the block breaks.
+- `texts` (optional): name → a text, or one per language; the block gets the one for
+  the window's language as `in property <string>`. `title` and `say` may be given per
+  language the same way. For the user's own widget plain texts in their language do.
 - `sources`: name → a read-only plugin action from `block_sources`, its
   params, and how often (`"5m"`, `"2h"`; at least 1 minute, weather at least
   10). Blocks that read the same action with the same params share one call.

@@ -36,7 +36,7 @@ All keys are optional; missing keys come from the preset.
 | `nav` | `auto`, `drawer`, `rail`, `dock` | side drawer, icon rail or a floating dock at the bottom; `auto` is a drawer on wide windows and a rail on narrow ones |
 | `home.layout` | `split`, `center` | orb on the left with the «Today» column, or orb in the middle |
 | `home.today` | `right`, `left`, `hidden` | where the «Today» column goes |
-| `home.cards` | list of `suggest`, `reply`, `last_chat`, `link`, `block:<id>` | which «Today» cards show, in order; `block:<id>` is a free block ([BLOCKS.md](BLOCKS.md)) |
+| `home.cards` | list of `suggest`, `reply`, `last_chat`, `link`, `block:<id>` | which «Today» cards show, in order; `block:<id>` is a widget ([BLOCKS.md](BLOCKS.md)) |
 | `orb` | `cookie`, `sphere` | the scalloped orb with a mic button, or a glowing sphere with rings |
 | `animations` | `true`, `false` | motion: screens and dialogs rise into place, new chat messages slide in, the navigation pill slides, the thinking dots pulse, the orb breathes |
 | `sounds` | `true`, `false` | short sounds: listening starts and stops, a message sent, an answer, an error, a device paired or a plugin installed |
@@ -96,7 +96,7 @@ Example `look_change`:
 - The app gives these actions to the agent by itself; Settings → Permissions turns them off or
   makes the assistant ask first.
 - Changes made in Settings or with `look set` are not in the history.
-- Free blocks, pieces of interface the assistant writes for «Today», have their own actions:
+- Widgets, pieces of interface the assistant writes for «Today», have their own actions:
   see [BLOCKS.md](BLOCKS.md). Their changes share this history and «Undo».
 
 ## Errors

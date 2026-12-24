@@ -1,11 +1,42 @@
 {
-  "title": "Battery",
-  "card": "outline",
+  "title": {
+    "en": "Battery",
+    "ru": "Батарея"
+  },
   "sources": {
-    "b": { "action": "sys_battery", "every": "2m" }
+    "b": {
+      "action": "sys_battery",
+      "every": "2m"
+    }
   },
   "fields": {
-    "percent": { "from": "b", "path": "/percent", "type": "number" },
-    "state": { "from": "b", "path": "/state", "type": "text" }
+    "percent": {
+      "from": "b",
+      "path": "/percent",
+      "type": "number"
+    },
+    "state": {
+      "from": "b",
+      "path": "/state",
+      "type": "text"
+    }
+  },
+  "texts": {
+    "name": {
+      "en": "Battery",
+      "ru": "Батарея"
+    },
+    "charging": {
+      "en": "Charging",
+      "ru": "Заряжается"
+    },
+    "full": {
+      "en": "Full",
+      "ru": "Заряжена"
+    },
+    "absent": {
+      "en": "No battery here",
+      "ru": "Батареи нет"
+    }
   }
 }

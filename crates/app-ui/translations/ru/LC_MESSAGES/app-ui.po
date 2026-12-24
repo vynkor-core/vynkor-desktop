@@ -94,14 +94,14 @@ msgstr "Различаются английский, белорусский, и�
 msgid "Berry"
 msgstr "Berry"
 
-msgid "Block “{}” isn't working"
-msgstr "Блок «{}» не работает"
+msgid "Widget “{}” isn't working"
+msgstr "Виджет «{}» не работает"
 
-msgid "Blocks"
-msgstr "Блоки"
+msgid "Widgets"
+msgstr "Виджеты"
 
-msgid "Blocks live in the Today column, which is hidden now."
-msgstr "Блоки живут в колонке «Сегодня», а она сейчас скрыта."
+msgid "Widgets live in the Today column, which is hidden now."
+msgstr "Виджеты живут в колонке «Сегодня», а она сейчас скрыта."
 
 msgid "Bottom"
 msgstr "Снизу"
@@ -694,8 +694,8 @@ msgstr "Читать домашнюю папку"
 msgid "Reading answers out"
 msgstr "Озвучка ответов"
 
-msgid "Ready-made blocks"
-msgstr "Готовые блоки"
+msgid "Search widgets"
+msgstr "Поиск виджетов"
 
 msgid "Reconnect"
 msgstr "Переподключить"
@@ -826,8 +826,8 @@ msgstr "Пока пропустить"
 msgid "Small"
 msgstr "Мелкий"
 
-msgid "Small cards in the Today column. Add one here, or ask the assistant for your own: “a block with my tasks and the weather”."
-msgstr "Небольшие карточки в колонке «Сегодня». Добавьте готовую или попросите ассистента сделать свою: «блок с моими задачами и погодой»."
+msgid "Small cards in the Today column. Take a ready-made one, or ask the assistant for your own: “a widget with my tasks and the weather”."
+msgstr "Небольшие карточки в колонке «Сегодня». Возьмите готовый или попросите ассистента сделать свой: «виджет с моими задачами и погодой»."
 
 msgid "Smart home (category)"
 msgstr "Умный дом"
@@ -886,8 +886,8 @@ msgstr "Магазин"
 msgid "Stream audio (microphone or speakers)"
 msgstr "Передавать звук (микрофон или динамики)"
 
-msgid "Suggestions, the last chat and your blocks"
-msgstr "Подсказки, последний чат и ваши блоки"
+msgid "Suggestions, the last chat and your widgets"
+msgstr "Подсказки, последний чат и ваши виджеты"
 
 msgid "System"
 msgstr "Системный"
@@ -2131,32 +2131,32 @@ msgstr "Менять тему и оформление"
 msgid "Undo a change of the look"
 msgstr "Отменять смену оформления"
 
-msgid "List the blocks on Home"
-msgstr "Смотреть блоки на главном экране"
+msgid "List the widgets on Home"
+msgstr "Смотреть виджеты на главном экране"
 
-msgid "Read a block"
-msgstr "Читать блок"
+msgid "Read a widget"
+msgstr "Читать виджет"
 
-msgid "Make a block of its own"
-msgstr "Делать свой блок"
+msgid "Make a widget of its own"
+msgstr "Делать свой виджет"
 
-msgid "Put a ready-made block on Home"
-msgstr "Ставить готовый блок на главный экран"
+msgid "Put a ready-made widget on Home"
+msgstr "Ставить готовый виджет на главный экран"
 
-msgid "Remove a block"
-msgstr "Удалять блок"
+msgid "Remove a widget"
+msgstr "Удалять виджет"
 
-msgid "Refresh the blocks"
-msgstr "Обновлять блоки"
+msgid "Refresh the widgets"
+msgstr "Обновлять данные виджетов"
 
-msgid "See the ready-made blocks"
-msgstr "Смотреть готовые блоки"
+msgid "See the ready-made widgets"
+msgstr "Смотреть готовые виджеты"
 
-msgid "See what blocks can show"
-msgstr "Смотреть, что умеют показывать блоки"
+msgid "See what widgets can show"
+msgstr "Смотреть, что умеют показывать виджеты"
 
-msgid "Read how blocks are made"
-msgstr "Читать, как делать блоки"
+msgid "Read how widgets are made"
+msgstr "Читать, как делать виджеты"
 
 msgid "See how the computer is doing"
 msgstr "Смотреть состояние компьютера"
@@ -2191,8 +2191,8 @@ msgstr "Смотреть погоду"
 msgid "See the forecast"
 msgstr "Смотреть прогноз"
 
-msgid "This app: the look and the blocks"
-msgstr "Это приложение: оформление и блоки"
+msgid "This app: the look and the widgets"
+msgstr "Это приложение: оформление и виджеты"
 
 msgid "allowed: {}"
 msgstr "разрешено: {}"
@@ -2250,3 +2250,33 @@ msgstr "Можно говорить без нажатий. Если молчат
 
 msgid "Off"
 msgstr "Выкл"
+
+msgid "Update a widget to its new version"
+msgstr "Обновлять виджет до новой версии"
+
+msgid "Needs the “{}” plugin"
+msgstr "Нужен плагин «{}»"
+
+msgid "Small cards for the Today column on Home. Want something else, or a photo? Ask the assistant: “make a widget with my tasks and the weather”."
+msgstr "Небольшие карточки для колонки «Сегодня» на главном экране. Нужно другое или фото? Попросите ассистента: «сделай виджет с моими задачами и погодой»."
+
+msgid "The widget was not changed"
+msgstr "Не получилось изменить виджет"
+
+msgid "The original has a new version. Taking it drops your changes; the assistant can move them over."
+msgstr "У оригинала новая версия. Если взять её, ваши правки пропадут; ассистент может их перенести."
+
+msgid "Move my changes"
+msgstr "Перенести правки"
+
+msgid "Take the new one"
+msgstr "Взять новую"
+
+msgid "Keep mine"
+msgstr "Оставить мою"
+
+msgid "Choose widgets"
+msgstr "Выбрать виджеты"
+
+msgid "Update the widget “{}” (block {}) to its new version and keep my changes"
+msgstr "Обнови виджет «{}» (блок {}) до новой версии и сохрани мои правки"

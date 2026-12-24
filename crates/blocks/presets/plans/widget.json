@@ -1,0 +1,43 @@
+{
+  "version": 2,
+  "about": {
+    "en": "The next events of the day",
+    "ru": "Ближайшие события дня"
+  },
+  "sample": {
+    "en": {
+      "next-in": "in 25 min",
+      "events": [
+        {
+          "title": "Call with Ira about the trip",
+          "at": "10:00"
+        },
+        {
+          "title": "Dentist",
+          "at": "14:30"
+        },
+        {
+          "title": "Pick up the bike",
+          "at": "18:00"
+        }
+      ]
+    },
+    "ru": {
+      "next-in": "через 25 мин",
+      "events": [
+        {
+          "title": "Созвон с Ирой о поездке",
+          "at": "10:00"
+        },
+        {
+          "title": "Стоматолог",
+          "at": "14:30"
+        },
+        {
+          "title": "Забрать велосипед",
+          "at": "18:00"
+        }
+      ]
+    }
+  }
+}

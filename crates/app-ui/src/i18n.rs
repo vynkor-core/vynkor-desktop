@@ -51,6 +51,10 @@ pub fn set(lang: Lang) {
 /// `set` plus the bundled Slint translation; call after the window exists
 pub fn apply(lang: Lang) {
     set(lang);
+    blocks::lang::set(match lang {
+        Lang::En => blocks::lang::Lang::En,
+        Lang::Ru => blocks::lang::Lang::Ru,
+    });
     let code = match lang {
         Lang::En => "",
         Lang::Ru => "ru",
