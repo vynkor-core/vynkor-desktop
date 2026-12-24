@@ -63,17 +63,10 @@ pub struct ChatsModel {
 
 /// Always keep the exact action visible alongside a translated label.
 pub fn approval_label(tool: &str) -> String {
-    let label = match tool {
-        "note_create" => "Create a note",
-        "note_update" => "Edit a note",
-        "note_delete" => "Delete a note",
-        "task_create" => "Create a task",
-        "task_update" => "Edit a task",
-        "task_done" => "Complete a task",
-        "task_delete" => "Delete a task",
-        _ => return tool.to_owned(),
-    };
-    format!("{} ({tool})", tr(label))
+    match crate::access::known_label(tool) {
+        Some(label) => format!("{label} ({tool})"),
+        None => tool.to_owned(),
+    }
 }
 
 impl Outcome {

@@ -80,7 +80,14 @@ newer.
 
 ## Push-to-talk hotkey
 
-Hold the shortcut to talk, or tap it once to start and again to stop. The default is
+Hold the shortcut and talk, it records until you let go. Or tap it and talk: a pause of 1.2
+seconds sends the phrase, and after the answer the app listens again, so the talk goes on
+without the keyboard. Eight seconds of silence end it, and so does another tap. Escape in the window drops the recording or silences the answer.
+The circle on
+Home and the space bar there work the same way. Settings, Voice turns off the sending by a
+pause and the listening after an answer (`desktop.voice.auto_stop`, `conversation`; the pause
+is `auto_stop_ms`). A desktop that does not report the release of a key gets a plain switch:
+one press starts, the next one stops. The default is
 `SUPER+ALT+space`, on a Mac `SHIFT+ALT+space`. Change it in Settings, Shortcuts: click the
 keys and press new ones. A change works at once, and the line under the keys says how it
 went. The same setting is `desktop.hotkey.trigger` in the config; an empty text turns the
@@ -194,6 +201,7 @@ Ctrl+,. The same menu has the account, the light and dark mode, pairing a phone 
 - **Appearance**: the theme, colors, sizes and the menu; what the assistant changed, with Undo
 - **Home**: the Today column, the voice button and the blocks
 - **Voice**: the language of speech, recognition and reading aloud, each on this computer or through a server
+- **Permissions**: what the assistant may do, see below
 - **Shortcuts**: push to talk, and the keys of the window
 
 The account is above them, with the e-mail and the credits left.
@@ -209,6 +217,27 @@ it shuts down its speech models on 2027-01-06. Recognition through OpenAI works 
 `gpt-transcribe`; its key goes into the secrets vault as `voice_stt_key`. Skipping recognition when a recording holds no
 speech is always on; `desktop.voice.vad: false` in the config turns it off.
 `vynkor-desktop ctl settings` prints what the screen shows (no secrets).
+
+### Permissions
+
+Every action of every installed plugin is set to one of three:
+
+- **Allow**: the assistant does it right away
+- **Ask**: it shows what it is going to do, with the values, and waits for a yes
+- **Off**: it does not even know the action exists
+
+At first the plugin's own word decides: harmless actions are allowed, the ones it marks as
+risky or wants confirmed are asked about, critical ones are off and can only be set to Ask. A
+plugin installed later gets its actions the same way. The question itself has **Always
+allow**, which sets the action to Allow. The page also lists the latest requests and what
+became of them.
+
+The choices are in `assistant-access.json` next to the main config. The app writes
+`AGENT_PLUGIN_ALLOWED_ACTIONS` in `plugins.d/agent.yaml` and the `requires_confirmation` marks
+in the agent's tools file from it at every start, change and install, so do not edit them by
+hand. A list written by hand before this existed is taken over once: what was not in it is off,
+except the app's own actions (the look and the blocks). Only the computer that runs the
+assistant can change permissions.
 
 ### Speech
 

@@ -8,8 +8,5 @@
     "temp": { "from": "w", "path": "/current/temperature_2m", "type": "number" },
     "feels": { "from": "w", "path": "/current/apparent_temperature", "type": "number" },
     "wind": { "from": "w", "path": "/current/wind_speed_10m", "type": "number" }
-  },
-  "buttons": {
-    "ask": { "say": "What's the weather today?", "speak": true }
   }
 }

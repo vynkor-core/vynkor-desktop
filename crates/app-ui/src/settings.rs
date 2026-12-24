@@ -41,6 +41,10 @@ pub enum Op {
     Restart,
     /// the app's own update
     Update,
+    /// what the assistant may do
+    Access,
+    /// what it asked for lately
+    AccessLog,
     /// the Account card (its answers go to the account model only)
     Account(crate::account::AccountOp),
 }

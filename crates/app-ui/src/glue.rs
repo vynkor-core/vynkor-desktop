@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use app_ui::access::AccessModel;
 use app_ui::account::{self as account_view, AccountModel, AccountOp, AccountView, UsageView};
 use app_ui::keys::{self, Held, Pressed};
 use app_ui::link;
@@ -17,8 +18,8 @@ use serde_json::json;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
-    AccountState, AppWindow, Device, OnboardingState, SettingsState, UsageBarData, UsageRowData,
-    UsageTotal,
+    AccessGroup, AccessLog, AccessRow, AccountState, AppWindow, Device, OnboardingState,
+    SettingsState, UsageBarData, UsageRowData, UsageTotal,
 };
 
 /// settings are re-read this often while the screen is open
@@ -33,6 +34,7 @@ const UPDATE_REFRESH_OPEN: Duration = Duration::from_secs(1);
 const LINKING_REFRESH: Duration = Duration::from_secs(2);
 /// and this often otherwise while Settings or the wizard is open (it asks the server)
 const ACCOUNT_REFRESH: Duration = Duration::from_secs(30);
+const ACCESS_REFRESH: Duration = Duration::from_secs(10);
 
 pub struct SetupGlue {
     settings: RefCell<SettingsModel>,
@@ -60,6 +62,9 @@ pub struct SetupGlue {
     account_fetch: Cell<Option<Instant>>,
     usage_fetch: Cell<Option<Instant>>,
     usage_shown: RefCell<Option<UsageView>>,
+    access: RefCell<AccessModel>,
+    access_shown: RefCell<Option<(app_ui::i18n::Lang, Vec<app_ui::access::Group>)>>,
+    access_fetch: Cell<Option<Instant>>,
 }
 
 fn preset(i: i32) -> Preset {
@@ -111,10 +116,14 @@ impl SetupGlue {
             account_fetch: Cell::new(None),
             usage_fetch: Cell::new(None),
             usage_shown: RefCell::new(None),
+            access: RefCell::default(),
+            access_shown: RefCell::new(None),
+            access_fetch: Cell::new(None),
         });
         glue.wire_settings(window);
         glue.wire_onboarding(window);
         glue.wire_account(window);
+        glue.wire_access(window);
         glue
     }
 
@@ -223,6 +232,10 @@ impl SetupGlue {
                 g.set(json!({"voice": {"stt": {"language": code}}}));
             }
         });
+        let g = self.clone();
+        st.on_set_auto_stop(move |on| g.set(json!({"voice": {"auto_stop": on}})));
+        let g = self.clone();
+        st.on_set_conversation(move |on| g.set(json!({"voice": {"conversation": on}})));
         let g = self.clone();
         st.on_apply_seed(move |s| match settings::validate_seed(&s) {
             Ok(seed) => g.write_theme(Some(&seed), None),
@@ -381,6 +394,91 @@ impl SetupGlue {
         st.on_restart(move || g.send(Op::Restart, Request::Restart));
     }
 
+    fn wire_access(self: &Rc<Self>, window: &AppWindow) {
+        let st = window.global::<SettingsState>();
+        let g = self.clone();
+        st.on_access_toggle(move |id| g.access.borrow_mut().toggle(&id));
+        let g = self.clone();
+        st.on_access_set(move |name, mode| {
+            let modes = g.access.borrow().modes(None, &name, mode);
+            if let Some(modes) = modes {
+                g.send(Op::Access, Request::AccessSet { modes });
+            }
+        });
+        let g = self.clone();
+        st.on_access_set_group(move |id, mode| {
+            let modes = g.access.borrow().modes(Some(&id), "", mode);
+            if let Some(modes) = modes {
+                g.send(Op::Access, Request::AccessSet { modes });
+            }
+        });
+        let g = self.clone();
+        st.on_access_reset(move || g.send(Op::Access, Request::AccessReset));
+    }
+
+    fn render_access(&self, w: &AppWindow) {
+        let st = w.global::<SettingsState>();
+        let m = self.access.borrow();
+        st.set_access_here(m.here());
+        st.set_access_loaded(m.loaded());
+        let next = (app_ui::i18n::current(), m.groups());
+        if self.access_shown.borrow().as_ref() == Some(&next) {
+            return;
+        }
+        let groups: Vec<AccessGroup> = next
+            .1
+            .iter()
+            .map(|g| AccessGroup {
+                id: g.id.as_str().into(),
+                name: g.name.as_str().into(),
+                summary: g.summary.as_str().into(),
+                open: g.open,
+                mode: g.mode,
+                rows: ModelRc::new(VecModel::from(
+                    g.rows
+                        .iter()
+                        .map(|r| AccessRow {
+                            name: r.name.as_str().into(),
+                            label: r.label.as_str().into(),
+                            mode: r.mode,
+                            critical: r.critical,
+                        })
+                        .collect::<Vec<_>>(),
+                )),
+            })
+            .collect();
+        st.set_access_groups(ModelRc::new(VecModel::from(groups)));
+        *self.access_shown.borrow_mut() = Some(next);
+    }
+
+    fn show_access_log(&self, w: &AppWindow, resp: &Response) {
+        let st = w.global::<SettingsState>();
+        let Response::History { data, .. } = resp else {
+            st.set_access_log_note(app_ui::i18n::tr("Approval history unavailable").into());
+            return;
+        };
+        let now = chrono::Local::now().timestamp();
+        let rows: Vec<AccessLog> = data["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                let (what, how, bad) = app_ui::access::log_row(r, now);
+                AccessLog {
+                    what: what.into(),
+                    how: how.into(),
+                    bad,
+                }
+            })
+            .collect();
+        st.set_access_log_note(if rows.is_empty() {
+            app_ui::i18n::tr("The assistant has not asked for anything lately.").into()
+        } else {
+            SharedString::default()
+        });
+        st.set_access_log(ModelRc::new(VecModel::from(rows)));
+    }
+
     fn account_send(&self, op: AccountOp, req: Request) {
         let req = self.account.borrow_mut().request(req);
         self.send(Op::Account(op), req);
@@ -453,6 +551,13 @@ impl SetupGlue {
                 }
                 continue;
             }
+            if op == Op::AccessLog {
+                self.show_access_log(w, &resp);
+                continue;
+            }
+            if let (Op::Access, Response::Access { data }) = (&op, &resp) {
+                self.access.borrow_mut().apply(data.clone());
+            }
             self.settings.borrow_mut().apply_response(&op, &resp);
             let follow = self.onb.borrow_mut().apply_response(&op, &resp);
             if let Some((next, req)) = follow {
@@ -520,6 +625,20 @@ impl SetupGlue {
         if !signed_in {
             self.usage_fetch.set(None);
         }
+        if screen == 5 && w.get_settings_group() == 6 {
+            let due = self
+                .access_fetch
+                .get()
+                .is_none_or(|t| t.elapsed() >= ACCESS_REFRESH);
+            if due {
+                self.access_fetch.set(Some(Instant::now()));
+                self.send(Op::Access, Request::AccessGet);
+                self.send(Op::AccessLog, Request::ApprovalHistory);
+            }
+            self.render_access(w);
+        } else {
+            self.access_fetch.set(None);
+        }
         self.render(w);
         self.render_account(w);
     }
@@ -544,6 +663,8 @@ impl SetupGlue {
         st.set_hotkey_command(line.command.into());
         st.set_hotkey_refused(self.hotkey_refused.borrow().as_str().into());
 
+        st.set_auto_stop(s.flag(&["voice", "auto_stop"]));
+        st.set_conversation(s.flag(&["voice", "conversation"]));
         st.set_stt_builtin(s.flag(&["voice", "stt_builtin"]));
         st.set_stt_server(s.text(&["voice", "stt_server"]).into());
         st.set_stt_key(s.flag(&["voice", "stt_key"]));

@@ -119,6 +119,29 @@ fn is_known_abbreviation(word_lower: &str) -> bool {
     }
 }
 
+/// the answer without the marks of Markdown: neither the voice nor a plain label knows them
+pub fn plain_text(text: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let bare = line.trim_start();
+        if bare.starts_with("```") {
+            continue;
+        }
+        let title = bare.trim_start_matches('#');
+        let line = if title.len() < bare.len() && title.starts_with(' ') {
+            title.trim_start()
+        } else {
+            line
+        };
+        let line = match line.trim_start().strip_prefix("* ") {
+            Some(item) => format!("- {item}"),
+            None => line.to_string(),
+        };
+        out.push(line.replace("**", "").replace("__", "").replace('`', ""));
+    }
+    out.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,5 +243,13 @@ mod tests {
         assert!(split("").is_empty());
         assert!(split("   \n\t ").is_empty());
         assert_eq!(split("no terminator"), vec!["no terminator"]);
+    }
+
+    #[test]
+    fn plain_text_drops_the_marks_and_keeps_the_words() {
+        assert_eq!(
+            plain_text("## Today\n* **Tasks:** `2 * 2`\n- one\n```\ncode\n```\n#tag"),
+            "Today\n- Tasks: 2 * 2\n- one\ncode\n#tag"
+        );
     }
 }

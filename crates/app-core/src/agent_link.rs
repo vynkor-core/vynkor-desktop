@@ -98,6 +98,8 @@ pub struct AgentLink {
     chat_key: Arc<Mutex<Option<String>>>,
     /// answers the actions the `desktop` plugin declares (`look_*`)
     provider: Arc<OnceLock<ActionHandler>>,
+    /// actions the person allowed for good: their question is answered here
+    always: crate::access::Always,
 }
 
 /// runs one action another plugin asked the desktop for: the reply's `data_json` or an error
@@ -139,7 +141,33 @@ impl AgentLink {
             turn_hook: Arc::default(),
             chat_key: Arc::default(),
             provider,
+            always: Default::default(),
         }
+    }
+
+    pub fn always(&self) -> crate::access::Always {
+        self.always.clone()
+    }
+
+    fn is_always(&self, tool: &str) -> bool {
+        self.always
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(tool)
+    }
+
+    /// says yes to what the person allowed for good, as many times as the goal asks
+    async fn settle(&self, mut out: TurnOutcome) -> TurnOutcome {
+        for _ in 0..16 {
+            match &out {
+                TurnOutcome::NeedsConfirmation { goal_id, tool } if self.is_always(tool) => {
+                    info!(%tool, "allowed for good, no question");
+                    out = self.answer(goal_id, true).await;
+                }
+                _ => break,
+            }
+        }
+        out
     }
 
     /// register what answers the declared actions; set once, later calls are ignored
@@ -188,7 +216,7 @@ impl AgentLink {
                 if let Some(hook) = self.turn_hook.get() {
                     hook();
                 }
-                outcome(&data)
+                self.settle(outcome(&data)).await
             }
             Err(e) => {
                 // the agent refused the turn (maybe it does not know the session
@@ -245,7 +273,7 @@ impl AgentLink {
                 if let Some(hook) = self.turn_hook.get() {
                     hook();
                 }
-                (outcome(&data), session_of(&data))
+                (self.settle(outcome(&data)).await, session_of(&data))
             }
             Err(e) => (failed(e.message()), None),
         }
@@ -271,6 +299,11 @@ impl AgentLink {
     }
 
     pub async fn resume(&self, goal_id: &str, approve: bool) -> TurnOutcome {
+        let out = self.answer(goal_id, approve).await;
+        self.settle(out).await
+    }
+
+    async fn answer(&self, goal_id: &str, approve: bool) -> TurnOutcome {
         let (id, approval_step) = goal_id
             .rsplit_once('#')
             .and_then(|(id, step)| Some((id, step.parse::<u32>().ok()?)))

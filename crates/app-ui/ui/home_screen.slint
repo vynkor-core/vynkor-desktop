@@ -175,7 +175,7 @@ component Today inherits VerticalLayout {
         }
         if c == "last_chat": RowCard {
             icon: @image-url("icons/chat.svg");
-            title: root.last-chat-title;
+            title: root.last-chat-title == "" ? @tr("Untitled chat") : root.last-chat-title;
             subtitle: @tr("Continue the conversation");
             clicked => { root.open-last-chat(); }
         }
@@ -201,7 +201,7 @@ export component HomeScreen inherits Rectangle {
     in property <string> last-reply;
     in property <string> last-chat-title;
     in property <[string]> cards;
-    callback orb-clicked();
+    callback talk(bool);
     callback cancel-capture();
     callback ask(string);
     callback open-last-chat();
@@ -254,7 +254,7 @@ export component HomeScreen inherits Rectangle {
             path: root.orb-path;
             listening: root.listening;
             connected: root.connected;
-            clicked => { root.orb-clicked(); }
+            talk(down) => { root.talk(down); }
         }
         if Look.orb == "sphere": SphereOrb {
             width: orb-col.orb-side;
@@ -265,7 +265,7 @@ export component HomeScreen inherits Rectangle {
             wave: root.circle-wave;
             listening: root.listening;
             connected: root.connected;
-            clicked => { root.orb-clicked(); }
+            talk(down) => { root.talk(down); }
         }
     }
 
@@ -281,7 +281,7 @@ export component HomeScreen inherits Rectangle {
             width: parent.width;
             cards: root.cards;
             last-reply: root.last-reply;
-            last-chat-title: root.last-chat-title;
+            last-chat-title: root.last-chat-title == "" ? @tr("Untitled chat") : root.last-chat-title;
             status: root.status;
             ask(t) => { root.ask(t); }
             open-last-chat => { root.open-last-chat(); }

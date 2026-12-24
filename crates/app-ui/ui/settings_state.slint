@@ -11,7 +11,46 @@ export struct LookChange {
     when: string,
 }
 
+// one action of the assistant; `mode`: 0 allowed, 1 asks first, 2 off
+export struct AccessRow {
+    name: string,
+    label: string,
+    mode: int,
+    critical: bool,
+}
+
+export struct AccessGroup {
+    id: string,
+    name: string,
+    summary: string,
+    open: bool,
+    // the mode all of them have, or -1
+    mode: int,
+    rows: [AccessRow],
+}
+
+export struct AccessLog {
+    what: string,
+    how: string,
+    bad: bool,
+}
+
 export global SettingsState {
+    // what the assistant may do, by plugin; not `here`: it runs on another computer
+    in property <bool> access-here: true;
+    in property <bool> access-loaded;
+    in property <[AccessGroup]> access-groups;
+    in property <[AccessLog]> access-log;
+    in property <string> access-log-note;
+    callback access-toggle(string);
+    callback access-set(string, int);
+    callback access-set-group(string, int);
+    callback access-reset();
+    // after a tap: a pause sends the phrase; it listens again after the answer
+    in property <bool> auto-stop: true;
+    in property <bool> conversation: true;
+    callback set-auto-stop(bool);
+    callback set-conversation(bool);
     in property <string> role: "host";
     in property <bool> restart-banner: false;
     // push to talk: the saved keys as caps (none: turned off), and how it is doing

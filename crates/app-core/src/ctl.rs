@@ -363,6 +363,15 @@ async fn handle(
                 message: "Approval history unavailable".into(),
             },
         },
+        Ok(Request::ApprovalDetails { goal_id }) => {
+            match crate::approval_history::details(voice.link(), &goal_id).await {
+                Ok(data) => Response::History {
+                    offline: false,
+                    data,
+                },
+                Err(message) => Response::Error { message },
+            }
+        }
         Ok(Request::VoiceApproval) => voice
             .pending_approval()
             .await
@@ -392,6 +401,12 @@ async fn handle(
                 message: message.into(),
             },
         },
+        Ok(Request::PttHandsFree) => {
+            voice.hands_free().await;
+            Response::Ok {
+                message: "hands free".into(),
+            }
+        }
         // nobody reads the reply to a shortcut, so `toggle` also tells the user why
         Ok(Request::PttToggle) => match (voice.toggle().await, voice.status()) {
             (None, _) => Response::Ok {
@@ -446,6 +461,9 @@ async fn handle(
             | Request::AiProbe { .. }
             | Request::AiApply { .. }
             | Request::AiTest
+            | Request::AccessGet
+            | Request::AccessSet { .. }
+            | Request::AccessReset
             | Request::Restart
             | Request::StoreList { .. }
             | Request::StoreInstall { .. }
@@ -678,7 +696,7 @@ pub fn render(r: &Response) -> (String, bool) {
             )
         }
         Response::Plugins { scope, rows } => (render_plugins(scope, rows), false),
-        Response::Settings { data } => (
+        Response::Settings { data } | Response::Access { data } => (
             serde_json::to_string_pretty(data).unwrap_or_default(),
             false,
         ),

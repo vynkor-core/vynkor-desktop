@@ -1,4 +1,4 @@
-import { Look, Big, Caption, Chip, Icon, Icons, IconBtn } from "vynkor";
+import { Look, Big, Caption, Chip, Icon, Icons } from "vynkor";
 
 // weather now on a tonal card; the colors come from Card, so it reads
 // well on any card style and theme
@@ -8,7 +8,6 @@ export component Block inherits Rectangle {
     in property <float> wind;
     in property <bool> loading;
     in property <string> error;
-    callback press(string);
 
     HorizontalLayout {
         spacing: 14px;
@@ -29,10 +28,6 @@ export component Block inherits Rectangle {
                 padding-top: 4px;
                 Chip { text: "Wind " + round(root.wind) + " km/h"; }
             }
-        }
-        VerticalLayout {
-            alignment: center;
-            IconBtn { icon: Icons.mic; clicked => { root.press("ask"); } }
         }
     }
 }

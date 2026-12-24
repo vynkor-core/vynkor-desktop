@@ -1,6 +1,7 @@
 //! the window process: talks to app-core over `ipc-local`, draws with Slint.
 //! `link` and `model` hold everything that is not drawing, so they are testable.
 
+pub mod access;
 pub mod account;
 pub mod blocks_view;
 pub mod chats;
@@ -20,6 +21,7 @@ pub mod plugins;
 pub mod settings;
 pub mod sound;
 pub mod store;
+pub mod talk;
 pub mod ui;
 
 /// hidden this long: save the state and unload

@@ -307,6 +307,59 @@ fn sample_plugins(w: &AppWindow) {
     }]));
 }
 
+/// the Permissions page: a fresh install with notes and a phone, one group open
+fn sample_access(w: &AppWindow) {
+    use app_ui::access::AccessModel;
+    use serde_json::json;
+    let act = |name: &str, about: &str, mode: &str, critical: bool| json!({"name": name, "description": about, "mode": mode, "critical": critical});
+    let mut m = AccessModel::default();
+    m.apply(json!({"here": true, "groups": [
+        {"id": "desktop", "name": "", "actions": [act("look_change", "", "allow", false), act("block_add", "", "allow", false)]},
+        {"id": "notes", "name": "Notes", "actions": [act("note_create", "", "allow", false),
+            act("note_list", "", "allow", false), act("note_delete", "", "ask", false),
+            act("note_export", "Write every note to a folder. Overwrites.", "off", true)]},
+        {"id": "system", "name": "System", "actions": [act("sys_volume_set", "", "allow", false), act("sys_lock", "", "ask", false)]}]}));
+    m.toggle("notes");
+    let groups = m
+        .groups()
+        .into_iter()
+        .map(|g| AccessGroup {
+            id: g.id.into(),
+            name: g.name.into(),
+            summary: g.summary.into(),
+            open: g.open,
+            mode: g.mode,
+            rows: list(
+                g.rows
+                    .into_iter()
+                    .map(|r| AccessRow {
+                        name: r.name.into(),
+                        label: r.label.into(),
+                        mode: r.mode,
+                        critical: r.critical,
+                    })
+                    .collect(),
+            ),
+        })
+        .collect();
+    let st = w.global::<SettingsState>();
+    st.set_access_loaded(true);
+    st.set_access_groups(list(groups));
+    let now = chrono::Local::now().timestamp();
+    let log = [("note_delete", "allowed"), ("sys_lock", "declined")]
+        .map(|(tool, result)| {
+            let r = json!({"tool": tool, "result": result, "updated": (now - 600) * 1000});
+            let (what, how, bad) = app_ui::access::log_row(&r, now);
+            AccessLog {
+                what: what.into(),
+                how: how.into(),
+                bad,
+            }
+        })
+        .to_vec();
+    st.set_access_log(list(log));
+}
+
 fn sample_voice(w: &AppWindow, hotkey: &str, servers: bool) {
     let about = w.global::<SettingsState>();
     about.set_app_version("0.3.4".into());
@@ -441,7 +494,7 @@ fn sample(w: &AppWindow, thinking: bool) {
     sample_plugins(w);
     w.global::<SettingsState>()
         .set_swatches(ModelRc::new(VecModel::from(swatches())));
-    w.set_status("Tap the circle to talk".into());
+    w.set_status(app_ui::i18n::tr("Tap the circle or press Space to talk").into());
     w.set_last_reply("Saturday is free. On Sunday there is lunch at 12:00.".into());
     let rows = [
         (
@@ -478,12 +531,6 @@ fn sample(w: &AppWindow, thinking: bool) {
         })
         .collect();
     w.set_chat_rows(ModelRc::new(VecModel::from(rows)));
-    w.set_approval_note("Last 12 tasks on this host".into());
-    w.set_approval_rows(ModelRc::new(VecModel::from(vec![
-        "Awaiting approval · 14:32\nSend a message".into(),
-        "Declined · 12:05\nDelete a note".into(),
-        "Allowed · 09:10\nCreate a reminder".into(),
-    ])));
     w.set_chat_open_id("c0".into());
     w.set_chat_open_title("Weekend plan".into());
     w.set_chat_has_chat(true);
@@ -796,6 +843,12 @@ fn main() -> Result<()> {
     if a.approval {
         w.set_approval_goal("sample#1".into());
         w.set_approval_tool(app_ui::chats::approval_label("note_create").into());
+        w.set_approval_action("note_create".into());
+        w.set_decision_details(
+            app_ui::access::details(&serde_json::json!({
+                "title": "Shopping", "text": "Milk, bread, two lemons", "pinned": true}))
+            .into(),
+        );
         w.set_approval_prompt("Save the shopping list to my notes".into());
     }
     sample_devices(&w, &a);
@@ -807,7 +860,7 @@ fn main() -> Result<()> {
         app_ui::i18n::tr(if a.offline {
             "Reconnecting…"
         } else {
-            "Tap the circle to talk"
+            "Tap the circle or press Space to talk"
         })
         .into(),
     );
@@ -943,6 +996,7 @@ fn main() -> Result<()> {
     w.global::<Device>().set_connected(!a.offline);
     w.global::<Device>().set_host(!a.client);
     sample_voice(&w, &a.hotkey, a.servers);
+    sample_access(&w);
     if let Some(stage) = &a.account {
         w.set_settings_group(5);
         sample_account(&w, stage, a.error.as_deref(), a.hosted.as_deref())?;
@@ -1135,6 +1189,47 @@ fn the_window_answers_clicks_and_keys() -> Result<()> {
         }
         done
     });
+    // the space bar on Home is the talk key; typing it elsewhere is just a space
+    let talk = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let said = talk.clone();
+    window.on_talk(move |down| said.borrow_mut().push(down));
+    let text: SharedString = " ".into();
+    let space =
+        |event: fn(SharedString) -> WindowEvent| software.dispatch_event(event(text.clone()));
+    window.set_screen(1);
+    advance(&software, &mut frame, width as usize, 600);
+    space(|text| WindowEvent::KeyPressed { text });
+    space(|text| WindowEvent::KeyReleased { text });
+    assert!(talk.borrow().is_empty());
+    ctrl("1");
+    advance(&software, &mut frame, width as usize, 600);
+    space(|text| WindowEvent::KeyPressed { text });
+    space(|text| WindowEvent::KeyPressRepeated { text });
+    assert_eq!(talk.borrow().as_slice(), [true]);
+    space(|text| WindowEvent::KeyReleased { text });
+    assert_eq!(talk.borrow().as_slice(), [true, false]);
+    // Escape hushes the answer, and is nobody's business otherwise
+    let hushed = Rc::new(std::cell::Cell::new(0));
+    let count = hushed.clone();
+    window.on_voice_cancel(move || count.set(count.get() + 1));
+    let escape = || {
+        let text: SharedString = slint::platform::Key::Escape.into();
+        software.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        software.dispatch_event(WindowEvent::KeyReleased { text });
+    };
+    escape();
+    assert_eq!(hushed.get(), 0);
+    window.set_speaking(true);
+    escape();
+    assert_eq!(hushed.get(), 1);
+    window.set_speaking(false);
+    // held while the window loses the keyboard: the recording ends too
+    space(|text| WindowEvent::KeyPressed { text });
+    software.dispatch_event(WindowEvent::WindowActiveChanged(false));
+    advance(&software, &mut frame, width as usize, 100);
+    assert_eq!(talk.borrow().as_slice(), [true, false, true, false]);
+    software.dispatch_event(WindowEvent::WindowActiveChanged(true));
+
     sample_voice(&window, "active", false);
     window.set_screen(5);
     window.set_settings_group(4);

@@ -55,6 +55,77 @@ pub fn has_speech(samples: &[f32], rate: u32, cfg: &VadConfig) -> bool {
     Duration::from_millis((voiced * FRAME_MS) as u64) >= cfg.min_speech
 }
 
+/// speech stands this far above the quietest part of what was heard
+const SPEECH_MARGIN_DB: f32 = 10.0;
+/// and a pause is this far below its loud part, however noisy the room is
+const PAUSE_MARGIN_DB: f32 = 15.0;
+/// the share of loud frames a pause may hold (a click, a breath)
+const PAUSE_NOISE: f32 = 0.1;
+
+/// what a capture nobody holds a key for has heard so far
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Heard {
+    /// no speech in all this time
+    Nothing(Duration),
+    Speaking,
+    /// there was speech, then the pause that ends a phrase
+    Finished,
+}
+
+/// follows a live capture and tells when the person has finished talking
+pub struct Endpoint {
+    frame: usize,
+    /// frames of quiet that end a phrase
+    pause: usize,
+    min_speech: Duration,
+    rest: Vec<f32>,
+    levels: Vec<f32>,
+}
+
+impl Endpoint {
+    pub fn new(rate: u32, pause: Duration, min_speech: Duration) -> Self {
+        Endpoint {
+            frame: (rate as usize * FRAME_MS / 1000).max(1),
+            pause: (pause.as_millis() as usize / FRAME_MS).max(1),
+            min_speech,
+            rest: Vec::new(),
+            levels: Vec::new(),
+        }
+    }
+
+    pub fn feed(&mut self, samples: &[f32]) {
+        self.rest.extend_from_slice(samples);
+        let whole = self.rest.len() / self.frame * self.frame;
+        self.levels
+            .extend(self.rest[..whole].chunks_exact(self.frame).map(rms_db));
+        self.rest.drain(..whole);
+    }
+
+    pub fn heard(&self) -> Heard {
+        let time = |frames: usize| Duration::from_millis((frames * FRAME_MS) as u64);
+        if self.levels.is_empty() {
+            return Heard::Nothing(Duration::ZERO);
+        }
+        let mut sorted = self.levels.clone();
+        sorted.sort_by(f32::total_cmp);
+        let at = |share: f32| sorted[((sorted.len() - 1) as f32 * share) as usize];
+        // a fan is as loud as it likes: it is even, and speech is not
+        let speech = (at(0.1) + SPEECH_MARGIN_DB).max(ABS_FLOOR_DB);
+        let loud = |l: &&f32| **l > speech;
+        if time(self.levels.iter().filter(loud).count()) < self.min_speech {
+            return Heard::Nothing(time(self.levels.len()));
+        }
+        let voiced = speech.max(at(0.95) - PAUSE_MARGIN_DB);
+        let tail = &self.levels[self.levels.len().saturating_sub(self.pause)..];
+        let noisy = tail.iter().filter(|&&l| l > voiced).count();
+        if tail.len() == self.pause && noisy as f32 <= self.pause as f32 * PAUSE_NOISE {
+            Heard::Finished
+        } else {
+            Heard::Speaking
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +210,68 @@ mod tests {
         s.extend(tone(80, 0.5));
         s.extend(silence(800));
         assert!(!gate(&s));
+    }
+
+    fn heard(s: &[f32]) -> Heard {
+        let mut e = Endpoint::new(
+            RATE,
+            Duration::from_millis(1200),
+            VadConfig::default().min_speech,
+        );
+        // as the microphone gives it: in small uneven pieces
+        for c in s.chunks(433) {
+            e.feed(c);
+        }
+        e.heard()
+    }
+
+    fn over(mut s: Vec<f32>, noise: &[f32]) -> Vec<f32> {
+        for (a, n) in s.iter_mut().zip(noise) {
+            *a += n;
+        }
+        s
+    }
+
+    #[test]
+    fn a_phrase_ends_with_a_long_pause_only() {
+        let mut s = silence(600);
+        s.extend(tone(900, 0.2));
+        s.extend(silence(700));
+        assert_eq!(heard(&s), Heard::Speaking, "a pause between words");
+        s.extend(tone(500, 0.2));
+        s.extend(silence(900));
+        assert_eq!(heard(&s), Heard::Speaking);
+        s.extend(silence(400));
+        assert_eq!(heard(&s), Heard::Finished);
+    }
+
+    #[test]
+    fn a_phrase_ends_over_a_loud_fan_too() {
+        // the fan alone is above the level a quiet room calls speech
+        let fan = noise(6000, 0.06);
+        assert!(matches!(heard(&fan), Heard::Nothing(_)));
+        let mut s = silence(1000);
+        s.extend(tone(1500, 0.4));
+        s.extend(silence(500));
+        assert_eq!(heard(&over(s.clone(), &fan)), Heard::Speaking);
+        s.extend(silence(900));
+        assert_eq!(heard(&over(s, &fan)), Heard::Finished);
+    }
+
+    #[test]
+    fn one_short_word_after_a_long_wait_counts() {
+        let mut s = noise(6000, 0.003);
+        s.extend(tone(300, 0.2));
+        s.extend(noise(1300, 0.003));
+        assert_eq!(heard(&s), Heard::Finished);
+    }
+
+    #[test]
+    fn silence_tells_how_long_it_lasts() {
+        assert_eq!(
+            heard(&silence(3000)),
+            Heard::Nothing(Duration::from_secs(3))
+        );
     }
 
     #[test]

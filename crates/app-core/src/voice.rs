@@ -183,7 +183,17 @@ impl VoiceHandle {
         }
         let start = self.status() != VoiceStatus::Ready(VoicePhase::Listening);
         self.ptt(start).await;
+        if start {
+            self.hands_free().await;
+        }
         Some(start)
+    }
+
+    /// the key that started the capture was tapped, not held
+    pub async fn hands_free(&self) {
+        if let Some(tx) = self.sender() {
+            let _ = tx.send(VoiceCmd::HandsFree).await;
+        }
     }
 
     /// push-to-talk; tells the user why when voice is not ready
@@ -382,6 +392,10 @@ pub fn start(
                     vad: cfg.vad,
                     vad_min_speech: Duration::from_millis(cfg.vad_min_speech_ms),
                     idle_unload: Duration::from_secs(cfg.idle_unload_secs),
+                    auto_stop: cfg
+                        .auto_stop
+                        .then(|| Duration::from_millis(cfg.auto_stop_ms.max(300))),
+                    conversation: cfg.conversation,
                 },
             );
             info!(language = %cfg.stt.language, "voice ready");
@@ -627,7 +641,7 @@ impl LinkAgent {
 /// remembers an answer's text for the window
 fn note_reply(replies: &watch::Sender<String>, r: &AgentReply) {
     if let AgentReply::Answer(text) = r {
-        replies.send_replace(text.clone());
+        replies.send_replace(::voice::plain_text(text));
     }
 }
 

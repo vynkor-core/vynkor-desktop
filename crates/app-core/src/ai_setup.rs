@@ -134,14 +134,14 @@ pub async fn probe_chat(base_url: &str, key: &str, model: &str) -> Result<(), St
     Err(scrub(&format!("{msg} (HTTP {})", status.as_u16())))
 }
 
-type Env = Vec<String>;
+pub(crate) type Env = Vec<String>;
 
-fn env_get<'a>(env: &'a Env, key: &str) -> Option<&'a str> {
+pub(crate) fn env_get<'a>(env: &'a [String], key: &str) -> Option<&'a str> {
     env.iter()
         .find_map(|e| e.strip_prefix(key).and_then(|r| r.strip_prefix('=')))
 }
 
-fn env_set(env: &mut Env, key: &str, value: &str) {
+pub(crate) fn env_set(env: &mut Env, key: &str, value: &str) {
     let line = format!("{key}={value}");
     match env.iter_mut().find(|e| e.split('=').next() == Some(key)) {
         Some(slot) => *slot = line,
@@ -164,17 +164,17 @@ fn list_add(env: &mut Env, key: &str, item: &str) {
 }
 
 /// a plugin drop-in file, parsed
-struct Def {
-    path: std::path::PathBuf,
+pub(crate) struct Def {
+    pub(crate) path: std::path::PathBuf,
     original: String,
     /// the mode it had; the one it is written with
     original_mode: u32,
-    mode: u32,
-    doc: serde_yaml::Value,
+    pub(crate) mode: u32,
+    pub(crate) doc: serde_yaml::Value,
 }
 
 impl Def {
-    fn env(&self) -> Result<Env, String> {
+    pub(crate) fn env(&self) -> Result<Env, String> {
         match self.doc.get("env") {
             None | Some(serde_yaml::Value::Null) => Ok(vec![]),
             Some(serde_yaml::Value::Sequence(s)) => s
@@ -191,7 +191,7 @@ impl Def {
         }
     }
 
-    fn edit(&mut self, f: impl FnOnce(&mut Env)) -> Result<(), String> {
+    pub(crate) fn edit(&mut self, f: impl FnOnce(&mut Env)) -> Result<(), String> {
         let mut env = self.env()?;
         f(&mut env);
         let path = self.path.display().to_string();
@@ -209,7 +209,7 @@ impl Def {
 
 /// `<plugins dir>/<id>.yaml`, which must exist: a plugin declared inside the
 /// main config is not ours to rewrite
-fn load_def(cfg: &LoadedConfig, id: &str) -> Result<Def, String> {
+pub(crate) fn load_def(cfg: &LoadedConfig, id: &str) -> Result<Def, String> {
     if !cfg.kernel.plugins.iter().any(|p| p.id == id) {
         return Err(format!("the `{id}` plugin is not set up on this computer"));
     }
@@ -238,10 +238,10 @@ fn load_def(cfg: &LoadedConfig, id: &str) -> Result<Def, String> {
     })
 }
 
-fn write_atomic(path: &std::path::Path, body: &str, mode: u32) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &std::path::Path, body: &str, mode: u32) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    let tmp = path.with_extension("yaml.tmp");
+    let tmp = path.with_extension("tmp");
     let written = (|| {
         let mut f = std::fs::OpenOptions::new()
             .write(true)

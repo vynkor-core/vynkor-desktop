@@ -2,7 +2,7 @@ import { Theme } from "theme.slint";
 import { Look } from "look.slint";
 import { Btn, Choice, Select, SettingRow, KeyCap, CopyBtn, Switch, Card, Hint, ErrorText, ScreenHeader, Notice, Field, Scroller, IconBtn } from "widgets.slint";
 import { Blocks } from "blocks.slint";
-import { SettingsState } from "settings_state.slint";
+import { SettingsState, AccessGroup } from "settings_state.slint";
 import { AccountCards, AccountState } from "account.slint";
 
 // a ready-made look: a small preview of its colors and shape
@@ -335,15 +335,95 @@ export component KeyField inherits Rectangle {
     }
 }
 
+// the actions of one plugin, folded to a line until it is clicked
+component AccessCard inherits Rectangle {
+    in property <AccessGroup> group;
+    property <[string]> modes: [@tr("Allow"), @tr("Ask"), @tr("Off")];
+    border-radius: Look.r-card;
+    background: Theme.surface-container-low;
+    height: box.preferred-height;
+    box := VerticalLayout {
+        head := Rectangle {
+            height: 64px;
+            border-radius: Look.r-card;
+            background: ta.has-hover ? Theme.surface-container-high : transparent;
+            accessible-role: button;
+            accessible-label: root.group.name;
+            accessible-action-default => { SettingsState.access-toggle(root.group.id); }
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 16px;
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: root.group.name;
+                        font-size: Look.text-body - 1px;
+                        font-weight: 600;
+                        color: Theme.on-surface;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.group.summary;
+                        font-size: Look.text-caption;
+                        color: Theme.on-surface-variant;
+                        overflow: elide;
+                    }
+                }
+                Image {
+                    source: root.group.open ? @image-url("icons/expand_less.svg") : @image-url("icons/expand_more.svg");
+                    width: 22px;
+                    height: 22px;
+                    y: (parent.height - self.height) / 2;
+                    colorize: Theme.on-surface-variant;
+                }
+            }
+            ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { SettingsState.access-toggle(root.group.id); }
+            }
+        }
+        if root.group.open: VerticalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-bottom: 14px;
+            spacing: 8px;
+            if root.group.rows.length > 1: SettingRow {
+                label: @tr("All of them");
+                Choice {
+                    labels: root.modes;
+                    current: root.group.mode;
+                    picked(i) => { SettingsState.access-set-group(root.group.id, i); }
+                }
+            }
+            if root.group.rows.length > 1: Line { }
+            for r in root.group.rows: SettingRow {
+                label: r.label;
+                hint: r.critical ? @tr("{}, always asks: it can do real harm", r.name) : r.name;
+                Choice {
+                    labels: root.modes;
+                    current: r.mode;
+                    picked(i) => { SettingsState.access-set(r.name, i); }
+                }
+            }
+        }
+    }
+}
+
 export component SettingsScreen inherits Rectangle {
     background: Theme.surface;
     // what the person typed into the hex field
     property <string> seed-draft: SettingsState.seed;
     property <bool> custom-color: false;
-    // 0 General, 1 Appearance, 2 Home, 3 Voice, 4 Shortcuts, 5 Account (shown on top)
+    // 0 General, 1 Appearance, 2 Home, 3 Voice, 4 Shortcuts, 5 Account (shown on top),
+    // 6 Assistant
     in-out property <int> group: 0;
-    property <[string]> groups: [@tr("General"), @tr("Appearance"), @tr("Home"), @tr("Voice"), @tr("Shortcuts")];
-    property <[image]> group-icons: [@image-url("icons/tune.svg"), @image-url("icons/palette.svg"), @image-url("icons/home.svg"), @image-url("icons/mic.svg"), @image-url("icons/keyboard.svg")];
+    property <[string]> groups: [@tr("General"), @tr("Appearance"), @tr("Home"), @tr("Voice"), @tr("Permissions"), @tr("Shortcuts")];
+    // which page each line of the list opens
+    property <[int]> group-ids: [0, 1, 2, 3, 6, 4];
+    property <[image]> group-icons: [@image-url("icons/tune.svg"), @image-url("icons/palette.svg"), @image-url("icons/home.svg"), @image-url("icons/mic.svg"), @image-url("icons/check_circle.svg"), @image-url("icons/keyboard.svg")];
     property <bool> narrow: root.width < 720px;
 
     VerticalLayout {
@@ -353,9 +433,9 @@ export component SettingsScreen inherits Rectangle {
         ScreenHeader {
             title: @tr("Settings");
             if root.narrow: Select {
-                labels: [@tr("Account"), root.groups[0], root.groups[1], root.groups[2], root.groups[3], root.groups[4]];
-                current: root.group == 5 ? 0 : root.group + 1;
-                picked(i) => { root.group = i == 0 ? 5 : i - 1; }
+                labels: [@tr("Account"), root.groups[0], root.groups[1], root.groups[2], root.groups[3], root.groups[4], root.groups[5]];
+                current: root.group == 5 ? 0 : root.group == 6 ? 5 : root.group == 4 ? 6 : root.group + 1;
+                picked(i) => { root.group = i == 0 ? 5 : root.group-ids[i - 1]; }
             }
         }
         if SettingsState.restart-banner: Notice {
@@ -385,8 +465,8 @@ export component SettingsScreen inherits Rectangle {
                 for g[i] in root.groups: GroupItem {
                     label: g;
                     icon: root.group-icons[i];
-                    selected: root.group == i;
-                    clicked => { root.group = i; }
+                    selected: root.group == root.group-ids[i];
+                    clicked => { root.group = root.group-ids[i]; }
                 }
             }
             Rectangle {
@@ -676,6 +756,22 @@ export component SettingsScreen inherits Rectangle {
                         if SettingsState.voice-note != "" && !SettingsState.voice-alert: Hint { text: SettingsState.voice-note; }
                     }
                     if root.group == 3: Card {
+                        title: @tr("Conversation");
+                        RowSwitch {
+                            label: @tr("Send when I stop talking");
+                            hint: @tr("Tap once and speak. With the key or the space bar held, it records until you let go.");
+                            on: SettingsState.auto-stop;
+                            toggled => { SettingsState.set-auto-stop(!SettingsState.auto-stop); }
+                        }
+                        if SettingsState.auto-stop: Line { }
+                        if SettingsState.auto-stop: RowSwitch {
+                            label: @tr("Listen again after an answer");
+                            hint: @tr("Talk without tapping. Stay silent and it stops by itself.");
+                            on: SettingsState.conversation;
+                            toggled => { SettingsState.set-conversation(!SettingsState.conversation); }
+                        }
+                    }
+                    if root.group == 3: Card {
                         title: @tr("Understanding speech");
                         Option {
                             icon: @image-url("icons/computer.svg");
@@ -737,6 +833,41 @@ export component SettingsScreen inherits Rectangle {
                                 placeholder-text: "http://localhost:8880/v1";
                                 save(t) => { SettingsState.set-tts-server(t); }
                             }
+                        }
+                    }
+
+                    // ---- Permissions
+                    if root.group == 6 && !SettingsState.access-here: Card {
+                        title: @tr("What the assistant may do");
+                        Hint { text: @tr("The assistant runs on another computer. Its permissions are set there."); }
+                    }
+                    if root.group == 6 && SettingsState.access-here: Card {
+                        title: @tr("What the assistant may do");
+                        Hint { text: @tr("Allow: it does it right away. Ask: it shows what it is going to do and waits for you. Off: it cannot do it at all. Changes apply to your next request."); }
+                    }
+                    if root.group == 6 && SettingsState.access-here: VerticalLayout {
+                        spacing: 8px;
+                        for g in SettingsState.access-groups: AccessCard { group: g; }
+                    }
+                    if root.group == 6: Card {
+                        title: @tr("Latest requests");
+                        if SettingsState.access-log-note != "": Hint { text: SettingsState.access-log-note; }
+                        for l in SettingsState.access-log: SettingRow {
+                            label: l.what;
+                            hint: l.how;
+                            if l.bad: Image {
+                                source: @image-url("icons/warning.svg");
+                                width: 20px;
+                                height: 20px;
+                                colorize: Theme.error;
+                            }
+                        }
+                    }
+                    if root.group == 6 && SettingsState.access-here: HorizontalLayout {
+                        alignment: start;
+                        Btn {
+                            text: @tr("Back to the recommended");
+                            clicked => { SettingsState.access-reset(); }
                         }
                     }
 

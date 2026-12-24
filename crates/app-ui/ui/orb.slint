@@ -7,7 +7,8 @@ export component CookieOrb inherits Rectangle {
     in property <string> path;
     in property <bool> listening;
     in property <bool> connected: true;
-    callback clicked();
+    // pressed, let go
+    callback talk(bool);
     property <float> k: min(self.width, self.height) / 440px;
 
     Rectangle {
@@ -54,7 +55,10 @@ export component CookieOrb inherits Rectangle {
             colorize: root.listening ? Theme.on-tertiary : Theme.on-primary;
         }
         ta := TouchArea {
-            clicked => { root.clicked(); }
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.talk(true); }
+                if (e.kind == PointerEventKind.cancel || (e.button == PointerEventButton.left && e.kind == PointerEventKind.up)) { root.talk(false); }
+            }
             mouse-cursor: pointer;
         }
         states [
@@ -70,7 +74,8 @@ export component SphereOrb inherits Rectangle {
     in property <float> wave: 0;
     in property <bool> listening;
     in property <bool> connected: true;
-    callback clicked();
+    // pressed, let go
+    callback talk(bool);
     property <length> side: min(self.width, self.height);
 
     for k in [0, 1, 2]: Rectangle {
@@ -97,7 +102,10 @@ export component SphereOrb inherits Rectangle {
     TouchArea {
         width: root.side * 0.5;
         height: self.width;
-        clicked => { root.clicked(); }
+        pointer-event(e) => {
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.talk(true); }
+                if (e.kind == PointerEventKind.cancel || (e.button == PointerEventButton.left && e.kind == PointerEventKind.up)) { root.talk(false); }
+            }
         mouse-cursor: pointer;
     }
 }

@@ -64,6 +64,22 @@ pub async fn recent(link: &AgentLink) -> Result<Value, String> {
     Ok(json!({"rows":rows,"partial":partial}))
 }
 
+/// what waits for a yes in one goal, for the person who is to give it
+pub async fn details(link: &AgentLink, goal_id: &str) -> Result<Value, String> {
+    let id = goal_id.split('#').next().unwrap_or_default();
+    let data = link.call_action("goal_get", json!({ "id": id })).await?;
+    let v: Value = serde_json::from_slice(&data).map_err(|_| "invalid goal")?;
+    let goal = &v["goal"];
+    let asked = goal["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rev()
+        .find(|s| s["kind"] == "halt_confirm")
+        .ok_or("nothing waits for an answer")?;
+    Ok(json!({"tool": asked["detail"]["tool"], "params": asked["detail"]["params"]}))
+}
+
 #[test]
 fn approval_is_bound_to_the_next_matching_tool_only() {
     let mut goal = json!({"status":"needs_confirmation","pending_tool":"send","steps":[

@@ -121,18 +121,33 @@ fn main() -> anyhow::Result<()> {
     let started = Instant::now();
     let hidden_since: Rc<RefCell<Option<Instant>>> = Rc::default();
 
-    window.on_circle_clicked({
-        let (model, handle, socket) = (model.clone(), rt.handle().clone(), socket.clone());
-        move || {
-            let start = !model.borrow().listening;
-            let socket = socket.clone();
-            handle.spawn(async move {
-                match link::request(&socket, &Request::Ptt { start }).await {
+    // one after another: a release must not overtake its press
+    let (talk_tx, mut talk_rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
+    rt.spawn({
+        let socket = socket.clone();
+        async move {
+            while let Some(req) = talk_rx.recv().await {
+                match link::request(&socket, &req).await {
                     Ok(Response::Error { message }) => tracing::warn!(%message, "ptt refused"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!(error = %e, "ptt failed"),
                 }
-            });
+            }
+        }
+    });
+    window.on_talk({
+        let model = model.clone();
+        let key = RefCell::new(app_ui::talk::TalkKey::default());
+        move |down| {
+            let (mut key, now) = (key.borrow_mut(), Instant::now());
+            let req = if down {
+                Some(key.press(now, model.borrow().listening))
+            } else {
+                key.release(now)
+            };
+            if let Some(req) = req {
+                let _ = talk_tx.send(req);
+            }
         }
     });
 
@@ -198,6 +213,9 @@ fn main() -> anyhow::Result<()> {
         }
     });
     let mut approval_check = Instant::now();
+    // what the question on screen is about, and which question that was asked for
+    let (details_tx, details_rx) = mpsc::channel::<(SharedString, serde_json::Value)>();
+    let asked_details: RefCell<SharedString> = RefCell::default();
     let tick = Timer::default();
     let mut prev_screen = -1;
     let app = std::os::unix::process::parent_id();
@@ -256,7 +274,9 @@ fn main() -> anyhow::Result<()> {
                 }
                 m.apply(msg);
             }
-            let waiting = m.connected && m.voice == "awaiting_confirmation";
+            // it listens for a yes or no by itself, and the question stays on screen
+            let waiting =
+                m.connected && (m.voice == "awaiting_confirmation" || m.voice == "listening");
             if !waiting {
                 w.set_voice_goal("".into());
                 approval_check = Instant::now();
@@ -275,6 +295,7 @@ fn main() -> anyhow::Result<()> {
                         && !text.trim().is_empty()
                     {
                         w.set_voice_tool(chats::approval_label(&text).into());
+                        w.set_voice_action(text.into());
                         w.set_voice_goal(id.into());
                     }
                 }
@@ -282,6 +303,34 @@ fn main() -> anyhow::Result<()> {
             if waiting && w.get_voice_goal().is_empty() && Instant::now() >= approval_check {
                 send(&handle, &socket, Request::VoiceApproval, &approval_tx);
                 approval_check = Instant::now() + Duration::from_secs(2);
+            }
+            {
+                let mut goal = w.get_approval_goal();
+                if goal.is_empty() {
+                    goal = w.get_voice_goal();
+                }
+                if *asked_details.borrow() != goal {
+                    w.set_decision_details("".into());
+                    if !goal.is_empty() {
+                        let (socket, tx, id) = (socket.clone(), details_tx.clone(), goal.clone());
+                        handle.spawn(async move {
+                            let req = Request::ApprovalDetails {
+                                goal_id: id.to_string(),
+                            };
+                            if let Ok(Response::History { data, .. }) =
+                                link::request(&socket, &req).await
+                            {
+                                let _ = tx.send((id, data));
+                            }
+                        });
+                    }
+                    *asked_details.borrow_mut() = goal;
+                }
+                while let Ok((id, data)) = details_rx.try_recv() {
+                    if *asked_details.borrow() == id {
+                        w.set_decision_details(app_ui::access::details(&data["params"]).into());
+                    }
+                }
             }
             if show {
                 let _ = w.show();
@@ -322,6 +371,7 @@ fn main() -> anyhow::Result<()> {
                 });
             }
             w.set_listening(listening);
+            w.set_speaking(m.connected && m.voice == "speaking");
             show_home(&w, &m, c, t);
             {
                 use slint::Model;
@@ -1082,7 +1132,6 @@ fn plugin_groups(s: &plugins::Section, filter: i32, query: &str) -> Vec<PluginGr
 
 /// what a request to app-core came back with, for the ui thread
 enum ChatMsg {
-    Approvals(io::Result<Response>),
     List {
         resp: io::Result<Response>,
         append: bool,
@@ -1105,9 +1154,7 @@ enum ChatMsg {
         resp: io::Result<Response>,
     },
     /// the Stop button's answer; the turn itself ends through its `Sent`
-    Cancelled {
-        resp: io::Result<Response>,
-    },
+    Cancelled { resp: io::Result<Response> },
 }
 
 struct ChatsCtl {
@@ -1179,50 +1226,6 @@ impl ChatsCtl {
             }
         };
         match msg {
-            ChatMsg::Approvals(resp) => {
-                use app_ui::i18n::tr;
-                w.set_approval_loading(false);
-                let Some((_, data)) = history(&resp) else {
-                    w.set_approval_note(tr("Approval history unavailable").into());
-                    return;
-                };
-                let rows: Vec<SharedString> = data["rows"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|r| {
-                        let label = tr(match r["result"].as_str() {
-                            Some("allowed") => "Allowed",
-                            Some("declined") => "Declined",
-                            Some("pending") => "Awaiting approval",
-                            Some("failed") => "Allowed, action failed",
-                            _ => "Decision unknown",
-                        });
-                        let time = chats::short_time(
-                            r["updated"].as_i64().unwrap_or_default() / 1000,
-                            chrono::Local::now().timestamp(),
-                        );
-                        format!(
-                            "{} · {}\n{}",
-                            label,
-                            time,
-                            chats::approval_label(r["tool"].as_str().unwrap_or_default())
-                        )
-                        .into()
-                    })
-                    .collect();
-                w.set_approval_note(
-                    tr(if data["partial"] == true {
-                        "Some requests could not be loaded"
-                    } else if rows.is_empty() {
-                        "No approvals in the last 12 tasks"
-                    } else {
-                        "Last 12 tasks on this host"
-                    })
-                    .into(),
-                );
-                w.set_approval_rows(ModelRc::new(VecModel::from(rows)));
-            }
             ChatMsg::List { resp, append } => {
                 let mut m = self.model.borrow_mut();
                 match history(&resp) {
@@ -1304,6 +1307,7 @@ impl ChatsCtl {
         let m = self.model.borrow();
         let (goal, tool, prompt) = m.approval(&w.get_approval_goal()).unwrap_or_default();
         w.set_approval_tool(chats::approval_label(tool).into());
+        w.set_approval_action(tool.into());
         w.set_approval_prompt(prompt.into());
         w.set_approval_goal(goal.into());
         let now = chrono::Local::now().timestamp();
@@ -1379,18 +1383,6 @@ fn bubble(role: i32, text: String, goal_id: &str) -> BubbleData {
 }
 
 fn wire_chats(window: &AppWindow, chats: &Rc<ChatsCtl>) {
-    window.on_approval_history({
-        let (c, weak) = (chats.clone(), window.as_weak());
-        move || {
-            let Some(w) = weak.upgrade() else { return };
-            if w.get_approval_loading() {
-                return;
-            }
-            w.set_approval_loading(true);
-            w.set_approval_rows(ModelRc::default());
-            c.ask(Request::ApprovalHistory, ChatMsg::Approvals);
-        }
-    });
     window.on_chat_open({
         let (c, weak) = (chats.clone(), window.as_weak());
         move |id| {

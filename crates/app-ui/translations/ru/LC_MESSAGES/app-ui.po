@@ -898,9 +898,6 @@ msgstr "Система"
 msgid "Talk from anywhere"
 msgstr "Говорить из любого места"
 
-msgid "Tap the circle to talk"
-msgstr "Нажмите на кнопку, чтобы говорить"
-
 msgid "Test again"
 msgstr "Проверить ещё раз"
 
@@ -1873,9 +1870,6 @@ msgstr "Привяжите компьютер к Vynkor Cloud через бра�
 msgid "Scan in Vynkor on your phone. One use only. Expires in {}."
 msgstr "Отсканируйте в приложении Vynkor. Одноразовый код действует ещё {}."
 
-msgid "Agent approvals"
-msgstr "Запросы агента"
-
 msgid "Allowed"
 msgstr "Разрешено"
 
@@ -1890,18 +1884,6 @@ msgstr "Решение неизвестно"
 
 msgid "Approval history unavailable"
 msgstr "История запросов недоступна"
-
-msgid "Some requests could not be loaded"
-msgstr "Часть запросов не загрузилась"
-
-msgid "No approvals in the last 12 tasks"
-msgstr "В последних 12 задачах запросов нет"
-
-msgid "Last 12 tasks on this host"
-msgstr "Последние 12 задач этого сервера"
-
-msgid "Approvals"
-msgstr "Запросы"
 
 msgid "Cancel recording"
 msgstr "Отменить запись"
@@ -2100,3 +2082,174 @@ msgstr "Работают"
 
 msgid "Your desktop may ask about this shortcut in its own window. Allow it there."
 msgstr "Система может спросить об этом сочетании в своём окне. Разрешите его там."
+
+msgid "Tap the circle or press Space to talk"
+msgstr "Нажмите на круг или пробел, чтобы говорить"
+
+msgid "Find notes"
+msgstr "Искать заметки"
+
+msgid "Read a note"
+msgstr "Читать заметку"
+
+msgid "List the tags of notes"
+msgstr "Смотреть метки заметок"
+
+msgid "Find tasks"
+msgstr "Искать задачи"
+
+msgid "Read a task"
+msgstr "Читать задачу"
+
+msgid "Set a reminder or a schedule"
+msgstr "Ставить напоминание или расписание"
+
+msgid "Delete a schedule"
+msgstr "Удалять расписание"
+
+msgid "List the schedules"
+msgstr "Смотреть расписания"
+
+msgid "Read a schedule"
+msgstr "Читать расписание"
+
+msgid "Create an automation"
+msgstr "Создавать автоматизацию"
+
+msgid "Delete an automation"
+msgstr "Удалять автоматизацию"
+
+msgid "Turn an automation on or off"
+msgstr "Включать и выключать автоматизацию"
+
+msgid "List the automations"
+msgstr "Смотреть автоматизации"
+
+msgid "See how the app looks"
+msgstr "Смотреть оформление приложения"
+
+msgid "Change the theme and the look"
+msgstr "Менять тему и оформление"
+
+msgid "Undo a change of the look"
+msgstr "Отменять смену оформления"
+
+msgid "List the blocks on Home"
+msgstr "Смотреть блоки на главном экране"
+
+msgid "Read a block"
+msgstr "Читать блок"
+
+msgid "Make a block of its own"
+msgstr "Делать свой блок"
+
+msgid "Put a ready-made block on Home"
+msgstr "Ставить готовый блок на главный экран"
+
+msgid "Remove a block"
+msgstr "Удалять блок"
+
+msgid "Refresh the blocks"
+msgstr "Обновлять блоки"
+
+msgid "See the ready-made blocks"
+msgstr "Смотреть готовые блоки"
+
+msgid "See what blocks can show"
+msgstr "Смотреть, что умеют показывать блоки"
+
+msgid "Read how blocks are made"
+msgstr "Читать, как делать блоки"
+
+msgid "See how the computer is doing"
+msgstr "Смотреть состояние компьютера"
+
+msgid "See the battery"
+msgstr "Смотреть заряд батареи"
+
+msgid "See the running programs"
+msgstr "Смотреть запущенные программы"
+
+msgid "See the volume"
+msgstr "Смотреть громкость"
+
+msgid "Change the volume"
+msgstr "Менять громкость"
+
+msgid "Mute the sound"
+msgstr "Выключать звук"
+
+msgid "See the brightness"
+msgstr "Смотреть яркость"
+
+msgid "Change the brightness"
+msgstr "Менять яркость"
+
+msgid "Lock the screen"
+msgstr "Блокировать экран"
+
+msgid "See the weather"
+msgstr "Смотреть погоду"
+
+msgid "See the forecast"
+msgstr "Смотреть прогноз"
+
+msgid "This app: the look and the blocks"
+msgstr "Это приложение: оформление и блоки"
+
+msgid "allowed: {}"
+msgstr "разрешено: {}"
+
+msgid "asks first: {}"
+msgstr "спрашивает: {}"
+
+msgid "off: {}"
+msgstr "выключено: {}"
+
+msgid "and {} more"
+msgstr "и ещё {}"
+
+msgid "The assistant has not asked for anything lately."
+msgstr "За последнее время ассистент ни о чём не спрашивал."
+
+msgid "Ask"
+msgstr "Спросить"
+
+msgid "All of them"
+msgstr "Все сразу"
+
+msgid "{}, always asks: it can do real harm"
+msgstr "{}, всегда спрашивает: может серьёзно навредить"
+
+msgid "What the assistant may do"
+msgstr "Что можно ассистенту"
+
+msgid "The assistant runs on another computer. Its permissions are set there."
+msgstr "Ассистент работает на другом компьютере. Разрешения настраиваются там."
+
+msgid "Allow: it does it right away. Ask: it shows what it is going to do and waits for you. Off: it cannot do it at all. Changes apply to your next request."
+msgstr "Разрешить: делает сразу. Спросить: показывает, что собирается сделать, и ждёт вас. Выкл: не может совсем. Изменения действуют со следующей просьбы."
+
+msgid "Back to the recommended"
+msgstr "Вернуть рекомендуемые"
+
+msgid "Always allow"
+msgstr "Разрешать всегда"
+
+msgid "Conversation"
+msgstr "Разговор"
+
+msgid "Send when I stop talking"
+msgstr "Отправлять, когда я замолчал"
+
+msgid "Tap once and speak. With the key or the space bar held, it records until you let go."
+msgstr "Нажмите один раз и говорите. Пока клавиша или пробел зажаты, запись идёт до отпускания."
+
+msgid "Listen again after an answer"
+msgstr "Слушать снова после ответа"
+
+msgid "Talk without tapping. Stay silent and it stops by itself."
+msgstr "Можно говорить без нажатий. Если молчать, разговор закончится сам."
+
+msgid "Off"
+msgstr "Выкл"

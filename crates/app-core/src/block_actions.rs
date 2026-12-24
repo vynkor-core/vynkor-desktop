@@ -37,7 +37,7 @@ const RISK_LOW: i32 = 1;
 const SAMPLE_MAX: usize = 4 * 1024;
 
 const PUT_HELP: &str = r#"Create or replace a free block: a small Slint component shown as a card in the «Today» column of the desktop app's home screen. Applies at once; the user can undo it. Read block_guide once before your first block (components, theme colors, card styles, pictures, time formats, examples), and call block_sources to see the data. A preset (block_presets, block_add) is often the better start.
-slint: `export component Block inherits Rectangle {` exactly, no background on its root, only `import { ... } from "vynkor";`. Inputs are `in property` named like the spec's fields (text/time→string, number→float, bool→bool, image→image, list→[{...: string}]) or built-ins (now-time, now-date, weekday, minute, status, last-reply, last-chat-title, error, loading). Buttons: `callback press(string);` and root.press("<name>"). Colors from Card (ink, ink-soft, tile, line, accent) and Theme, sizes from Look; never hard-code them.
+slint: `export component Block inherits Rectangle {` exactly, no background on its root, only `import { ... } from "vynkor";`. Inputs are `in property` named like the spec's fields (text/time→string, number→float, bool→bool, image→image, list→[{...: string}]) or built-ins (now-time, now-date, weekday, minute, status, last-reply, last-chat-title, error, loading). Buttons: `callback press(string);` and root.press("<name>"). Slint has no else: `if a: Label { }` `if !a: Label { }` `for x in list: Tile { }`, always with a colon and one element. Colors from Card (ink, ink-soft, tile, line, accent) and Theme, sizes from Look; never hard-code them.
 spec: {"title", "card": plain|tonal|accent|outline|none, "sources": {name: {action, params, every}}, "fields": {name: {from, path, type: text|number|bool|time|image|list, format?, item?}}, "images": {name: "file.png"}, "buttons": {name: {action}|{say, speak?}|{open}|{refresh: true}}}.
 files: the pictures `images` names, {"file.png": {"path": "/abs"} | {"base64": "..."}}.
 On a mistake nothing changes and the error says line:column: what is wrong; fix it and call again."#;
@@ -45,6 +45,10 @@ On a mistake nothing changes and the error says line:column: what is wrong; fix 
 pub fn specs() -> Vec<ActionSpec> {
     let id = json!({"type": "string", "description": "Block id: lowercase letters, digits and dashes, e.g. \"weather\""});
     let summary = json!({"type": "string", "description": "What changes, in a few words in the user's language, shown with an Undo button"});
+    let ready: Vec<String> = blocks::PRESETS
+        .iter()
+        .map(|p| format!("{} ({})", p.name, p.about))
+        .collect();
     let spec = |name: &str, description: &str, schema: Value| ActionSpec {
         name: name.into(),
         description: description.into(),
@@ -87,14 +91,17 @@ pub fn specs() -> Vec<ActionSpec> {
         ),
         spec(
             BLOCK_PRESETS,
-            "Ready-made free blocks (clock, weather, plans, now playing, tasks, battery, news, shortcuts, photo, ...) that block_add puts on home",
+            "The ready-made blocks of block_add and whether the plugin each one needs is installed",
             json!({"type": "object", "properties": {}}),
         ),
         spec(
             BLOCK_ADD,
-            "Put a ready-made block from block_presets on the desktop app's home screen; the user can undo it. Change it later with block_get and block_put",
+            &format!(
+                "Put a ready-made block on the desktop app's home screen. Try this first: one call for each thing the user wants to see (tasks and weather: two calls), nothing to read before it. The user can undo it; change it later with block_get and block_put. Presets: {}",
+                ready.join("; ")
+            ),
             json!({"type": "object", "properties": {
-                "preset": {"type": "string", "description": "A name from block_presets"},
+                "preset": {"type": "string", "description": "The preset's name"},
                 "id": {"type": "string", "description": "Block id; the preset's name when absent"},
                 "position": {"type": "integer", "minimum": 0, "description": "Place in «Today», 0 = top"},
                 "image": {"type": "string", "description": "Absolute path of the user's picture, for presets that need one (photo)"},
@@ -211,9 +218,9 @@ fn look(files: &Files) -> theme::Look {
 fn hidden_note(files: &Files) -> Option<&'static str> {
     let l = look(files);
     if l.home_layout == theme::HomeLayout::Center {
-        Some("home.layout is center, so the Today column with the blocks is not shown; set home.layout to split with look_set if the user wants to see them")
+        Some("home.layout is center, so the Today column with the blocks is not shown; set home.layout to split with look_change if the user wants to see them")
     } else if l.today == theme::TodaySide::Hidden {
-        Some("home.today is hidden, so the Today column with the blocks is not shown; set home.today to right or left with look_set if the user wants to see them")
+        Some("home.today is hidden, so the Today column with the blocks is not shown; set home.today to right or left with look_change if the user wants to see them")
     } else {
         None
     }
@@ -297,6 +304,57 @@ fn presets() -> Value {
         })
         .collect();
     json!({ "presets": rows })
+}
+
+/// the plugin that answers a source action
+fn source_plugin(action: &str) -> Option<&'static str> {
+    Some(match action.split('_').next()? {
+        "weather" => "weather",
+        "event" => "calendar",
+        "task" | "tasks" => "tasks",
+        "rss" => "rss",
+        "metrics" => "metrics",
+        "sys" => "system",
+        "media" => "media",
+        "note" => "notes",
+        "uptime" => "uptime",
+        _ => return None,
+    })
+}
+
+/// adds to a reply of `block_add` or `block_presets` what only the app knows: which
+/// plugins are here. A block without its plugin is an empty card
+pub fn note_plugins(action: &str, params: &[u8], reply: &mut Value, here: &dyn Fn(&str) -> bool) {
+    match action {
+        BLOCK_PRESETS => {
+            for row in reply["presets"].as_array_mut().into_iter().flatten() {
+                if let Some(p) = row["plugin"].as_str() {
+                    let installed = here(p);
+                    row["installed"] = installed.into();
+                }
+            }
+        }
+        BLOCK_ADD | BLOCK_PUT if reply["error"].is_null() => {
+            let params: Value = serde_json::from_slice(params).unwrap_or_default();
+            let needs: Vec<&str> = match params["preset"].as_str() {
+                Some(name) => blocks::preset(name)
+                    .and_then(|p| p.plugin)
+                    .into_iter()
+                    .collect(),
+                None => params["spec"]["sources"]
+                    .as_object()
+                    .into_iter()
+                    .flat_map(|s| s.values())
+                    .filter_map(|s| source_plugin(s["action"].as_str()?))
+                    .collect(),
+            };
+            if let Some(p) = needs.into_iter().find(|p| !here(p)) {
+                reply["missing_plugin"] = p.into();
+                reply["note"] = format!("the block is on home but stays empty: the `{p}` plugin is not installed. Tell the user to install it from the Store screen").into();
+            }
+        }
+        _ => {}
+    }
 }
 
 /// put preset `name` on home as block `id`; `image` is the user's picture
@@ -596,6 +654,32 @@ export component Block inherits Rectangle {
             "files",
         ] {
             assert!(g.contains(word), "guide lacks {word}");
+        }
+    }
+
+    #[test]
+    fn a_block_without_its_plugin_says_so() {
+        let here = |p: &str| p == "tasks";
+        let note = |action: &str, params: Value| {
+            let mut r = json!({"id": "x"});
+            note_plugins(action, params.to_string().as_bytes(), &mut r, &here);
+            r["missing_plugin"].clone()
+        };
+        assert_eq!(note(BLOCK_ADD, json!({"preset": "weather"})), "weather");
+        assert_eq!(note(BLOCK_ADD, json!({"preset": "tasks"})), Value::Null);
+        assert_eq!(note(BLOCK_ADD, json!({"preset": "clock"})), Value::Null);
+        let own = |a: &str| json!({"spec": {"sources": {"s": {"action": a}}}});
+        assert_eq!(note(BLOCK_PUT, own("weather_now")), "weather");
+        assert_eq!(note(BLOCK_PUT, own("task_list")), Value::Null);
+        for s in blocks::SOURCES {
+            assert!(source_plugin(s).is_some(), "{s}");
+        }
+        for p in blocks::PRESETS {
+            for s in p.parsed_spec().sources.values() {
+                if let Some(plugin) = p.plugin {
+                    assert_eq!(source_plugin(&s.action), Some(plugin), "{}", p.name);
+                }
+            }
         }
     }
 

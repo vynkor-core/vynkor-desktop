@@ -1,6 +1,6 @@
 //! push-to-talk: hotkey events -> start/stop listening.
-//! hold = talk while held; a short tap toggles (the next press stops).
-//! a backend that never sends `Released` therefore behaves as a toggle.
+//! hold = talk while held; after a short tap the voice loop goes on by itself and the
+//! next press stops it. A backend that never sends `Released` behaves as a toggle.
 
 use std::time::{Duration, Instant};
 
@@ -18,15 +18,16 @@ pub const MAX_LISTEN: Duration = Duration::from_secs(60);
 pub enum PttAction {
     Start,
     Stop,
+    /// it was a tap: the voice loop listens for the end of the phrase
+    HandsFree,
 }
 
 #[derive(Debug, Clone, Copy)]
 enum State {
     Idle,
-    /// `held`: the press that started it has not been released yet
+    /// the press that started it has not been released yet
     Listening {
         since: Instant,
-        held: bool,
     },
 }
 
@@ -49,41 +50,38 @@ impl PttController {
         matches!(self.state, State::Listening { .. })
     }
 
-    pub fn on_event(&mut self, now: Instant, ev: HotkeyEvent) -> Option<PttAction> {
+    /// `active`: the voice loop is listening now, whoever started it
+    pub fn on_event(&mut self, now: Instant, ev: HotkeyEvent, active: bool) -> Option<PttAction> {
         match (self.state, ev) {
+            (State::Idle, HotkeyEvent::Pressed) if active => Some(PttAction::Stop),
             (State::Idle, HotkeyEvent::Pressed) => {
-                self.state = State::Listening {
-                    since: now,
-                    held: true,
-                };
+                self.state = State::Listening { since: now };
                 Some(PttAction::Start)
             }
             (State::Idle, HotkeyEvent::Released) => None,
-            (State::Listening { since, held: true }, HotkeyEvent::Released) => {
+            (State::Listening { since }, HotkeyEvent::Released) => {
                 if now.saturating_duration_since(since) >= self.tap_threshold {
                     self.stop()
                 } else {
-                    // a tap: keep listening until the next press
-                    self.state = State::Listening { since, held: false };
-                    None
+                    self.state = State::Idle;
+                    Some(PttAction::HandsFree)
                 }
             }
             // key repeat right after the press
-            (State::Listening { since, held: true }, HotkeyEvent::Pressed)
+            (State::Listening { since }, HotkeyEvent::Pressed)
                 if now.saturating_duration_since(since) < self.tap_threshold =>
             {
                 None
             }
-            // a second press: after a tap, or with no release events at all
+            // a second press with no release events at all
             (State::Listening { .. }, HotkeyEvent::Pressed) => self.stop(),
-            (State::Listening { held: false, .. }, HotkeyEvent::Released) => None,
         }
     }
 
     /// bounds a stuck "listening" (lost release, forgotten toggle)
     pub fn on_tick(&mut self, now: Instant) -> Option<PttAction> {
         match self.state {
-            State::Listening { since, .. }
+            State::Listening { since }
                 if now.saturating_duration_since(since) >= self.max_listen =>
             {
                 self.stop()
@@ -119,7 +117,10 @@ pub async fn run(mut events: mpsc::Receiver<HotkeyEvent>, voice: VoiceHandle) {
         // last tick, or a tap would pass for a hold
         let action = tokio::select! {
             ev = events.recv() => match ev {
-                Some(ev) => ptt.on_event(Instant::now(), ev),
+                Some(ev) => {
+                    let active = voice.phase() == Some(VoicePhase::Listening);
+                    ptt.on_event(Instant::now(), ev, active)
+                }
                 None => return,
             },
             _ = tick.tick() => {
@@ -138,7 +139,10 @@ pub async fn run(mut events: mpsc::Receiver<HotkeyEvent>, voice: VoiceHandle) {
             info!(?action, "ptt");
             let start = action == PttAction::Start;
             started = start.then(Instant::now);
-            voice.ptt(start).await;
+            match action {
+                PttAction::HandsFree => voice.hands_free().await,
+                _ => voice.ptt(start).await,
+            }
         }
     }
 }
@@ -147,7 +151,7 @@ pub async fn run(mut events: mpsc::Receiver<HotkeyEvent>, voice: VoiceHandle) {
 mod tests {
     use super::*;
     use HotkeyEvent::{Pressed, Released};
-    use PttAction::{Start, Stop};
+    use PttAction::{HandsFree, Start, Stop};
 
     const TAP: Duration = Duration::from_millis(300);
     const MAX: Duration = Duration::from_secs(60);
@@ -163,55 +167,53 @@ mod tests {
     #[test]
     fn press_starts() {
         let (mut p, t) = ptt();
-        assert_eq!(p.on_event(t, Pressed), Some(Start));
+        assert_eq!(p.on_event(t, Pressed, false), Some(Start));
         assert!(p.listening());
     }
 
     #[test]
     fn hold_then_release_stops() {
         let (mut p, t) = ptt();
-        p.on_event(t, Pressed);
-        assert_eq!(p.on_event(t + ms(800), Released), Some(Stop));
+        p.on_event(t, Pressed, false);
+        assert_eq!(p.on_event(t + ms(800), Released, false), Some(Stop));
         assert!(!p.listening());
     }
 
     #[test]
-    fn tap_toggles_on_second_press() {
+    fn a_tap_goes_hands_free_and_the_next_press_stops() {
         let (mut p, t) = ptt();
-        assert_eq!(p.on_event(t, Pressed), Some(Start));
-        assert_eq!(p.on_event(t + ms(100), Released), None);
-        assert!(p.listening());
-        assert_eq!(p.on_event(t + ms(3000), Pressed), Some(Stop));
-        // the release of the stopping press does nothing
-        assert_eq!(p.on_event(t + ms(3100), Released), None);
+        assert_eq!(p.on_event(t, Pressed, false), Some(Start));
+        assert_eq!(p.on_event(t + ms(100), Released, true), Some(HandsFree));
         assert!(!p.listening());
-        assert_eq!(p.on_event(t + ms(5000), Pressed), Some(Start));
+        assert_eq!(p.on_event(t + ms(3000), Pressed, true), Some(Stop));
+        // the release of the stopping press does nothing
+        assert_eq!(p.on_event(t + ms(3100), Released, false), None);
+        assert_eq!(p.on_event(t + ms(5000), Pressed, false), Some(Start));
     }
 
     #[test]
     fn no_release_events_behaves_as_toggle() {
         let (mut p, t) = ptt();
-        assert_eq!(p.on_event(t, Pressed), Some(Start));
-        assert_eq!(p.on_event(t + ms(2000), Pressed), Some(Stop));
-        assert_eq!(p.on_event(t + ms(4000), Pressed), Some(Start));
-        assert_eq!(p.on_event(t + ms(4500), Pressed), Some(Stop));
+        assert_eq!(p.on_event(t, Pressed, false), Some(Start));
+        assert_eq!(p.on_event(t + ms(2000), Pressed, false), Some(Stop));
+        assert_eq!(p.on_event(t + ms(4000), Pressed, false), Some(Start));
+        assert_eq!(p.on_event(t + ms(4500), Pressed, false), Some(Stop));
     }
 
     #[test]
     fn repeat_press_while_held_is_ignored() {
         let (mut p, t) = ptt();
-        p.on_event(t, Pressed);
-        assert_eq!(p.on_event(t + ms(50), Pressed), None);
-        assert_eq!(p.on_event(t + ms(250), Pressed), None);
+        p.on_event(t, Pressed, false);
+        assert_eq!(p.on_event(t + ms(50), Pressed, false), None);
+        assert_eq!(p.on_event(t + ms(250), Pressed, false), None);
         assert!(p.listening());
-        assert_eq!(p.on_event(t + ms(900), Released), Some(Stop));
+        assert_eq!(p.on_event(t + ms(900), Released, false), Some(Stop));
     }
 
     #[test]
     fn max_listen_forces_stop() {
         let (mut p, t) = ptt();
-        p.on_event(t, Pressed);
-        p.on_event(t + ms(100), Released);
+        p.on_event(t, Pressed, false);
         assert_eq!(p.on_tick(t + MAX - ms(1)), None);
         assert_eq!(p.on_tick(t + MAX), Some(Stop));
         assert_eq!(p.on_tick(t + MAX + ms(1000)), None);
@@ -221,9 +223,9 @@ mod tests {
     fn force_stop_when_idle_is_none() {
         let (mut p, t) = ptt();
         assert_eq!(p.force_stop(), None);
-        p.on_event(t, Pressed);
+        p.on_event(t, Pressed, false);
         assert_eq!(p.force_stop(), Some(Stop));
-        assert_eq!(p.on_event(t + ms(900), Released), None);
+        assert_eq!(p.on_event(t + ms(900), Released, false), None);
     }
 
     /// the loop wakes once a second; a press must not count from there
@@ -236,7 +238,7 @@ mod tests {
             watch::channel(vynkor::bridge::BridgeStatus::Disabled).1,
         );
         let (cmds, mut heard) = mpsc::channel(8);
-        let (_phase, phase) = watch::channel(VoicePhase::Listening);
+        let (loop_phase, phase) = watch::channel(VoicePhase::Idle);
         let voice = VoiceHandle::ready(cmds, phase, link, platform::headless());
         let (keys, events) = mpsc::channel(8);
         tokio::spawn(run(events, voice));
@@ -248,12 +250,13 @@ mod tests {
             heard.recv().await,
             Some(voice::VoiceCmd::PttStart)
         ));
-        let next = tokio::time::timeout(Duration::from_millis(600), heard.recv()).await;
-        assert!(
-            next.is_err(),
-            "stopped by the release of a tap: {:?}",
-            next.is_ok()
-        );
+        loop_phase.send_replace(VoicePhase::Listening);
+        // the handle follows the loop from a task of its own
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(matches!(
+            heard.recv().await,
+            Some(voice::VoiceCmd::HandsFree)
+        ));
         keys.send(Pressed).await.unwrap();
         assert!(matches!(heard.recv().await, Some(voice::VoiceCmd::PttStop)));
     }
