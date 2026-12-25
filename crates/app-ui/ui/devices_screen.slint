@@ -12,6 +12,10 @@ export struct DeviceItem {
     // online, offline, unknown, revoked, expired
     state: string,
     state-text: string,
+    // "Android 16, Google Pixel 6 Pro"; empty until the device has said it
+    system: string,
+    // "Added 24.12.2026, time zone: Tashkent"
+    origin: string,
     preset: string,
     grants: [string],
     // the five grants in the order of the checkboxes
@@ -20,15 +24,17 @@ export struct DeviceItem {
 
 component Chip inherits Rectangle {
     in property <string> text;
+    // on a coloured card
+    in property <bool> plain;
     height: 28px;
     border-radius: 14px;
-    background: Theme.secondary-container;
+    background: root.plain ? Theme.surface : Theme.secondary-container;
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 12px;
         Text {
             text: root.text;
-            color: Theme.on-secondary-container;
+            color: root.plain ? Theme.on-surface : Theme.on-secondary-container;
             font-size: Look.text-caption;
             font-weight: 500;
             vertical-alignment: center;
@@ -67,6 +73,38 @@ component Modal inherits Scrim {
             }
             @children
         }
+        }
+    }
+}
+
+// how a device is doing: a filled badge when it is connected, quiet words otherwise
+component StateBadge inherits Rectangle {
+    in property <string> text;
+    in property <bool> online;
+    in property <color> tint: Theme.on-surface-variant;
+    height: 26px;
+    horizontal-stretch: 0;
+    border-radius: 13px;
+    background: root.online ? Theme.primary : transparent;
+    HorizontalLayout {
+        padding-left: root.online ? 11px : 0px;
+        padding-right: root.online ? 12px : 0px;
+        spacing: 7px;
+        if root.online: Rectangle {
+            width: 8px;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.on-primary;
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.online ? Theme.on-primary : root.tint;
+            font-size: Look.text-small;
+            font-weight: root.online ? 700 : 500;
+            vertical-alignment: center;
         }
     }
 }
@@ -114,9 +152,9 @@ component DeviceRow inherits Rectangle {
     callback remove();
     property <bool> active: root.d.status == "active";
     property <bool> online: root.d.state == "online";
-    property <color> tint: root.online ? Theme.primary : root.active ? Theme.on-surface-variant : Theme.error;
+    property <color> ink: root.online ? Theme.on-primary-container : Theme.on-surface-variant;
     border-radius: Look.r-card;
-    background: Theme.surface-container-low;
+    background: root.online ? Theme.primary-container : Theme.surface-container-low;
     height: box.preferred-height;
     box := HorizontalLayout {
         padding: 18px;
@@ -128,12 +166,12 @@ component DeviceRow inherits Rectangle {
                 width: 52px;
                 height: 52px;
                 border-radius: 16px;
-                background: root.online ? Theme.secondary-container : Theme.surface-container-highest;
+                background: root.online ? Theme.primary : Theme.surface-container-highest;
                 Image {
                     source: @image-url("icons/smartphone.svg");
                     width: 26px;
                     height: 26px;
-                    colorize: root.online ? Theme.on-secondary-container : Theme.on-surface-variant;
+                    colorize: root.online ? Theme.on-primary : Theme.on-surface-variant;
                 }
             }
         }
@@ -147,29 +185,31 @@ component DeviceRow inherits Rectangle {
                     spacing: 2px;
                     Text {
                         text: root.d.name;
-                        color: Theme.on-surface;
+                        color: root.ink;
                         font-size: Look.text-body;
-                        font-weight: 600;
+                        font-weight: root.online ? 700 : 600;
+                        overflow: elide;
+                    }
+                    if root.d.system != "": Text {
+                        text: root.d.system;
+                        color: root.ink;
+                        font-size: Look.text-small;
+                        overflow: elide;
+                    }
+                    if root.d.origin != "": Text {
+                        text: root.d.origin;
+                        color: root.ink;
+                        font-size: Look.text-small;
                         overflow: elide;
                     }
                 }
-                HorizontalLayout {
+                VerticalLayout {
                     horizontal-stretch: 0;
-                    spacing: 6px;
                     alignment: start;
-                    Rectangle {
-                        width: 8px;
-                        height: 8px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: 4px;
-                        background: root.tint;
-                    }
-                    Text {
+                    StateBadge {
                         text: root.d.state-text;
-                        color: root.tint;
-                        font-size: Look.text-small;
-                        font-weight: 600;
-                        vertical-alignment: center;
+                        online: root.online;
+                        tint: root.active ? Theme.on-surface-variant : Theme.error;
                     }
                 }
             }
@@ -179,14 +219,14 @@ component DeviceRow inherits Rectangle {
                 chips := HorizontalLayout {
                     spacing: 6px;
                     alignment: start;
-                    if root.d.grants.length == 0: Chip { text: @tr("Can only talk"); }
-                    for g in root.d.grants: Chip { text: g; }
+                    if root.d.grants.length == 0: Chip { text: @tr("Can only talk"); plain: root.online; }
+                    for g in root.d.grants: Chip { text: g; plain: root.online; }
                 }
             }
             HorizontalLayout {
                 spacing: 8px;
                 alignment: start;
-                Btn { text: @tr("Permissions"); tonal: true; clicked => { root.permissions(); } }
+                Btn { text: @tr("Permissions"); filled: root.online; tonal: !root.online; clicked => { root.permissions(); } }
                 if root.active: Btn { text: @tr("Revoke"); clicked => { root.revoke(); } }
                 Btn { text: @tr("Remove"); clicked => { root.remove(); } }
             }
@@ -265,12 +305,14 @@ export struct CloudItem {
     server: bool,
     online: bool,
     state-text: string,
+    // "Android, added 24.12.2026", may be empty
+    about: string,
 }
 
 component CloudRow inherits Rectangle {
     in property <CloudItem> d;
     border-radius: Look.r-card;
-    background: Theme.surface-container-low;
+    background: root.d.online ? Theme.primary-container : Theme.surface-container-low;
     height: box.preferred-height;
     box := HorizontalLayout {
         padding: 14px;
@@ -282,12 +324,12 @@ component CloudRow inherits Rectangle {
                 width: 44px;
                 height: 44px;
                 border-radius: 14px;
-                background: root.d.online ? Theme.secondary-container : Theme.surface-container-highest;
+                background: root.d.online ? Theme.primary : Theme.surface-container-highest;
                 Image {
                     source: root.d.server ? @image-url("icons/cloud.svg") : @image-url("icons/devices.svg");
                     width: 22px;
                     height: 22px;
-                    colorize: root.d.online ? Theme.on-secondary-container : Theme.on-surface-variant;
+                    colorize: root.d.online ? Theme.on-primary : Theme.on-surface-variant;
                 }
             }
         }
@@ -297,24 +339,22 @@ component CloudRow inherits Rectangle {
             spacing: 2px;
             Text {
                 text: root.d.name;
-                color: Theme.on-surface;
+                color: root.d.online ? Theme.on-primary-container : Theme.on-surface-variant;
                 font-size: Look.text-body;
                 font-weight: 600;
                 overflow: elide;
             }
             Text {
-                text: root.d.server ? @tr("Works in the cloud, also when this computer is off") : @tr("Signed in to your account");
-                color: Theme.on-surface-variant;
+                text: root.d.server ? @tr("Works in the cloud, also when this computer is off") : root.d.about != "" ? root.d.about : @tr("Signed in to your account");
+                color: root.d.online ? Theme.on-primary-container : Theme.on-surface-variant;
                 font-size: Look.text-small;
                 overflow: elide;
             }
         }
-        Text {
-            text: root.d.state-text;
-            color: root.d.online ? Theme.primary : Theme.on-surface-variant;
-            font-size: Look.text-small;
-            font-weight: 600;
-            vertical-alignment: center;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            StateBadge { text: root.d.state-text; online: root.d.online; }
         }
         if root.d.server: VerticalLayout {
             alignment: center;

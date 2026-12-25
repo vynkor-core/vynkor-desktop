@@ -38,8 +38,51 @@ pub struct DeviceRow {
     pub grants: Vec<String>,
     /// connected right now; `None` when the kernel did not say
     pub online: Option<bool>,
-    /// unix seconds, 0 when not seen since the kernel started
+    /// unix seconds, 0 when never seen
     pub last_seen: u64,
+    /// unix seconds of the pairing, 0 when not known
+    pub created: u64,
+    /// `android`, `linux`, …; empty until the device has said it
+    pub os: String,
+    pub os_version: String,
+    pub model: String,
+    /// like `Asia/Tashkent`
+    pub zone: String,
+}
+
+/// `Android 16`; a system without a known name says nothing
+fn os_text(os: &str, version: &str) -> String {
+    let name = match os {
+        "android" => "Android",
+        "ios" => "iOS",
+        "linux" => "Linux",
+        "macos" => "macOS",
+        "windows" => "Windows",
+        "freebsd" => "FreeBSD",
+        _ => return String::new(),
+    };
+    format!("{name} {version}").trim_end().to_string()
+}
+
+/// the city a time zone is named after, `""` for `UTC` and the like
+fn zone_city(zone: &str) -> String {
+    match zone.split_once('/') {
+        None | Some(("Etc", _)) => String::new(),
+        Some((_, rest)) => {
+            let city = rest.rsplit('/').next().unwrap_or(rest).replace('_', " ");
+            crate::i18n::tr(&city)
+        }
+    }
+}
+
+fn added(unix: u64) -> Option<String> {
+    let day = crate::account::date(i64::try_from(unix).ok()?);
+    (unix > 0).then(|| crate::i18n::trf("Added {}", &[&day]))
+}
+
+fn sentence(parts: impl IntoIterator<Item = String>) -> String {
+    let parts: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+    parts.join(", ")
 }
 
 /// what the account has in Vynkor Cloud: its server, then its devices
@@ -53,9 +96,20 @@ pub struct CloudRow {
     pub state: String,
     /// unix seconds
     pub last_seen: u64,
+    /// unix seconds of the sign-in, 0 when the server does not say
+    pub created: u64,
+    pub os: String,
 }
 
 impl CloudRow {
+    /// what is known about it, in one line
+    pub fn about(&self) -> String {
+        sentence([
+            os_text(&self.os, ""),
+            added(self.created).unwrap_or_default(),
+        ])
+    }
+
     pub fn state_text(&self, unix: u64) -> String {
         use crate::i18n::{ago, tr, trf};
         if self.online {
@@ -82,6 +136,8 @@ fn cloud_rows(data: &serde_json::Value) -> Vec<CloudRow> {
             online: server["state"] == "running",
             state: crate::account::server_state(server),
             last_seen: 0,
+            created: 0,
+            os: String::new(),
         });
     }
     let devices = data["devices"].as_array().into_iter().flatten();
@@ -94,11 +150,63 @@ fn cloud_rows(data: &serde_json::Value) -> Vec<CloudRow> {
         online: d["online"] == true,
         state: String::new(),
         last_seen: d["last_used_at"].as_u64().unwrap_or(0),
+        created: d["created_at"].as_u64().unwrap_or(0),
+        // the phone app signs in as `Vynkor Android · <model>`
+        os: match d["name"].as_str() {
+            Some(n) if n.starts_with("Vynkor Android") => "android".into(),
+            _ => String::new(),
+        },
     }));
+    // connected ones first, then by the last use; the order of the rest is the server's
+    rows.sort_by_key(|r| {
+        (
+            !r.online,
+            !r.server,
+            std::cmp::Reverse(offline_since(r.online, r.last_seen)),
+        )
+    });
     rows
 }
 
+/// the "last seen" that may order a list: a connected device is seen every moment, and the
+/// list must not jump
+fn offline_since(online: bool, last_seen: u64) -> u64 {
+    if online {
+        0
+    } else {
+        last_seen
+    }
+}
+
+/// connected ones on top, then those seen last; revoked and expired ones at the end
+fn sort_rows(rows: &mut [DeviceRow]) {
+    rows.sort_by_key(|r| {
+        let online = r.online == Some(true) && r.status == "active";
+        (
+            !online,
+            r.status != "active",
+            std::cmp::Reverse(offline_since(online, r.last_seen)),
+        )
+    });
+}
+
 impl DeviceRow {
+    /// `Android 16, Google Pixel 6 Pro`
+    pub fn system(&self) -> String {
+        sentence([os_text(&self.os, &self.os_version), self.model.clone()])
+    }
+
+    /// `Added 24.12.2026, time zone of Tashkent`
+    pub fn origin(&self) -> String {
+        let city = zone_city(&self.zone);
+        let near = if city.is_empty() {
+            city
+        } else {
+            crate::i18n::trf("time zone: {}", &[&city])
+        };
+        sentence([added(self.created).unwrap_or_default(), near])
+    }
+
     /// `online|offline|unknown|revoked|expired` and its words
     pub fn state(&self, unix: u64) -> (&'static str, String) {
         use crate::i18n::{ago, tr, trf};
@@ -221,6 +329,7 @@ impl DevicesModel {
         match resp {
             Response::Devices { rows, unreadable } => {
                 self.rows = rows.iter().map(row_from_json).collect();
+                sort_rows(&mut self.rows);
                 self.unreadable = unreadable;
             }
             Response::Relay { data } => {
@@ -389,6 +498,11 @@ fn row_from_json(v: &serde_json::Value) -> DeviceRow {
         status: s("status"),
         online: v["online"].as_bool(),
         last_seen: v["last_seen"].as_u64().unwrap_or(0),
+        created: v["created_at"].as_u64().unwrap_or(0),
+        os: s("os"),
+        os_version: s("os_version"),
+        model: s("model"),
+        zone: s("zone"),
         grants: v["grants"]
             .as_array()
             .map(|a| {
@@ -496,6 +610,59 @@ mod tests {
             "expired",
             "Expired",
         );
+    }
+
+    #[test]
+    fn connected_devices_come_first_and_the_list_does_not_jump() {
+        use serde_json::json;
+        let mut m = host();
+        let row = |id: &str, status: &str, online: bool, seen: u64| json!({"id": id, "status": status, "online": online, "last_seen": seen});
+        let order = |m: &DevicesModel| m.rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+        let list = |a, b| Response::Devices {
+            rows: vec![
+                row("gone", "revoked", true, 999),
+                row("old", "active", false, 10),
+                row("recent", "active", false, 50),
+                row("a", "active", true, a),
+                row("b", "active", true, b),
+            ],
+            unreadable: 0,
+        };
+        m.apply_response(list(100, 200));
+        assert_eq!(order(&m), ["a", "b", "recent", "old", "gone"]);
+        m.apply_response(list(300, 200));
+        assert_eq!(order(&m), ["a", "b", "recent", "old", "gone"]);
+
+        m.apply_response(Response::Cloud {
+            data: json!({"server": {"state": "stopped"}, "devices": [
+                {"name": "Old", "online": false, "last_used_at": 5},
+                {"name": "Vynkor Android · Pixel", "online": false, "last_used_at": 9, "created_at": 1_798_104_000},
+                {"name": "Laptop", "online": true, "last_used_at": 1},
+            ]}),
+        });
+        let names: Vec<&str> = m.cloud.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["Laptop", "Your server", "Vynkor Android · Pixel", "Old"]
+        );
+        assert_eq!(m.cloud[2].about(), "Android, Added 24.12.2026");
+        assert_eq!(m.cloud[3].about(), "");
+    }
+
+    #[test]
+    fn a_device_says_what_it_is_and_where_from() {
+        use serde_json::json;
+        let r = row_from_json(
+            &json!({"os": "android", "os_version": "16", "model": "Google Pixel 6 Pro",
+            "created_at": 1_798_104_000, "zone": "Asia/Tashkent"}),
+        );
+        assert_eq!(r.system(), "Android 16, Google Pixel 6 Pro");
+        assert_eq!(r.origin(), "Added 24.12.2026, time zone: Tashkent");
+        let r = row_from_json(&json!({"os": "unspecified", "zone": "Etc/UTC"}));
+        assert_eq!((r.system(), r.origin()), (String::new(), String::new()));
+        assert_eq!(zone_city("America/Argentina/Buenos_Aires"), "Buenos Aires");
+        crate::i18n::set(crate::i18n::Lang::Ru);
+        assert_eq!(zone_city("Asia/Tashkent"), "Ташкент");
     }
 
     #[test]
@@ -693,6 +860,11 @@ mod tests {
         let row = |g: &[&str]| DeviceRow {
             online: None,
             last_seen: 0,
+            created: 0,
+            os: String::new(),
+            os_version: String::new(),
+            model: String::new(),
+            zone: String::new(),
             id: "d".into(),
             name: "n".into(),
             status: "active".into(),
@@ -741,8 +913,8 @@ mod tests {
         assert_eq!(
             seen,
             [
-                ("Your server", true, "Stopped".to_string()),
                 ("Phone", false, "Online".to_string()),
+                ("Your server", true, "Stopped".to_string()),
                 ("Device without a name", false, "Offline".to_string()),
             ]
         );

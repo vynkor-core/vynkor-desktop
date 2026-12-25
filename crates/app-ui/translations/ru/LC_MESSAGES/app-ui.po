@@ -2361,3 +2361,36 @@ msgstr "Открыть"
 
 msgid "The kernel here listens only to this computer, so a phone in the local network cannot reach it. Pair over the internet, or change bind in the kernel config."
 msgstr "Ядро здесь слушает только этот компьютер, поэтому телефон из локальной сети до него не достучится. Свяжите через интернет или поменяйте bind в настройках ядра."
+
+msgid "Added {}"
+msgstr "Добавлено {}"
+
+msgid "time zone: {}"
+msgstr "часовой пояс: {}"
+
+msgid "Tashkent"
+msgstr "Ташкент"
+
+msgid "Samarkand"
+msgstr "Самарканд"
+
+msgid "Moscow"
+msgstr "Москва"
+
+msgid "Almaty"
+msgstr "Алматы"
+
+msgid "Bishkek"
+msgstr "Бишкек"
+
+msgid "Dushanbe"
+msgstr "Душанбе"
+
+msgid "Yekaterinburg"
+msgstr "Екатеринбург"
+
+msgid "Istanbul"
+msgstr "Стамбул"
+
+msgid "Dubai"
+msgstr "Дубай"

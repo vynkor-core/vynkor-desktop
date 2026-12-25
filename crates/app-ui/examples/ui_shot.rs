@@ -448,6 +448,11 @@ fn sample_devices(w: &AppWindow, a: &Args) {
             grants: grants.iter().map(|g| g.to_string()).collect(),
             online: Some(online),
             last_seen,
+            created: 1_798_104_000,
+            os: "android".into(),
+            os_version: "16".into(),
+            model: "Google Pixel 8".into(),
+            zone: "Asia/Tashkent".into(),
         }
     };
     let user = ["plugins.view", "plugins.logs", "plugins.control"];
@@ -478,7 +483,7 @@ fn sample_devices(w: &AppWindow, a: &Args) {
             "server": {"state": "running"},
             "devices": [
                 {"name": "Vynkor on laptop", "current": true, "online": true},
-                {"name": "Pixel 8", "current": false, "online": false, "last_used_at": 2_800},
+                {"name": "Pixel 8", "current": false, "online": false, "last_used_at": 2_800, "created_at": 1_798_104_000},
             ]
         }),
     });
@@ -1393,6 +1398,11 @@ fn devices_answer(
         grants: vec![],
         online: Some(true),
         last_seen: 100,
+        created: 0,
+        os: String::new(),
+        os_version: String::new(),
+        model: String::new(),
+        zone: String::new(),
     };
     // as in the app: the list is shown again on every tick
     let mut tick = |row: &app_ui::devices::DeviceRow, ms: u64| {

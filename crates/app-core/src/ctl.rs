@@ -195,6 +195,30 @@ impl Drop for CtlServer {
     }
 }
 
+/// phones tell their model and time zone in the background; the next list shows it
+fn ask_phones(
+    facts: &Arc<crate::device_facts::DeviceFacts>,
+    live: &[crate::plugins_api::LiveDevice],
+    voice: &VoiceHandle,
+) {
+    for id in facts.to_ask(live, std::time::Instant::now()) {
+        let (facts, voice) = (facts.clone(), voice.clone());
+        tokio::spawn(async move {
+            let action = format!("{id}.device");
+            let call = voice.link().call_action(&action, serde_json::json!({}));
+            match tokio::time::timeout(std::time::Duration::from_secs(10), call).await {
+                Ok(Ok(data)) => {
+                    if let Ok(v) = serde_json::from_slice(&data) {
+                        facts.learn(&id, &v);
+                    }
+                }
+                Ok(Err(e)) => debug!(error = %e, "a phone did not say what it is"),
+                Err(_) => debug!("a phone did not say what it is in time"),
+            }
+        });
+    }
+}
+
 fn is_critical(setup: Option<&Setup>, tool: &str) -> bool {
     setup.is_some_and(|s| s.is_critical(tool))
 }
@@ -360,19 +384,25 @@ async fn handle(
                 // the kernel store does file io; keep it off the reactor
                 let d = d.clone();
                 let list = matches!(req, Request::DeviceList);
+                let facts = d.facts();
                 let mut reply = tokio::task::spawn_blocking(move || d.handle(&req))
                     .await
                     .unwrap_or_else(|e| Response::Error {
                         message: format!("devices: {e}"),
                     });
-                if let (true, Response::Devices { rows, .. }, Some(p)) =
-                    (list, &mut reply, &plugins)
-                {
-                    match p.live_devices().await {
-                        Ok(live) => crate::devices::mark_live(rows, &live),
-                        // the rows then say nothing about the connection
-                        Err(e) => tracing::debug!(error = %e, "cannot ask who is connected"),
+                if let (true, Response::Devices { rows, .. }) = (list, &mut reply) {
+                    if let Some(p) = &plugins {
+                        match p.live_devices().await {
+                            Ok(live) => {
+                                crate::devices::mark_live(rows, &live);
+                                facts.see(&live);
+                                ask_phones(&facts, &live, &voice);
+                            }
+                            // the rows then say nothing about the connection
+                            Err(e) => tracing::debug!(error = %e, "cannot ask who is connected"),
+                        }
                     }
+                    facts.fill(rows);
                 }
                 reply
             }
