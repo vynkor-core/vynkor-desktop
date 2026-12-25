@@ -76,6 +76,14 @@ impl StoreGlue {
         );
     }
 
+    /// «Update all» goes on with the next plugin
+    fn next_update(&self) {
+        let req = self.model.borrow_mut().next_update();
+        if let Some(req) = req {
+            self.send(Op::Change, req);
+        }
+    }
+
     fn wire(self: &Rc<Self>, window: &AppWindow) {
         let st = window.global::<StoreState>();
         let g = self.clone();
@@ -113,7 +121,17 @@ impl StoreGlue {
             }
         });
         let g = self.clone();
-        st.on_cancel_dialog(move || g.model.borrow_mut().cancel_dialog());
+        st.on_cancel_dialog(move || {
+            g.model.borrow_mut().cancel_dialog();
+            g.next_update();
+        });
+        let g = self.clone();
+        st.on_update_all(move || {
+            let req = g.model.borrow_mut().update_all();
+            if let Some(req) = req {
+                g.send(Op::Change, req);
+            }
+        });
         let g = self.clone();
         st.on_install_base(move || {
             let req = g.model.borrow_mut().install_base();
@@ -152,7 +170,9 @@ impl StoreGlue {
                     if let Some(c) = cue {
                         sound::play(c);
                     }
-                    if self.model.borrow_mut().apply_op(resp) {
+                    let reload = self.model.borrow_mut().apply_op(resp);
+                    self.next_update();
+                    if reload {
                         self.list(false);
                     }
                 }
@@ -265,6 +285,7 @@ impl StoreGlue {
             2
         });
         st.set_working(m.busy.is_some());
+        st.set_updating(m.batch.as_ref().map_or(0, |b| b.left()) as i32);
         st.set_error(m.error.as_str().into());
         st.set_notice(m.notice.as_str().into());
         st.set_restart_needed(m.restart_needed);

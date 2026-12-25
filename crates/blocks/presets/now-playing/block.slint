@@ -6,6 +6,9 @@ export component Block inherits Rectangle {
     in property <string> song;
     in property <string> artist;
     in property <string> state;
+    // "false" when the player has no such track; an older plugin does not say
+    in property <string> can-next;
+    in property <string> can-prev;
     in property <image> cover;
     in property <string> silence;
     in property <string> hint;
@@ -51,7 +54,8 @@ export component Block inherits Rectangle {
                 spacing: 4px;
                 IconBtn {
                     icon: Icons.skip-previous;
-                    clicked => { root.press("prev"); }
+                    opacity: root.can-prev == "false" ? 0.35 : 1;
+                    clicked => { if (root.can-prev != "false") { root.press("prev"); } }
                 }
                 IconBtn {
                     icon: root.state == "Playing" ? Icons.pause : Icons.play-arrow;
@@ -60,7 +64,8 @@ export component Block inherits Rectangle {
                 }
                 IconBtn {
                     icon: Icons.skip-next;
-                    clicked => { root.press("next"); }
+                    opacity: root.can-next == "false" ? 0.35 : 1;
+                    clicked => { if (root.can-next != "false") { root.press("next"); } }
                 }
             }
         }

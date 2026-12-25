@@ -212,6 +212,24 @@ impl Poller {
             .find_map(|(_, st)| st.good.clone())
     }
 
+    /// the player block `spec` shows now: its buttons are meant for that one, also
+    /// when several play
+    pub fn shown_player(&self, spec: &BlockSpec) -> Option<String> {
+        spec.sources.values().find_map(|src| {
+            let call = SourceCall {
+                action: src.action.clone(),
+                params: src.params.clone(),
+            };
+            let good = self.sources.get(&call.key())?.good.as_ref()?;
+            Some(
+                good["player"]
+                    .as_str()
+                    .filter(|_| live(&src.action))?
+                    .into(),
+            )
+        })
+    }
+
     /// the block's inputs from the answers so far
     pub fn values(&self, spec: &BlockSpec) -> BlockInputs {
         let empty = json!({});
@@ -331,13 +349,18 @@ pub fn press_action(files: &Files, id: &str, button: &str) -> Result<String, Str
 pub async fn press(
     link: &crate::agent_link::AgentLink,
     files: &Files,
+    poller: &std::sync::Mutex<Poller>,
     id: &str,
     button: &str,
 ) -> Result<(), String> {
     let action = press_action(files, id, button)?;
-    within(link.call_action(&action, json!({})))
-        .await
-        .map(|_| ())
+    let spec = blocks::store::get(files, id)?.spec;
+    let player = poller.lock().ok().and_then(|p| p.shown_player(&spec));
+    let params = match player {
+        Some(p) if action.starts_with("media_") => json!({ "player": p }),
+        _ => json!({}),
+    };
+    within(link.call_action(&action, params)).await.map(|_| ())
 }
 
 /// one round: call what is due, then the inputs of every block; `installed`: the ids of
@@ -482,9 +505,10 @@ mod tests {
             t += LIVE_EVERY;
         }
         let calls = p.due(t, &blocks);
-        let song = json!({"status": "Playing", "metadata": {"title": "Song"}});
+        let song = json!({"player": "mpd", "status": "Playing", "metadata": {"title": "Song"}});
         p.record(&calls[0], t, Ok(song));
         assert_eq!(p.values(&blocks[0].spec).values["song"], "Song");
+        assert_eq!(p.shown_player(&blocks[0].spec).as_deref(), Some("mpd"));
         // the player is gone: so is its song
         t += LIVE_EVERY;
         let calls = p.due(t, &blocks);

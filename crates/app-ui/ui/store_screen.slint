@@ -50,6 +50,8 @@ export global StoreState {
     // 0 loading, 1 list, 2 nothing loaded (see error)
     in property <int> phase;
     in property <bool> working;
+    // «Update all» at work: how many are left
+    in property <int> updating;
     in property <string> error;
     in property <string> notice;
     in property <bool> restart-needed;
@@ -70,6 +72,7 @@ export global StoreState {
     callback confirm-remove();
     callback cancel-dialog();
     callback install-base();
+    callback update-all();
     callback restart();
 
     public pure function badge(status: string) -> string {
@@ -284,6 +287,26 @@ component BaseOffer inherits Rectangle {
                 clicked => { StoreState.install-base(); }
             }
         }
+    }
+}
+
+// every update with one click
+component UpdateAll inherits HorizontalLayout {
+    spacing: 18px;
+    Text {
+        horizontal-stretch: 1;
+        text: StoreState.updating > 0 ? @tr("Updating, left: {}", StoreState.updating)
+            : @tr("New versions: {}", StoreState.counts[2]);
+        font-size: Look.text-body;
+        color: Theme.on-surface-variant;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    Btn {
+        text: @tr("Update all");
+        filled: true;
+        enabled: !StoreState.working && StoreState.updating == 0;
+        clicked => { StoreState.update-all(); }
     }
 }
 
@@ -521,6 +544,7 @@ export component StoreScreen inherits Rectangle {
         }
         if StoreState.phase == 1 && StoreState.view != 3: Scroller {
             if StoreState.base-missing > 0 && StoreState.view == 0 && StoreState.group == "" && StoreState.query == "": BaseOffer { }
+            if StoreState.view == 2 && StoreState.query == "" && (StoreState.counts[2] > 1 || StoreState.updating > 0): UpdateAll { }
             if StoreState.sections.length == 0: Hint {
                 text: StoreState.query != "" ? @tr("Nothing matches. Try other words or another tab.")
                     : StoreState.view == 2 ? @tr("Everything is up to date.")

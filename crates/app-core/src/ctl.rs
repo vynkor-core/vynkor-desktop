@@ -227,15 +227,25 @@ async fn handle(
 ) -> std::io::Result<()> {
     let resp = match read_msg::<_, Request>(&mut conn).await {
         Ok(Request::BlockPress { id, button }) => match &blocks {
-            Some(b) => match crate::block_poll::press(&b.link, &b.files, &id, &button).await {
-                Ok(()) => {
-                    b.refresher.pressed();
-                    Response::Ok {
-                        message: "done".into(),
+            Some(b) => {
+                match crate::block_poll::press(&b.link, &b.files, &b.refresher.poller, &id, &button)
+                    .await
+                {
+                    Ok(()) => {
+                        b.refresher.pressed();
+                        // a browser says «paused» a moment after it was told to
+                        let later = b.clone();
+                        tokio::spawn(async move {
+                            tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+                            later.refresher.pressed();
+                        });
+                        Response::Ok {
+                            message: "done".into(),
+                        }
                     }
+                    Err(message) => Response::Error { message },
                 }
-                Err(message) => Response::Error { message },
-            },
+            }
             None => Response::Error {
                 message: "blocks are not available here".into(),
             },
