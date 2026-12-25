@@ -652,36 +652,13 @@ fn show_devices(
     unix: u64,
     qr_cache: &RefCell<Option<(String, slint::Image)>>,
 ) {
-    use slint::{ModelRc, SharedString, VecModel};
     let st = w.global::<DevicesState>();
     st.set_is_host(d.role != "client");
     st.set_error(app_ui::i18n::tr(&d.error).into());
     st.set_unreadable(d.unreadable_text().into());
     st.set_relay(d.relay.as_str().into());
     st.set_relay_error(app_ui::i18n::tr(&d.relay_error).into());
-    let rows: Vec<DeviceItem> = d
-        .rows
-        .iter()
-        .map(|r| DeviceItem {
-            id: r.id.as_str().into(),
-            name: r.name.as_str().into(),
-            status: r.status.as_str().into(),
-            preset: r.preset().into(),
-            grants: ModelRc::new(VecModel::from(
-                r.grants
-                    .iter()
-                    .map(|g| SharedString::from(app_ui::devices::grant_label(g)))
-                    .collect::<Vec<_>>(),
-            )),
-            perms: ModelRc::new(VecModel::from(
-                GRANTS
-                    .iter()
-                    .map(|g| r.grants.iter().any(|x| x == g))
-                    .collect::<Vec<_>>(),
-            )),
-        })
-        .collect();
-    st.set_rows(ModelRc::new(VecModel::from(rows)));
+    app_ui::devices_glue::show_rows(w, &d.rows, unix);
     let (head, detail) = d.link_text();
     st.set_client_head(head.into());
     st.set_client_detail(detail.into());

@@ -37,9 +37,6 @@ msgstr "Ключ API (хранится в хранилище секретов, �
 msgid "Accent"
 msgstr "Акцент"
 
-msgid "Active"
-msgstr "Активно"
-
 msgid "Add"
 msgstr "Добавить"
 
@@ -2328,3 +2325,12 @@ msgstr "Смотреть, что где стоит на главном экра�
 
 msgid "Small cards on Home. Move them with the button beside the greeting, or ask the assistant to."
 msgstr "Небольшие карточки на главном экране. Переставить их можно кнопкой у приветствия или попросив ассистента."
+
+msgid "Expired"
+msgstr "Срок истёк"
+
+msgid "Offline, seen {}"
+msgstr "Не в сети, был {}"
+
+msgid "Paired"
+msgstr "Привязано"

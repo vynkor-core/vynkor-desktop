@@ -9,6 +9,9 @@ export struct DeviceItem {
     id: string,
     name: string,
     status: string,
+    // online, offline, unknown, revoked, expired
+    state: string,
+    state-text: string,
     preset: string,
     grants: [string],
     // the five grants in the order of the checkboxes
@@ -110,6 +113,8 @@ component DeviceRow inherits Rectangle {
     callback revoke();
     callback remove();
     property <bool> active: root.d.status == "active";
+    property <bool> online: root.d.state == "online";
+    property <color> tint: root.online ? Theme.primary : root.active ? Theme.on-surface-variant : Theme.error;
     border-radius: Look.r-card;
     background: Theme.surface-container-low;
     height: box.preferred-height;
@@ -123,12 +128,12 @@ component DeviceRow inherits Rectangle {
                 width: 52px;
                 height: 52px;
                 border-radius: 16px;
-                background: root.active ? Theme.secondary-container : Theme.surface-container-highest;
+                background: root.online ? Theme.secondary-container : Theme.surface-container-highest;
                 Image {
                     source: @image-url("icons/smartphone.svg");
                     width: 26px;
                     height: 26px;
-                    colorize: root.active ? Theme.on-secondary-container : Theme.on-surface-variant;
+                    colorize: root.online ? Theme.on-secondary-container : Theme.on-surface-variant;
                 }
             }
         }
@@ -157,11 +162,11 @@ component DeviceRow inherits Rectangle {
                         height: 8px;
                         y: (parent.height - self.height) / 2;
                         border-radius: 4px;
-                        background: root.active ? Theme.primary : Theme.error;
+                        background: root.tint;
                     }
                     Text {
-                        text: root.active ? @tr("Active") : @tr("Revoked");
-                        color: root.active ? Theme.primary : Theme.error;
+                        text: root.d.state-text;
+                        color: root.tint;
                         font-size: Look.text-small;
                         font-weight: 600;
                         vertical-alignment: center;

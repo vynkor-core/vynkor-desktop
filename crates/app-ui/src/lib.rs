@@ -6,6 +6,7 @@ pub mod account;
 pub mod blocks_view;
 pub mod chats;
 pub mod devices;
+pub mod devices_glue;
 pub mod groups;
 pub mod home;
 pub mod home_glue;
