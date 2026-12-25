@@ -47,5 +47,5 @@ vynkor-manager = { git = "https://github.com/vynkor-core/vynkor-manager", rev = 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 axum = "0.8"
-axum-server = { version = "0.8", features = ["tls-rustls"] }
+axum-server = { version = "0.9", features = ["tls-rustls"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
