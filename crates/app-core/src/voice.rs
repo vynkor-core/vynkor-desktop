@@ -246,9 +246,21 @@ impl VoiceHandle {
             .unwrap_or_else(|_| AgentReply::Failed("voice loop dropped the turn".into()))
     }
 
-    /// a typed turn into a chat; the voice conversation is not touched
-    pub async fn chat(&self, text: &str, session_id: Option<&str>) -> (AgentReply, Option<String>) {
+    /// a typed turn into a chat; the voice conversation is not touched. A new chat is
+    /// named `title`
+    pub async fn chat(
+        &self,
+        text: &str,
+        session_id: Option<&str>,
+        title: Option<&str>,
+    ) -> (AgentReply, Option<String>) {
         let (out, session) = self.link.chat_turn(text, session_id).await;
+        if let (None, Some(id), Some(title)) = (session_id, &session, title) {
+            let name = serde_json::json!({ "id": id, "title": title });
+            if let Err(e) = self.link.chats("chat_session_update", name).await {
+                tracing::warn!(error = %e, "the new chat did not get its name");
+            }
+        }
         let reply = reply_of(out);
         note_reply(&self.replies, &reply);
         (reply, session)

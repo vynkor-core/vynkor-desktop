@@ -16,6 +16,21 @@ const BACKOFF_MAX: Duration = Duration::from_secs(30 * 60);
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// a forced refresh calls a source at most this often
 const FORCE_GAP: Duration = Duration::from_secs(30);
+/// a live source is asked this often, whatever the widget says
+pub const LIVE_EVERY: Duration = Duration::from_secs(3);
+
+/// what is playing changes at any moment, and asking the players costs next to nothing
+fn live(action: &str) -> bool {
+    action == "media_status"
+}
+
+/// «nothing plays» is how things are, not a failure. The plugin reports it as an error
+/// when there is no player, or several that all stand still
+fn silence(action: &str, error: &str) -> bool {
+    live(action)
+        && (error.contains("ERR_MEDIA_NO_PLAYERS")
+            || error.contains("no player is playing or paused"))
+}
 
 /// one plugin call a block source needs
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +56,14 @@ struct SourceState {
     good: Option<Value>,
     error: Option<String>,
     answered: bool,
+}
+
+fn pace(action: &str, every: Duration) -> Duration {
+    if live(action) {
+        every.min(LIVE_EVERY)
+    } else {
+        every
+    }
 }
 
 /// what a block shows right now
@@ -113,9 +136,10 @@ impl Poller {
             if keys.as_ref().is_some_and(|k| !k.contains(key)) || st.next.is_none() {
                 continue;
             }
-            if st
-                .last_call
-                .is_some_and(|l| now.duration_since(l) < FORCE_GAP)
+            if !live(&key.0)
+                && st
+                    .last_call
+                    .is_some_and(|l| now.duration_since(l) < FORCE_GAP)
             {
                 continue;
             }
@@ -138,21 +162,44 @@ impl Poller {
                 Ok(v)
             }
         });
+        let answer = match answer {
+            Err(e) if silence(&call.action, &e) => Ok(json!({})),
+            other => other,
+        };
         st.answered = true;
         match answer {
             Ok(v) => {
                 st.good = Some(v);
                 st.error = None;
                 st.fails = 0;
-                st.next = Some(now + st.every);
+                st.next = Some(now + pace(&call.action, st.every));
             }
             Err(e) => {
                 st.error = Some(e);
                 st.fails += 1;
-                let backoff = BACKOFF_FIRST
-                    .saturating_mul(1 << (st.fails - 1).min(10))
-                    .min(BACKOFF_MAX);
+                // a player just closed or started: no reason to look away for long
+                let backoff = if live(&call.action) {
+                    st.every
+                } else {
+                    BACKOFF_FIRST
+                        .saturating_mul(1 << (st.fails - 1).min(10))
+                        .min(BACKOFF_MAX)
+                };
                 st.next = Some(now + backoff);
+            }
+        }
+    }
+
+    /// is there anything to ask every few seconds
+    pub fn has_live(&self) -> bool {
+        self.sources.keys().any(|(a, _)| live(a))
+    }
+
+    /// a button changed what plays: look at it now
+    pub fn hurry_live(&mut self, now: Instant) {
+        for ((action, _), st) in &mut self.sources {
+            if live(action) && st.next.is_some() {
+                st.next = Some(now);
             }
         }
     }
@@ -258,6 +305,14 @@ impl Refresher {
             .force(Instant::now(), spec.as_ref());
         self.wake.notify_one();
         Ok(n)
+    }
+
+    /// after a button that runs a plugin action
+    pub fn pressed(&self) {
+        if let Ok(mut p) = self.poller.lock() {
+            p.hurry_live(Instant::now());
+        }
+        self.wake.notify_one();
     }
 }
 
@@ -401,6 +456,62 @@ mod tests {
             0,
             "both still out"
         );
+    }
+
+    fn player(id: &str) -> blocks::Block {
+        block(
+            id,
+            r#"{"title":"M","sources":{"m":{"action":"media_status","every":"1m"}},
+            "fields":{"song":{"from":"m","path":"/metadata/title","type":"text"}}}"#,
+        )
+    }
+
+    #[test]
+    fn music_started_after_a_silence_shows_in_seconds() {
+        let mut p = Poller::default();
+        let blocks = [player("m")];
+        let mut t = Instant::now();
+        // a stopped mpd and a browser that plays nothing: an error, every time
+        for _ in 0..10 {
+            let calls = p.due(t, &blocks);
+            assert_eq!(calls.len(), 1, "asked every {LIVE_EVERY:?}");
+            let e = "media_status: ERR_MEDIA_AMBIGUOUS: no player is playing or paused, pass `player`: [\"mpd\", \"firefox\"]";
+            p.record(&calls[0], t, Err(e.into()));
+            let v = p.values(&blocks[0].spec);
+            assert_eq!((v.error.as_str(), &v.values["song"]), ("", &json!("")));
+            t += LIVE_EVERY;
+        }
+        let calls = p.due(t, &blocks);
+        let song = json!({"status": "Playing", "metadata": {"title": "Song"}});
+        p.record(&calls[0], t, Ok(song));
+        assert_eq!(p.values(&blocks[0].spec).values["song"], "Song");
+        // the player is gone: so is its song
+        t += LIVE_EVERY;
+        let calls = p.due(t, &blocks);
+        p.record(&calls[0], t, Err("ERR_MEDIA_NO_PLAYERS: no MPRIS".into()));
+        assert_eq!(p.values(&blocks[0].spec).values["song"], "");
+        // a real failure waits as long as the widget says, never half an hour
+        for _ in 0..8 {
+            t += MIN;
+            let calls = p.due(t, &blocks);
+            assert_eq!(calls.len(), 1);
+            p.record(&calls[0], t, Err("plugin not running".into()));
+        }
+    }
+
+    #[test]
+    fn a_button_shows_its_effect_at_once() {
+        let mut p = Poller::default();
+        let t = Instant::now();
+        let blocks = [player("m"), battery("b")];
+        for c in p.due(t, &blocks) {
+            p.record(&c, t, Ok(json!({})));
+        }
+        assert!(p.has_live() && p.due(t, &blocks).is_empty());
+        p.hurry_live(t);
+        let calls = p.due(t, &blocks);
+        assert_eq!(calls.len(), 1, "only the player");
+        assert_eq!(calls[0].action, "media_status");
     }
 
     #[test]

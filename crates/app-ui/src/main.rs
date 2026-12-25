@@ -187,6 +187,7 @@ fn main() -> anyhow::Result<()> {
         socket: socket.clone(),
         tx: chat_tx,
         wanted_query: RefCell::default(),
+        wanted_chat: RefCell::default(),
         bubbles: Rc::new(VecModel::default()),
     });
     window.set_chat_bubbles(ModelRc::from(chats.bubbles.clone()));
@@ -199,13 +200,13 @@ fn main() -> anyhow::Result<()> {
     let (approval_tx, approval_rx) = mpsc::channel();
     window.on_voice_decision({
         let (handle, socket, weak) = (rt.handle().clone(), socket.clone(), window.as_weak());
-        move |goal, approve| {
+        move |goal, approve, all| {
             let Some(w) = weak.upgrade() else { return };
             if goal.is_empty() || goal != w.get_voice_goal() { return; }
             w.set_voice_goal("".into());
             let socket = socket.clone();
             handle.spawn(async move {
-                let req = Request::VoiceDecision { goal_id: goal.to_string(), approve };
+                let req = Request::VoiceDecision { goal_id: goal.to_string(), approve, all };
                 if !matches!(link::request(&socket, &req).await, Ok(Response::Turn { outcome, .. }) if outcome != "failed") {
                     tracing::warn!("voice decision was not accepted");
                 }
@@ -311,6 +312,7 @@ fn main() -> anyhow::Result<()> {
                 }
                 if *asked_details.borrow() != goal {
                     w.set_decision_details("".into());
+                    w.set_decision_critical(false);
                     if !goal.is_empty() {
                         let (socket, tx, id) = (socket.clone(), details_tx.clone(), goal.clone());
                         handle.spawn(async move {
@@ -328,7 +330,8 @@ fn main() -> anyhow::Result<()> {
                 }
                 while let Ok((id, data)) = details_rx.try_recv() {
                     if *asked_details.borrow() == id {
-                        w.set_decision_details(app_ui::access::details(&data["params"]).into());
+                        w.set_decision_details(app_ui::access::asked(&data).into());
+                        w.set_decision_critical(data["critical"] == true);
                     }
                 }
             }
@@ -1148,6 +1151,12 @@ enum ChatMsg {
         id: String,
         resp: io::Result<Response>,
     },
+    /// the chat a widget's button asked for by name
+    Found {
+        title: String,
+        say: String,
+        resp: io::Result<Response>,
+    },
     Sent {
         session: Option<String>,
         text: String,
@@ -1164,6 +1173,8 @@ struct ChatsCtl {
     tx: mpsc::Sender<ChatMsg>,
     /// the search the user last asked for; an older answer is dropped
     wanted_query: RefCell<String>,
+    /// the chat a widget's button asked for; opening another one drops it
+    wanted_chat: RefCell<String>,
     /// the open chat's bubbles, kept across renders so shown bubbles stay put
     bubbles: Rc<VecModel<BubbleData>>,
 }
@@ -1212,6 +1223,28 @@ impl ChatsCtl {
         self.ask(req, move |resp| ChatMsg::Show { id, resp });
     }
 
+    /// a message into the open chat, or the first one of a new chat
+    fn send(&self, w: &AppWindow, text: String) {
+        let (session, title) = {
+            let mut m = self.model.borrow_mut();
+            let session = m.open.clone();
+            m.begin_send(session.clone(), &text);
+            (session, m.new_title.clone())
+        };
+        sound::play(Cue::Sent);
+        let req = Request::ChatSend {
+            title: title.filter(|_| session.is_none()),
+            session_id: session.clone(),
+            text: text.clone(),
+        };
+        self.ask(req, move |resp| ChatMsg::Sent {
+            session,
+            text,
+            resp,
+        });
+        self.render(w);
+    }
+
     fn handle_msg(&self, w: &AppWindow, msg: ChatMsg) {
         let history = |resp: &io::Result<Response>| match resp {
             Ok(Response::History { offline, data }) => Some((*offline, data.clone())),
@@ -1256,6 +1289,27 @@ impl ChatsCtl {
                 if history(&resp).is_some() {
                     self.model.borrow_mut().apply_delete(&id);
                     self.refresh_list(false);
+                }
+            }
+            ChatMsg::Found { title, say, resp } => {
+                if *self.wanted_chat.borrow() != title {
+                    return;
+                }
+                self.wanted_chat.borrow_mut().clear();
+                let Some((_, data)) = history(&resp) else {
+                    // not known whether there is one: a second of the same name is worse
+                    sound::play(Cue::Error);
+                    self.model.borrow_mut().offline = true;
+                    self.render(w);
+                    return;
+                };
+                let id = data["id"].as_str();
+                self.model.borrow_mut().open_named(&title, id);
+                if let Some(id) = id {
+                    self.show(id);
+                }
+                if !say.is_empty() && !self.model.borrow().turn_running() {
+                    self.send(w, say);
                 }
             }
             ChatMsg::Cancelled { resp } => match resp {
@@ -1387,6 +1441,7 @@ fn wire_chats(window: &AppWindow, chats: &Rc<ChatsCtl>) {
         let (c, weak) = (chats.clone(), window.as_weak());
         move |id| {
             let Some(w) = weak.upgrade() else { return };
+            c.wanted_chat.borrow_mut().clear();
             c.model.borrow_mut().open_chat(&id);
             c.show(&id);
             c.render(&w);
@@ -1396,8 +1451,22 @@ fn wire_chats(window: &AppWindow, chats: &Rc<ChatsCtl>) {
         let (c, weak) = (chats.clone(), window.as_weak());
         move || {
             let Some(w) = weak.upgrade() else { return };
+            c.wanted_chat.borrow_mut().clear();
             c.model.borrow_mut().new_chat();
             c.render(&w);
+        }
+    });
+    window.on_chat_named({
+        let (c, weak) = (chats.clone(), window.as_weak());
+        move |title, say| {
+            let Some(w) = weak.upgrade() else { return };
+            let (title, say) = (title.to_string(), say.to_string());
+            *c.wanted_chat.borrow_mut() = title.clone();
+            w.set_screen(1);
+            let req = Request::ChatFind {
+                title: title.clone(),
+            };
+            c.ask(req, move |resp| ChatMsg::Found { title, say, resp });
         }
     });
     window.on_chat_search({
@@ -1431,24 +1500,8 @@ fn wire_chats(window: &AppWindow, chats: &Rc<ChatsCtl>) {
             if text.is_empty() {
                 return;
             }
-            let session = {
-                let mut m = c.model.borrow_mut();
-                let session = m.open.clone();
-                m.begin_send(session.clone(), &text);
-                session
-            };
-            sound::play(Cue::Sent);
             w.set_chat_draft("".into());
-            let req = Request::ChatSend {
-                session_id: session.clone(),
-                text: text.clone(),
-            };
-            c.ask(req, move |resp| ChatMsg::Sent {
-                session,
-                text,
-                resp,
-            });
-            c.render(&w);
+            c.send(&w, text);
         }
     });
     window.on_chat_cancel({
@@ -1460,7 +1513,7 @@ fn wire_chats(window: &AppWindow, chats: &Rc<ChatsCtl>) {
     });
     window.on_chat_resume({
         let (c, weak) = (chats.clone(), window.as_weak());
-        move |goal_id, approve| {
+        move |goal_id, approve, all| {
             let Some(w) = weak.upgrade() else { return };
             let Some(session) = c.model.borrow_mut().take_approval(&goal_id) else {
                 return;
@@ -1468,6 +1521,7 @@ fn wire_chats(window: &AppWindow, chats: &Rc<ChatsCtl>) {
             let req = Request::Resume {
                 goal_id: goal_id.to_string(),
                 approve,
+                all,
             };
             c.ask(req, move |resp| ChatMsg::Sent {
                 session,

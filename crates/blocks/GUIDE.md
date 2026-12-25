@@ -18,7 +18,8 @@ A copy nobody changed follows new versions of its original by itself. A changed
 one is left alone; `block_list` then says `original.new_version`. To update it and
 keep the changes: `block_get` gives the user's code and `new_version`; move the
 changes into the new code, `block_put` it, then `block_update {id, keep: true}`.
-`block_update {id}` takes the new version and drops the changes.
+`block_update {id}` takes the new version and drops the changes. It also brings the
+original back when the user no longer wants the changes: no need to remove and add.
 
 ## The workflow
 
@@ -201,7 +202,14 @@ background's text color, so text still reads.
     media_next, media_prev): runs at once;
   - `{"say": "..."}`: sends the phrase to you as if the user said it;
     the answer shows in the app and is spoken only with `"speak": true`;
-  - `{"open": "chats"}`: home, chats, plugins, store, devices or settings;
+  - `{"chat": "Tasks"}`: opens the chat of that name. You do not have to make it first:
+    when there is none, the button opens an empty one, and it gets the name with the
+    first message. With `"say"` the phrase is sent into that chat:
+    `{"chat": "Tasks", "say": "What is left for today?"}`. Good for a widget about one
+    thing (tasks, sport, a project): its talk stays in one place;
+  - `{"open": "chats"}`: home, chats, plugins, store, devices, settings, one page of the
+    settings (`settings/voice`; also general, look, home, permissions, shortcuts, account)
+    or a plugin in the Store (`plugin/weather`);
   - `{"refresh": true}`: fetches this block's sources now.
   Anything that changes data (a task, an event, a message) is a `say` button:
   you then do it with the user's confirmation as usual.

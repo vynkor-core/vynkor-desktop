@@ -224,6 +224,13 @@ pub enum Button {
         speak: bool,
     },
     Open(Screen),
+    /// the page of plugin `slug` in the Store
+    OpenPlugin(String),
+    /// the chat named `title`, made with the first message; `say`: a phrase sent into it
+    Chat {
+        title: String,
+        say: Option<String>,
+    },
     /// fetch this block's sources now
     Refresh,
 }
@@ -236,6 +243,31 @@ pub enum Screen {
     Store,
     Devices,
     Settings,
+    /// one page of the settings
+    SettingsPage(SettingsPage),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsPage {
+    General,
+    Look,
+    Home,
+    Voice,
+    Permissions,
+    Shortcuts,
+    Account,
+}
+
+impl SettingsPage {
+    pub const ALL: [(&'static str, SettingsPage); 7] = [
+        ("settings/general", SettingsPage::General),
+        ("settings/look", SettingsPage::Look),
+        ("settings/home", SettingsPage::Home),
+        ("settings/voice", SettingsPage::Voice),
+        ("settings/permissions", SettingsPage::Permissions),
+        ("settings/shortcuts", SettingsPage::Shortcuts),
+        ("settings/account", SettingsPage::Account),
+    ];
 }
 
 impl Screen {
@@ -247,7 +279,10 @@ impl Screen {
             "store" => Screen::Store,
             "devices" => Screen::Devices,
             "settings" => Screen::Settings,
-            _ => return None,
+            page => {
+                let (_, p) = SettingsPage::ALL.iter().find(|(n, _)| *n == page)?;
+                Screen::SettingsPage(*p)
+            }
         })
     }
 
@@ -259,8 +294,21 @@ impl Screen {
             Screen::Store => "store",
             Screen::Devices => "devices",
             Screen::Settings => "settings",
+            Screen::SettingsPage(p) => SettingsPage::ALL
+                .iter()
+                .find(|(_, x)| *x == p)
+                .map_or("settings", |(n, _)| n),
         }
     }
+}
+
+/// everything `open` takes
+pub fn screens() -> Vec<&'static str> {
+    ["home", "chats", "plugins", "store", "devices", "settings"]
+        .into_iter()
+        .chain(SettingsPage::ALL.iter().map(|(n, _)| *n))
+        .chain(["plugin/<name>"])
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -334,6 +382,7 @@ struct RawButton {
     action: Option<String>,
     say: Option<Words>,
     open: Option<String>,
+    chat: Option<Words>,
     #[serde(default)]
     speak: Option<bool>,
     #[serde(default)]
@@ -550,10 +599,27 @@ pub fn parse_spec_in(json: &str, lang: Lang) -> Result<BlockSpec, String> {
                 "button name {name:?}: use lowercase letters, digits and dashes"
             ));
         }
-        if b.speak.is_some() && b.say.is_none() {
+        if b.speak.is_some() && (b.say.is_none() || b.chat.is_some()) {
             return Err(format!(
-                "button {name:?}: only a say button takes \"speak\""
+                "button {name:?}: only a say button without a chat takes \"speak\""
             ));
+        }
+        if let Some(chat) = &b.chat {
+            if b.action.is_some() || b.open.is_some() || b.refresh.is_some() {
+                return Err(format!("button {name:?}: a chat goes only with \"say\""));
+            }
+            let title = chat.pick(lang).trim().to_string();
+            if title.is_empty() || title.chars().count() > MAX_TITLE {
+                return Err(format!(
+                    "button {name:?}: the chat's name must be 1..={MAX_TITLE} characters"
+                ));
+            }
+            let say = b.say.as_ref().map(|s| s.pick(lang).trim().to_string());
+            if say.as_deref() == Some("") {
+                return Err(format!("button {name:?}: say is empty"));
+            }
+            buttons.insert(name, Button::Chat { title, say });
+            continue;
         }
         let button = match (b.action, b.say, b.open, b.refresh) {
             (None, None, None, Some(true)) => Button::Refresh,
@@ -570,12 +636,18 @@ pub fn parse_spec_in(json: &str, lang: Lang) -> Result<BlockSpec, String> {
                 text: s.pick(lang).trim().to_string(),
                 speak: b.speak.unwrap_or(false),
             },
-            (None, None, Some(o), None) => Button::Open(
-                Screen::parse(&o).ok_or_else(|| format!("button {name:?}: no screen {o:?}"))?,
-            ),
+            (None, None, Some(o), None) => match o.strip_prefix("plugin/") {
+                Some(slug) if valid_id(slug) => Button::OpenPlugin(slug.to_string()),
+                _ => Button::Open(Screen::parse(&o).ok_or_else(|| {
+                    format!(
+                        "button {name:?}: no screen {o:?}; there are {}",
+                        screens().join(", ")
+                    )
+                })?),
+            },
             _ => {
                 return Err(format!(
-                    "button {name:?}: give exactly one of action, say (not empty), open or \"refresh\": true"
+                    "button {name:?}: give exactly one of action, say (not empty), chat, open or \"refresh\": true"
                 ))
             }
         };

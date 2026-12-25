@@ -134,14 +134,15 @@ pub fn install(
     Ok(e)
 }
 
-/// replace the copy `id` with the newest version of its original
+/// replace the copy `id` with its original in the newest version; also the way back
+/// from the user's changes
 pub fn update(files: &Files, catalog: &Catalog, id: &str, by: &str) -> Result<Entry, String> {
     let s = status(files, catalog, id)
         .ok_or_else(|| format!("widget {id:?} is not a copy of a ready-made one"))?;
     let p = catalog
         .get(&s.origin.name)
-        .filter(|_| s.newer.is_some())
-        .ok_or_else(|| format!("widget {id:?} has no newer version"))?;
+        .filter(|_| s.newer.is_some() || s.changed)
+        .ok_or_else(|| format!("widget {id:?} is the original already"))?;
     let spec = if p.needs_image {
         // the picture is the user's
         let old = store::get(files, id)?.spec.images;
@@ -151,9 +152,14 @@ pub fn update(files: &Files, catalog: &Catalog, id: &str, by: &str) -> Result<En
         p.spec.clone()
     };
     let title = parse_spec(&spec)?.title;
-    let summary = lang::current()
-        .pick("Widget “{}” updated", "Виджет «{}» обновлён")
-        .replace("{}", &title);
+    let done = match s.newer {
+        Some(_) => lang::current().pick("Widget “{}” updated", "Виджет «{}» обновлён"),
+        None => lang::current().pick(
+            "Widget “{}” is the original again",
+            "Виджет «{}» снова как в оригинале",
+        ),
+    };
+    let summary = done.replace("{}", &title);
     let e = store::put(files, id, &p.slint, &spec, None, by, &summary)?;
     stamp(files, id, p)?;
     Ok(e)
@@ -240,6 +246,23 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_copy_goes_back_to_its_original() {
+        let (_d, f) = tmp();
+        add(&f, "clock");
+        let c = Catalog::builtin();
+        let own = slint(&f, "clock") + "\n// mine\n";
+        let spec = std::fs::read_to_string(f.blocks.join("clock").join(BLOCK_SPEC)).unwrap();
+        store::put(&f, "clock", &own, &spec, None, "you", "Mine").unwrap();
+        assert!(status(&f, &c, "clock").unwrap().changed);
+        update(&f, &c, "clock", "assistant").unwrap();
+        assert!(!status(&f, &c, "clock").unwrap().changed);
+        assert!(!slint(&f, "clock").contains("// mine"));
+        assert!(update(&f, &c, "clock", "assistant").is_err());
+        undo_last(&f).unwrap().unwrap();
+        assert!(slint(&f, "clock").contains("// mine"));
+    }
+
+    #[test]
     fn a_changed_copy_is_only_offered_the_new_version() {
         let (_d, f) = tmp();
         add(&f, "clock");
@@ -262,7 +285,9 @@ mod tests {
         let s = status(&f, &c, "clock").unwrap();
         assert!(s.changed && s.newer.is_none());
         assert_eq!(slint(&f, "clock"), mine);
-        assert!(update(&f, &c, "clock", "you").is_err());
+        // the original is still there for the asking
+        update(&f, &c, "clock", "you").unwrap();
+        assert!(!status(&f, &c, "clock").unwrap().changed);
     }
 
     #[test]

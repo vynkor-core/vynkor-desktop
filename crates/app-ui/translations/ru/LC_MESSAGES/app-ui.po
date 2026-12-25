@@ -1775,7 +1775,13 @@ msgid "Requested action: {}"
 msgstr "Действие агента — {}"
 
 msgid "Allow once"
-msgstr "Разрешить один раз"
+msgstr "Один раз"
+
+msgid "For this request"
+msgstr "На всю просьбу"
+
+msgid "“{}”"
+msgstr "«{}»"
 
 msgid "Create a note"
 msgstr "Создать заметку"

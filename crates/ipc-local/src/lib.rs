@@ -61,6 +61,14 @@ pub enum Request {
     ChatSend {
         session_id: Option<String>,
         text: String,
+        /// a new chat gets this name (a widget's own chat); an existing one keeps its own
+        #[serde(default)]
+        title: Option<String>,
+    },
+    /// the chat named `title`, for a widget's button: `History` with `{id}`, null when
+    /// there is none yet
+    ChatFind {
+        title: String,
     },
     /// stops the chat turn in flight (`ChatSend`); `Ok` says "cancelled" or
     /// "nothing to cancel", the pending `ChatSend` then answers `cancelled`
@@ -69,6 +77,9 @@ pub enum Request {
     Resume {
         goal_id: String,
         approve: bool,
+        /// yes also to the same action again, until this goal is over
+        #[serde(default)]
+        all: bool,
     },
     /// push-to-talk without the hotkey
     Ptt {
@@ -77,7 +88,8 @@ pub enum Request {
     /// the key was tapped, not held: the talk goes on by itself from here
     PttHandsFree,
     ApprovalHistory,
-    /// what exactly the agent asks to do in goal `goal_id`: `History` with `{tool, params}`
+    /// what exactly the agent asks to do in goal `goal_id`: `History` with
+    /// `{tool, params, name, critical}`; `name`: what the `id` in the params is called
     ApprovalDetails {
         goal_id: String,
     },
@@ -93,6 +105,9 @@ pub enum Request {
     VoiceDecision {
         goal_id: String,
         approve: bool,
+        /// like in `Resume`
+        #[serde(default)]
+        all: bool,
     },
     /// push-to-talk from a shortcut that runs a command: start, or stop when listening
     PttToggle,
@@ -592,7 +607,8 @@ mod tests {
             r,
             Request::ChatSend {
                 session_id: None,
-                text: "x".into()
+                text: "x".into(),
+                title: None,
             }
         );
         let r: Request =

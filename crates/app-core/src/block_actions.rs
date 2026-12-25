@@ -40,7 +40,7 @@ const SAMPLE_MAX: usize = 4 * 1024;
 
 const PUT_HELP: &str = r#"Create or replace a widget (block): a small Slint component shown as a card in the «Today» column of the desktop app's home screen. Applies at once; the user can undo it. Read block_guide once before your first block (components, theme colors, card styles, pictures, time formats, examples), and call block_sources to see the data. A preset (block_presets, block_add) is often the better start.
 slint: `export component Block inherits Rectangle {` exactly, no background on its root, only `import { ... } from "vynkor";`. Inputs are `in property` named like the spec's fields (text/time→string, number→float, bool→bool, image→image, list→[{...: string}]) or built-ins (now-time, now-date, weekday, minute, status, last-reply, last-chat-title, error, loading). Buttons: `callback press(string);` and root.press("<name>"). Slint has no else: `if a: Label { }` `if !a: Label { }` `for x in list: Tile { }`, always with a colon and one element. Colors from Card (ink, ink-soft, tile, line, accent) and Theme, sizes from Look; never hard-code them.
-spec: {"title", "card": plain|tonal|accent|outline|none, "sources": {name: {action, params, every}}, "fields": {name: {from, path, type: text|number|bool|time|image|list, format?, item?}}, "images": {name: "file.png"}, "buttons": {name: {action}|{say, speak?}|{open}|{refresh: true}}}.
+spec: {"title", "card": plain|tonal|accent|outline|none, "sources": {name: {action, params, every}}, "fields": {name: {from, path, type: text|number|bool|time|image|list, format?, item?}}, "images": {name: "file.png"}, "buttons": {name: {action}|{say, speak?}|{chat, say?}|{open}|{refresh: true}}}. {chat: "Tasks"} opens the chat of that name (it appears by itself); {open} takes a screen, a settings page or plugin/<name>.
 files: the pictures `images` names, {"file.png": {"path": "/abs"} | {"base64": "..."}}.
 On a mistake nothing changes and the error says line:column: what is wrong; fix it and call again."#;
 
@@ -114,7 +114,7 @@ pub fn specs() -> Vec<ActionSpec> {
         ),
         spec(
             BLOCK_UPDATE,
-            "Replace a widget on home that was copied from a ready-made one with its new version (block_list shows original.new_version). One the user changed loses the changes: to keep them, move them into the new version block_get gives, save that with block_put, then call this with keep: true. The user can undo it",
+            "Put the original, in its newest version, back in place of a widget on home that was copied from a ready-made one: when block_list shows original.new_version, or when the user wants the official one back after changes (original.changed). A widget the user changed loses the changes: to keep them, move them into the new version block_get gives, save that with block_put, then call this with keep: true. The user can undo it",
             json!({"type": "object", "properties": {
                 "id": id,
                 "keep": {"type": "boolean", "description": "Leave the widget as it is and stop offering this version"}
@@ -306,7 +306,8 @@ fn sources(sample: &dyn Fn(&str) -> Option<Value>) -> Value {
         "buttons": {
             "action": blocks::BUTTON_ACTIONS,
             "say": "any phrase, sent to the assistant as if the user said it",
-            "open": ["home", "chats", "plugins", "store", "devices", "settings"]
+            "chat": "the name of a chat to open, made on the first message; with \"say\" the phrase goes into it",
+            "open": blocks::screens()
         },
         "builtins": blocks::BUILTINS,
     })
@@ -395,7 +396,7 @@ pub fn add(
     })?;
     if files.blocks.join(id).is_dir() {
         return Err(format!(
-            "a block {id:?} is already there; give another \"id\" or change it with block_put"
+            "a block {id:?} is already there; block_update puts its original back, block_put changes it, another \"id\" adds one more"
         ));
     }
     let summary = summary.map(str::to_string).unwrap_or_else(|| {

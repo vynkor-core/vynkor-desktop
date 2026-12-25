@@ -195,6 +195,22 @@ impl Drop for CtlServer {
     }
 }
 
+fn is_critical(setup: Option<&Setup>, tool: &str) -> bool {
+    setup.is_some_and(|s| s.is_critical(tool))
+}
+
+/// «for the whole request»: the same action in this goal needs no further question. What
+/// is allowed is read from the goal itself, and a critical action is asked every time
+async fn allow_whole(voice: &VoiceHandle, setup: Option<&Setup>, goal_id: &str) {
+    match crate::approval_history::pending_tool(voice.link(), goal_id).await {
+        Ok(tool) if is_critical(setup, &tool) => {
+            tracing::info!(%tool, "a critical action is allowed one at a time")
+        }
+        Ok(tool) => voice.link().allow_whole(goal_id, &tool),
+        Err(e) => tracing::warn!(error = %e, "only this step is allowed"),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn handle(
     mut conn: UnixStream,
@@ -212,9 +228,12 @@ async fn handle(
     let resp = match read_msg::<_, Request>(&mut conn).await {
         Ok(Request::BlockPress { id, button }) => match &blocks {
             Some(b) => match crate::block_poll::press(&b.link, &b.files, &id, &button).await {
-                Ok(()) => Response::Ok {
-                    message: "done".into(),
-                },
+                Ok(()) => {
+                    b.refresher.pressed();
+                    Response::Ok {
+                        message: "done".into(),
+                    }
+                }
                 Err(message) => Response::Error { message },
             },
             None => Response::Error {
@@ -365,8 +384,14 @@ async fn handle(
             status_response(&s, &voice.status())
         }
         Ok(Request::Say { text, speak }) => reply_response(voice.say(text, speak).await),
-        Ok(Request::ChatSend { session_id, text }) => {
-            let (reply, session) = voice.chat(&text, session_id.as_deref()).await;
+        Ok(Request::ChatSend {
+            session_id,
+            text,
+            title,
+        }) => {
+            let (reply, session) = voice
+                .chat(&text, session_id.as_deref(), title.as_deref())
+                .await;
             turn_response(reply, session)
         }
         Ok(Request::ChatCancel) => match voice.link().cancel_chat().await {
@@ -378,7 +403,14 @@ async fn handle(
             },
             Err(e) => Response::Error { message: e },
         },
-        Ok(Request::Resume { goal_id, approve }) => {
+        Ok(Request::Resume {
+            goal_id,
+            approve,
+            all,
+        }) => {
+            if approve && all {
+                allow_whole(&voice, setup.as_deref(), &goal_id).await;
+            }
             reply_response(voice.resume(&goal_id, approve).await)
         }
         Ok(Request::ApprovalHistory) => match tokio::time::timeout(
@@ -397,10 +429,14 @@ async fn handle(
         },
         Ok(Request::ApprovalDetails { goal_id }) => {
             match crate::approval_history::details(voice.link(), &goal_id).await {
-                Ok(data) => Response::History {
-                    offline: false,
-                    data,
-                },
+                Ok(mut data) => {
+                    let tool = data["tool"].as_str().unwrap_or_default().to_string();
+                    data["critical"] = is_critical(setup.as_deref(), &tool).into();
+                    Response::History {
+                        offline: false,
+                        data,
+                    }
+                }
                 Err(message) => Response::Error { message },
             }
         }
@@ -411,7 +447,14 @@ async fn handle(
             .unwrap_or_else(|| Response::Ok {
                 message: String::new(),
             }),
-        Ok(Request::VoiceDecision { goal_id, approve }) => {
+        Ok(Request::VoiceDecision {
+            goal_id,
+            approve,
+            all,
+        }) => {
+            if approve && all {
+                allow_whole(&voice, setup.as_deref(), &goal_id).await;
+            }
             reply_response(voice.confirm_step(Some(goal_id), approve).await)
         }
         Ok(Request::Confirm { approve }) => reply_response(voice.confirm(approve).await),
@@ -467,6 +510,7 @@ async fn handle(
             | Request::HistoryShow { .. }
             | Request::HistorySearch { .. }
             | Request::HistoryDelete { .. }
+            | Request::ChatFind { .. }
             | Request::HistoryReview
             | Request::HistoryReviewApply { .. }),
         ) => match &history {

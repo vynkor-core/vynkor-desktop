@@ -47,11 +47,57 @@ fn history(offline: bool, data: Value) -> Response {
 impl Source {
     /// answers one `Request::History*`; anything else is an error
     pub async fn handle(&self, req: &Request) -> Response {
+        if let Request::ChatFind { title } = req {
+            return self.find(title).await;
+        }
+        self.ask(req).await
+    }
+
+    /// the newest typed chat named `title`: `{id}`, null when there is none
+    async fn find(&self, title: &str) -> Response {
+        let mut before = None;
+        loop {
+            let page = Request::HistoryList {
+                limit: LIST_MAX,
+                kind: Some("chat".into()),
+                before,
+            };
+            let (offline, data) = match self.ask(&page).await {
+                Response::History { offline, data } => (offline, data),
+                other => return other,
+            };
+            let id = titled(&data, title);
+            before = data["next_before"].as_str().map(str::to_string);
+            if id.is_some() || before.is_none() {
+                return history(offline, json!({ "id": id }));
+            }
+        }
+    }
+
+    async fn ask(&self, req: &Request) -> Response {
         match self {
             Source::Host(link) => host_side(link, req).await,
             Source::Copy { store, sync, link } => client_side(store, sync, link, req).await,
         }
     }
+}
+
+fn titled(page: &Value, title: &str) -> Option<String> {
+    let name = |t: &str| t.trim().to_lowercase();
+    page["sessions"]
+        .as_array()?
+        .iter()
+        .find(|s| s["title"].as_str().is_some_and(|t| name(t) == name(title)))?["id"]
+        .as_str()
+        .map(str::to_string)
+}
+
+#[test]
+fn a_chat_is_found_by_its_name() {
+    let page = json!({"sessions": [{"id": "a", "title": "Tasks for May"},
+        {"id": "b", "title": "tasks "}, {"id": "c", "title": "Tasks"}]});
+    assert_eq!(titled(&page, "Tasks").as_deref(), Some("b"));
+    assert_eq!(titled(&page, "Notes"), None);
 }
 
 /// the `chats` action and its params for a history request; only contract fields

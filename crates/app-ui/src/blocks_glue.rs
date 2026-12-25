@@ -11,7 +11,7 @@ use app_ui::blocks_view::{AppBits, BlockViews};
 use app_ui::i18n::trf;
 use app_ui::link;
 use app_ui::sound::{self, Cue};
-use blocks::{Button, Screen};
+use blocks::{Button, Screen, SettingsPage};
 use ipc_local::{Event, Request, Response};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use theme::look_change::Files;
@@ -71,7 +71,20 @@ fn screen_index(s: Screen) -> i32 {
         Screen::Plugins => 2,
         Screen::Store => 3,
         Screen::Devices => 4,
-        Screen::Settings => 5,
+        Screen::Settings | Screen::SettingsPage(_) => 5,
+    }
+}
+
+/// the number of a page in `SettingsScreen.group`
+fn settings_group(p: SettingsPage) -> i32 {
+    match p {
+        SettingsPage::General => 0,
+        SettingsPage::Look => 1,
+        SettingsPage::Home => 2,
+        SettingsPage::Voice => 3,
+        SettingsPage::Shortcuts => 4,
+        SettingsPage::Account => 5,
+        SettingsPage::Permissions => 6,
     }
 }
 
@@ -140,7 +153,18 @@ impl BlocksGlue {
             let b = g.views.borrow().button(id, button);
             sound::play(Cue::Sent);
             match b {
-                Some(Button::Open(s)) => w.set_screen(screen_index(s)),
+                Some(Button::Open(s)) => {
+                    if let Screen::SettingsPage(p) = s {
+                        w.set_settings_group(settings_group(p));
+                    }
+                    w.set_screen(screen_index(s));
+                }
+                Some(Button::OpenPlugin(slug)) => {
+                    w.global::<Blocks>().invoke_open_plugin(slug.into())
+                }
+                Some(Button::Chat { title, say }) => {
+                    w.invoke_chat_named(title.into(), say.unwrap_or_default().into())
+                }
                 Some(Button::Say { text, speak }) => g.send(Request::Say { text, speak }),
                 Some(Button::Refresh) => g.send(Request::BlockRefresh {
                     id: Some(id.to_string()),

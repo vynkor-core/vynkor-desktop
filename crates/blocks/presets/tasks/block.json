@@ -49,5 +49,13 @@
       "en": "No answer from the tasks right now",
       "ru": "Задачи сейчас недоступны"
     }
+  },
+  "buttons": {
+    "talk": {
+      "chat": {
+        "en": "Tasks",
+        "ru": "Задачи"
+      }
+    }
   }
 }

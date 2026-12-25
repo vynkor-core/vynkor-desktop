@@ -1,5 +1,6 @@
 {
-  "version": 2,
+  "version": 3,
+  "min_app": "0.4.1",
   "about": {
     "en": "Open tasks and when they are due",
     "ru": "Открытые задачи и их сроки"

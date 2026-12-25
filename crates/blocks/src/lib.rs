@@ -19,7 +19,7 @@ pub use presets::{builtin, Catalog, Preset};
 pub use store::{Block, ImageData, Uploads};
 
 pub use spec::{
-    parse_spec, source_plugin, valid_id, valid_image_file, BlockSpec, Button, CardStyle, Field,
-    FieldKind, Item, Screen, Source, TimeFormat, Words, BUILTINS, BUTTON_ACTIONS, IMAGE_TYPES,
-    MAX_ANSWER, MAX_BLOCKS, MAX_IMAGES, MAX_SLINT, MAX_SPEC, SOURCES,
+    parse_spec, screens, source_plugin, valid_id, valid_image_file, BlockSpec, Button, CardStyle,
+    Field, FieldKind, Item, Screen, SettingsPage, Source, TimeFormat, Words, BUILTINS,
+    BUTTON_ACTIONS, IMAGE_TYPES, MAX_ANSWER, MAX_BLOCKS, MAX_IMAGES, MAX_SLINT, MAX_SPEC, SOURCES,
 };

@@ -301,6 +301,13 @@ fn mode_of(a: &Action, c: &Choices) -> Mode {
     a.fit(c.actions.get(&a.name).copied().unwrap_or(a.default_mode()))
 }
 
+pub fn is_critical(cfg: &LoadedConfig, tool: &str) -> bool {
+    groups(cfg)
+        .iter()
+        .flat_map(|g| &g.actions)
+        .any(|a| a.name == tool && a.risk == "critical")
+}
+
 /// where the assistant is managed: on the host, once its plugin is there
 fn here(cfg: &LoadedConfig) -> bool {
     cfg.desktop.role == AppRole::Host && cfg.kernel.plugins.iter().any(|p| p.id == "agent")
