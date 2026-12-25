@@ -886,8 +886,8 @@ msgstr "Магазин"
 msgid "Stream audio (microphone or speakers)"
 msgstr "Передавать звук (микрофон или динамики)"
 
-msgid "Suggestions, the last chat and your widgets"
-msgstr "Подсказки, последний чат и ваши виджеты"
+msgid "Suggestions, the last chat and your widgets. “Free”: everything stands where you put it"
+msgstr "Подсказки, последний чат и ваши виджеты. «Свободно»: всё стоит там, где вы поставили"
 
 msgid "System"
 msgstr "Системный"
@@ -2298,3 +2298,33 @@ msgstr "Выбрать виджеты"
 
 msgid "Update the widget “{}” (block {}) to its new version and keep my changes"
 msgstr "Обнови виджет «{}» (блок {}) до новой версии и сохрани мои правки"
+
+msgid "Free"
+msgstr "Свободно"
+
+msgid "Greeting"
+msgstr "Приветствие"
+
+msgid "Last chat"
+msgstr "Последний чат"
+
+msgid "Home rearranged"
+msgstr "Главный экран переставлен"
+
+msgid "Move things on Home"
+msgstr "Переставлять на главном экране"
+
+msgid "Drag to move, pull the corner to resize"
+msgstr "Тащите, чтобы переставить; тяните за угол, чтобы изменить размер"
+
+msgid "Start over"
+msgstr "Заново"
+
+msgid "No room for: {}"
+msgstr "Не поместилось: {}"
+
+msgid "See what stands where on Home"
+msgstr "Смотреть, что где стоит на главном экране"
+
+msgid "Small cards on Home. Move them with the button beside the greeting, or ask the assistant to."
+msgstr "Небольшие карточки на главном экране. Переставить их можно кнопкой у приветствия или попросив ассистента."

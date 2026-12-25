@@ -33,6 +33,9 @@ struct Args {
     /// a look.json to apply (default: «Berry»)
     #[arg(long)]
     look: Option<PathBuf>,
+    /// home: while things are moved
+    #[arg(long)]
+    arrange: bool,
     /// show the window as disconnected
     #[arg(long)]
     offline: bool,
@@ -896,12 +899,17 @@ fn main() -> Result<()> {
     }
     let cards: Vec<&str> = cards.iter().map(String::as_str).collect();
     w.set_today_cards(strings(&cards));
+    if !a.blocks.is_empty() {
+        look.set_cards(strings(&cards));
+    }
     let views = if a.blocks.is_empty() {
         None
     } else {
         Some(sample_blocks(&w, &a.blocks, a.card.as_deref())?)
     };
     w.set_last_chat_title("Weekend plan".into());
+    let files = theme::look_change::Files::new("/nonexistent".into(), "/nonexistent".into());
+    let home = app_ui::home_glue::HomeGlue::new(&w, files);
     w.set_orb_path(
         app_ui::home::orb_frame(
             app_ui::model::CircleView {
@@ -1070,6 +1078,12 @@ fn main() -> Result<()> {
         (None, Some(at)) => advance(&mw, &mut buf, stride, at),
         _ => advance(&mw, &mut buf, stride, 3000),
     }
+    if a.arrange {
+        w.global::<HomeGrid>().invoke_start();
+    }
+    let on_home: Vec<SharedString> = w.get_today_cards().iter().collect();
+    home.poll(&w, &on_home);
+    advance(&mw, &mut buf, stride, 600);
     for c in &a.click {
         let (x, y) = c
             .split_once(',')
@@ -1262,6 +1276,8 @@ fn the_window_answers_clicks_and_keys() -> Result<()> {
     assert_eq!(talk.borrow().as_slice(), [true, false, true, false]);
     software.dispatch_event(WindowEvent::WindowActiveChanged(true));
 
+    move_things(&software, &window, &mut frame, width as usize)?;
+
     sample_voice(&window, "active", false);
     window.set_screen(5);
     window.set_settings_group(4);
@@ -1275,6 +1291,119 @@ fn the_window_answers_clicks_and_keys() -> Result<()> {
     ctrl("2");
     assert_eq!(heard.borrow().as_slice(), ["2"]);
     assert_eq!(window.get_screen(), 5, "the field kept the key to itself");
+    Ok(())
+}
+
+/// the home screen is taken apart with the mouse: moved, refused, resized, kept, given up
+#[cfg(test)]
+fn move_things(
+    software: &MinimalSoftwareWindow,
+    window: &AppWindow,
+    frame: &mut [Rgb8Pixel],
+    stride: usize,
+) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let files =
+        theme::look_change::Files::new(dir.path().join("look.json"), dir.path().join("theme.json"));
+    let home = app_ui::home_glue::HomeGlue::new(window, files.clone());
+    let cards = strings(&["suggest", "last_chat"]);
+    window.global::<Look>().set_cards(cards.clone());
+    window.set_today_cards(cards);
+    window.set_screen(0);
+    advance(software, frame, stride, 600);
+    let grid = window.global::<HomeGrid>();
+    let mut settle = || {
+        let cards: Vec<SharedString> = window.get_today_cards().iter().collect();
+        home.poll(window, &cards);
+        advance(software, frame, stride, 400);
+    };
+    let place = |name: &str| {
+        let it = grid.get_items().iter().find(|i| i.name == name);
+        it.map(|i| (i.x, i.y, i.w, i.h)).unwrap_or_default()
+    };
+    // window pixels of a cell; the sheet starts after the rail
+    let size = software.size();
+    let sheet = 88.0;
+    let cw = (size.width as f32 - sheet - 12.0 - 56.0 + 12.0) / 12.0;
+    let ch = (size.height as f32 - 24.0 - 56.0 - 76.0 + 12.0) / 12.0;
+    let at =
+        |x: f32, y: f32| slint::LogicalPosition::new(sheet + 28.0 + x * cw, 12.0 + 28.0 + y * ch);
+    let button = slint::platform::PointerEventButton::Left;
+    let drag = |from: slint::LogicalPosition, to: slint::LogicalPosition| {
+        software.dispatch_event(WindowEvent::PointerMoved { position: from });
+        software.dispatch_event(WindowEvent::PointerPressed {
+            position: from,
+            button,
+        });
+        for k in 1..=4 {
+            let t = k as f32 / 4.0;
+            let position = slint::LogicalPosition::new(
+                from.x + (to.x - from.x) * t,
+                from.y + (to.y - from.y) * t,
+            );
+            software.dispatch_event(WindowEvent::PointerMoved { position });
+        }
+        software.dispatch_event(WindowEvent::PointerReleased {
+            position: to,
+            button,
+        });
+    };
+
+    grid.invoke_start();
+    settle();
+    let (x, y, w, h) = place("last_chat");
+    assert_eq!((x, w), (7, 5));
+    let middle = at(x as f32 + 1.5, y as f32 + 0.5);
+    let below = 10 - y;
+    drag(middle, at(x as f32 + 1.5, y as f32 + 0.5 + below as f32));
+    settle();
+    assert_eq!(
+        place("last_chat"),
+        (7, 10, 5, h.min(2)),
+        "it stands where it was put"
+    );
+    // onto the voice button: beside it, never on it
+    drag(at(8.5, 10.5), at(4.5, 6.5));
+    settle();
+    let (x, y, w, h) = place("last_chat");
+    let (ox, oy, ow, oh) = place("orb");
+    assert!(x >= ox + ow || ox >= x + w || y >= oy + oh || oy >= y + h);
+    // the button's corner
+    let corner = at((ox + ow) as f32, (oy + oh) as f32);
+    let corner = slint::LogicalPosition::new(corner.x - 12.0 - 8.0, corner.y - 12.0 - 8.0);
+    drag(
+        corner,
+        slint::LogicalPosition::new(corner.x - 2.0 * cw, corner.y - 2.0 * ch),
+    );
+    settle();
+    assert_eq!(place("orb"), (ox, oy, ow - 2, oh - 2));
+    assert!(!files.look.exists(), "nothing is written before «Done»");
+    grid.invoke_done();
+    settle();
+    let saved = std::fs::read_to_string(&files.look)?;
+    let look = theme::Look::resolve(Some(
+        &theme::parse_look(&saved).map_err(anyhow::Error::msg)?,
+    ));
+    assert_eq!(look.home_layout, theme::HomeLayout::Free);
+    assert_eq!(i32::from(look.places["orb"].w), ow - 2);
+    // given up: as it was
+    let before = place("orb");
+    grid.invoke_start();
+    settle();
+    drag(
+        at(ox as f32 + 1.5, oy as f32 + 1.5),
+        at(ox as f32 + 2.5, oy as f32 + 2.5),
+    );
+    settle();
+    assert_ne!(place("orb"), before);
+    let text: SharedString = slint::platform::Key::Escape.into();
+    software.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    software.dispatch_event(WindowEvent::KeyReleased { text });
+    settle();
+    assert!(!grid.get_editing());
+    assert_eq!(place("orb"), before);
+    assert_eq!(std::fs::read_to_string(&files.look)?, saved);
+    window.global::<Look>().set_home_layout("split".into());
     Ok(())
 }
 

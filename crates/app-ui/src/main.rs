@@ -180,6 +180,7 @@ fn main() -> anyhow::Result<()> {
     let setup_glue = glue::SetupGlue::new(&window, rt.handle().clone(), socket.clone());
     let store_glue = store_glue::StoreGlue::new(&window, rt.handle().clone(), socket.clone());
     let blocks_glue = blocks_glue::BlocksGlue::new(&window, rt.handle().clone(), socket.clone());
+    let home_glue = app_ui::home_glue::HomeGlue::new(&window, theme::look_change::Files::config());
     let (chat_tx, chat_rx) = mpsc::channel::<ChatMsg>();
     let chats = Rc::new(ChatsCtl {
         model: RefCell::default(),
@@ -380,6 +381,7 @@ fn main() -> anyhow::Result<()> {
                 use slint::Model;
                 let cards: Vec<SharedString> = w.get_today_cards().iter().collect();
                 blocks_glue.poll(&w, &cards);
+                home_glue.poll(&w, &cards);
             }
             w.global::<Device>().set_host(dev.borrow().role != "client");
             let mut d = dev.borrow_mut();

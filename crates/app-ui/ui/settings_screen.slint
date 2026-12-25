@@ -2,6 +2,7 @@ import { Theme } from "theme.slint";
 import { Look } from "look.slint";
 import { Btn, Choice, Select, SettingRow, KeyCap, CopyBtn, Switch, Card, Hint, ErrorText, ScreenHeader, Notice, Field, Scroller, IconBtn } from "widgets.slint";
 import { Blocks } from "blocks.slint";
+import { HomeGrid } from "home_grid.slint";
 import { SettingsState, AccessGroup } from "settings_state.slint";
 import { AccountCards, AccountState } from "account.slint";
 
@@ -690,11 +691,15 @@ export component SettingsScreen inherits Rectangle {
                         title: @tr("Home screen");
                         SettingRow {
                             label: @tr("Today column");
-                            hint: @tr("Suggestions, the last chat and your widgets");
+                            hint: @tr("Suggestions, the last chat and your widgets. “Free”: everything stands where you put it");
                             Choice {
-                                labels: [@tr("Left"), @tr("Right"), @tr("Hidden")];
-                                current: Look.home-layout != "split" || Look.today == "hidden" ? 2 : Look.today == "left" ? 0 : 1;
+                                labels: [@tr("Left"), @tr("Right"), @tr("Hidden"), @tr("Free")];
+                                current: Look.home-layout == "free" ? 3 : Look.home-layout == "center" || Look.today == "hidden" ? 2 : Look.today == "left" ? 0 : 1;
                                 picked(i) => {
+                                    if (i == 3) {
+                                        SettingsState.look-set("home.layout", "free");
+                                        return;
+                                    }
                                     // «Hidden» leaves the voice button alone in the middle
                                     if (i != 2) { SettingsState.look-set("home.today", i == 0 ? "left" : "right"); }
                                     SettingsState.look-set("home.layout", i == 2 ? "center" : "split");
@@ -714,9 +719,13 @@ export component SettingsScreen inherits Rectangle {
                     if root.group == 2: Card {
                         title: @tr("Widgets");
                         Hint {
-                            text: Look.home-layout == "split" && Look.today != "hidden"
+                            text: Look.home-layout == "free" ? @tr("Small cards on Home. Move them with the button beside the greeting, or ask the assistant to.")
+                                : Look.home-layout == "split" && Look.today != "hidden"
                                 ? @tr("Small cards in the Today column. Take a ready-made one, or ask the assistant for your own: “a widget with my tasks and the weather”.")
                                 : @tr("Widgets live in the Today column, which is hidden now.");
+                        }
+                        if Look.home-layout == "free" && HomeGrid.no-room != "": Hint {
+                            text: @tr("No room for: {}", HomeGrid.no-room);
                         }
                         if Blocks.error != "": Notice {
                             expandable: false;

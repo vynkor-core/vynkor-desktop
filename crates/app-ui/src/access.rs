@@ -153,6 +153,8 @@ pub fn known_label(name: &str) -> Option<String> {
         "rule_list" => "List the automations",
         "look_get" => "See how the app looks",
         "look_change" => "Change the theme and the look",
+        "home_get" => "See what stands where on Home",
+        "home_arrange" => "Move things on Home",
         "look_undo" => "Undo a change of the look",
         "block_list" => "List the widgets on Home",
         "block_get" => "Read a widget",

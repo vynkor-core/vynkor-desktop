@@ -1,7 +1,9 @@
 import { Theme } from "theme.slint";
 import { Look } from "look.slint";
 import { CookieOrb, SphereOrb } from "orb.slint";
-import { Blocks, BlockCard, BrokenBlockCard, MissingPluginCard } from "blocks.slint";
+import { HomeGrid, Cells, EditLayer, EditBar } from "home_grid.slint";
+import { IconBtn } from "widgets.slint";
+import { Blocks, BlockSlot, BlockCard, BrokenBlockCard, MissingPluginCard } from "blocks.slint";
 
 component CardTitle inherits Text {
     font-family: Look.font-display;
@@ -45,11 +47,15 @@ component SuggestRow inherits Rectangle {
 
 // «Try asking»: tapping one starts a chat with it
 component SuggestCard inherits Rectangle {
+    in property <length> at-least;
     callback ask(string);
     border-radius: Look.r-card;
     background: Theme.surface-container-low;
-    height: box.preferred-height;
+    height: max(root.at-least, box.preferred-height);
     box := VerticalLayout {
+        // a little air above when the place is taller
+        y: min((parent.height - self.height) / 2, 14px);
+        height: self.preferred-height;
         padding: 18px;
         spacing: 8px;
         CardTitle { text: @tr("Try asking"); }
@@ -64,11 +70,15 @@ component SuggestCard inherits Rectangle {
 
 // the last answer, on the warm accent
 component ReplyCard inherits Rectangle {
+    in property <length> at-least;
     in property <string> text;
     border-radius: Look.r-card + 4px;
     background: Theme.tertiary-container;
-    height: box.preferred-height;
+    height: max(root.at-least, box.preferred-height);
     box := VerticalLayout {
+        // a little air above when the place is taller
+        y: min((parent.height - self.height) / 2, 14px);
+        height: self.preferred-height;
         padding: 20px;
         padding-left: 22px;
         padding-right: 22px;
@@ -91,6 +101,7 @@ component ReplyCard inherits Rectangle {
 }
 
 component RowCard inherits Rectangle {
+    in property <length> at-least;
     in property <image> icon;
     in property <string> title;
     in property <string> subtitle;
@@ -100,8 +111,11 @@ component RowCard inherits Rectangle {
     border-width: 1px;
     border-color: root.alert ? Theme.error : Theme.outline-variant;
     background: ta.has-hover ? Theme.surface-container-low : transparent;
-    height: box.preferred-height;
+    height: max(root.at-least, box.preferred-height);
     box := HorizontalLayout {
+        // a little air above when the place is taller
+        y: min((parent.height - self.height) / 2, 14px);
+        height: self.preferred-height;
         padding: 16px;
         padding-left: 18px;
         spacing: 14px;
@@ -141,6 +155,58 @@ component RowCard inherits Rectangle {
     }
 }
 
+// one card of home, whichever it is
+component HomeCard inherits VerticalLayout {
+    in property <string> name;
+    // its number in `Blocks.slots`
+    in property <int> slot;
+    // its place on the free screen may be taller than what it says
+    in property <length> at-least;
+    in property <string> last-reply;
+    in property <string> last-chat-title;
+    callback ask(string);
+    callback open-last-chat();
+    callback open-devices();
+    property <BlockSlot> block: Blocks.slots[root.slot];
+    property <bool> is-block: root.slot >= 0 && root.slot < Blocks.slots.length && root.block.id != "";
+    if root.is-block && root.block.broken == "" && root.block.missing == "": BlockCard {
+            at-least: root.at-least;
+        factory: root.block.factory;
+        card: root.block.card;
+    }
+    if root.is-block && root.block.broken != "": BrokenBlockCard {
+            at-least: root.at-least;
+        slot: root.block;
+    }
+    if root.is-block && root.block.broken == "" && root.block.missing != "": MissingPluginCard {
+            at-least: root.at-least;
+        slot: root.block;
+    }
+    if root.name == "suggest": SuggestCard {
+            at-least: root.at-least;
+        ask(t) => { root.ask(t); }
+    }
+    if root.name == "reply": ReplyCard {
+            at-least: root.at-least;
+        text: root.last-reply;
+    }
+    if root.name == "last_chat": RowCard {
+            at-least: root.at-least;
+        icon: @image-url("icons/chat.svg");
+        title: root.last-chat-title;
+        subtitle: @tr("Continue the conversation");
+        clicked => { root.open-last-chat(); }
+    }
+    if root.name == "link": RowCard {
+        icon: @image-url("icons/wifi_off.svg");
+        title: @tr("Not connected");
+        // the greeting already says what the link is doing
+        subtitle: @tr("Open Devices to check the connection");
+        alert: true;
+        clicked => { root.open-devices(); }
+    }
+}
+
 component Today inherits VerticalLayout {
     in property <[string]> cards;
     in property <string> last-reply;
@@ -158,38 +224,48 @@ component Today inherits VerticalLayout {
         font-size: Look.text-heading;
         color: Theme.on-surface;
     }
-    for c[i] in root.cards: VerticalLayout {
-        if i < Blocks.slots.length && Blocks.slots[i].id != "" && Blocks.slots[i].broken == "" && Blocks.slots[i].missing == "": BlockCard {
-            factory: Blocks.slots[i].factory;
-            card: Blocks.slots[i].card;
-        }
-        if i < Blocks.slots.length && Blocks.slots[i].id != "" && Blocks.slots[i].broken != "": BrokenBlockCard {
-            slot: Blocks.slots[i];
-        }
-        if i < Blocks.slots.length && Blocks.slots[i].id != "" && Blocks.slots[i].broken == "" && Blocks.slots[i].missing != "": MissingPluginCard {
-            slot: Blocks.slots[i];
-        }
-        if c == "suggest": SuggestCard {
-            ask(t) => { root.ask(t); }
-        }
-        if c == "reply": ReplyCard {
-            text: root.last-reply;
-        }
-        if c == "last_chat": RowCard {
-            icon: @image-url("icons/chat.svg");
-            title: root.last-chat-title == "" ? @tr("Untitled chat") : root.last-chat-title;
-            subtitle: @tr("Continue the conversation");
-            clicked => { root.open-last-chat(); }
-        }
-        if c == "link": RowCard {
-            icon: @image-url("icons/wifi_off.svg");
-            title: @tr("Not connected");
-            // the greeting already says what the link is doing
-            subtitle: @tr("Open Devices to check the connection");
-            alert: true;
-            clicked => { root.open-devices(); }
-        }
+    for c[i] in root.cards: HomeCard {
+        name: c;
+        slot: i;
+        last-reply: root.last-reply;
+        last-chat-title: root.last-chat-title;
+        ask(t) => { root.ask(t); }
+        open-last-chat => { root.open-last-chat(); }
+        open-devices => { root.open-devices(); }
+        // moving things starts from the sizes they have here
+        property <length> tall: self.preferred-height;
+        init => { HomeGrid.measured(c, self.tall / 1px); }
+        changed tall => { HomeGrid.measured(c, self.tall / 1px); }
     }
+}
+
+// the voice button in the chosen style
+component HomeOrb inherits Rectangle {
+    in property <string> orb-path;
+    in property <float> level;
+    in property <float> wave;
+    in property <bool> listening;
+    in property <bool> connected;
+    callback talk(bool);
+    if Look.orb == "cookie": CookieOrb {
+        path: root.orb-path;
+        listening: root.listening;
+        connected: root.connected;
+        talk(down) => { root.talk(down); }
+    }
+    if Look.orb == "sphere": SphereOrb {
+        level: root.level;
+        wave: root.wave;
+        listening: root.listening;
+        connected: root.connected;
+        talk(down) => { root.talk(down); }
+    }
+}
+
+component ArrangeButton inherits IconBtn {
+    icon: @image-url("icons/tune.svg");
+    label: @tr("Move things on Home");
+    clicked => { HomeGrid.start(); }
 }
 
 export component HomeScreen inherits Rectangle {
@@ -208,14 +284,21 @@ export component HomeScreen inherits Rectangle {
     callback open-last-chat();
     callback open-devices();
 
+    property <bool> roomy: root.width >= 760px && root.height >= 480px;
+    // everything where it was put; a small window goes back to the usual columns
+    property <bool> free: root.roomy && (Look.home-layout == "free" || HomeGrid.editing);
     // a sheet too narrow for two columns falls back to the centred layout
-    property <bool> split: Look.home-layout == "split" && root.width >= 760px;
+    property <bool> split: Look.home-layout != "center" && root.width >= 760px;
     property <bool> show-today: root.split && Look.today != "hidden" && root.cards.length > 0;
     property <length> today-w: min(420px, root.width * 0.4);
+    property <float> row-px: (root.height - 56px + 12px) / 12 / 1px;
+    init => { HomeGrid.row-px = self.row-px; }
+    changed row-px => { HomeGrid.row-px = self.row-px; }
 
-    orb-col := Rectangle {
+    if !root.free: Rectangle {
+        property <length> free-w: root.show-today ? root.width - root.today-w - 40px : root.width;
         x: root.show-today && Look.today == "left" ? root.today-w + 40px : 0;
-        width: root.show-today ? root.width - root.today-w - 40px : root.width;
+        width: self.free-w;
         height: root.height;
 
         VerticalLayout {
@@ -240,31 +323,117 @@ export component HomeScreen inherits Rectangle {
         }
 
         property <length> orb-side: min(440px, self.width - 64px, self.height - 220px);
-        if Look.orb == "cookie": CookieOrb {
-            width: orb-col.orb-side;
+        HomeOrb {
+            width: parent.orb-side;
             height: self.width;
             x: (parent.width - self.width) / 2;
             y: 150px + (parent.height - 150px - self.height) / 2 - 20px;
-            path: root.orb-path;
-            listening: root.listening;
-            connected: root.connected;
-            talk(down) => { root.talk(down); }
-        }
-        if Look.orb == "sphere": SphereOrb {
-            width: orb-col.orb-side;
-            height: self.width;
-            x: (parent.width - self.width) / 2;
-            y: 150px + (parent.height - 150px - self.height) / 2 - 20px;
+            orb-path: root.orb-path;
             level: root.circle-radius;
             wave: root.circle-wave;
             listening: root.listening;
             connected: root.connected;
             talk(down) => { root.talk(down); }
         }
+        if root.roomy: ArrangeButton {
+            x: parent.width - self.width - 16px;
+            y: 40px;
+        }
+    }
+
+    if root.free: Rectangle {
+        property <length> gap: 12px;
+        // the bar below takes its room from the grid, so nothing is under it
+        property <length> grid-h: root.height - 56px - (HomeGrid.editing ? 76px : 0px);
+        property <length> cell-w: (self.width + self.gap) / 12;
+        property <length> cell-h: (self.grid-h + self.gap) / 12;
+        x: 28px;
+        y: 28px;
+        width: root.width - 56px;
+        height: root.height - 56px;
+        if HomeGrid.editing: Cells {
+            cell-w: parent.cell-w;
+            cell-h: parent.cell-h;
+            gap: parent.gap;
+        }
+        for it in HomeGrid.items: Rectangle {
+            x: it.x * parent.cell-w;
+            y: it.y * parent.cell-h;
+            width: it.w * parent.cell-w - parent.gap;
+            height: it.h * parent.cell-h - parent.gap;
+            animate x, y, width, height { duration: HomeGrid.editing ? Look.anim : 0ms; easing: ease-out; }
+            if it.name == "hello": HorizontalLayout {
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    padding-left: 12px;
+                    spacing: 6px;
+                    alignment: center;
+                    Text {
+                        text: root.greeting;
+                        font-family: Look.font-display;
+                        font-weight: 500;
+                        font-size: Look.text-display;
+                        color: Theme.on-surface;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.status;
+                        font-size: Look.text-body;
+                        color: root.connected ? Theme.on-surface-variant : Theme.error;
+                        overflow: elide;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    ArrangeButton { visible: !HomeGrid.editing; }
+                }
+            }
+            if it.name == "orb": HomeOrb {
+                width: min(440px, parent.width, parent.height);
+                height: self.width;
+                orb-path: root.orb-path;
+                level: root.circle-radius;
+                wave: root.circle-wave;
+                listening: root.listening;
+                connected: root.connected;
+                talk(down) => { root.talk(down); }
+            }
+            // a card taller than its place scrolls
+            if it.name != "hello" && it.name != "orb" && it.slot >= 0: Rectangle {
+                border-radius: Look.r-card;
+                clip: true;
+                Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: self.width;
+                    content-height: max(self.height, card.preferred-height);
+                    interactive: card.preferred-height > self.height;
+                    card := HomeCard {
+                        width: parent.width;
+                        at-least: parent.height;
+                        name: it.name;
+                        slot: it.slot;
+                        last-reply: root.last-reply;
+                        last-chat-title: root.last-chat-title == "" ? @tr("Untitled chat") : root.last-chat-title;
+                        ask(t) => { root.ask(t); }
+                        open-last-chat => { root.open-last-chat(); }
+                        open-devices => { root.open-devices(); }
+                    }
+                }
+            }
+        }
+        if HomeGrid.editing: EditLayer {
+            cell-w: parent.cell-w;
+            cell-h: parent.cell-h;
+            gap: parent.gap;
+        }
+        if HomeGrid.editing: EditBar {
+            y: parent.height - self.height;
+        }
     }
 
     // «Today» scrolls when its cards are taller than the screen
-    if root.show-today: Flickable {
+    if root.show-today && !root.free: Flickable {
         x: Look.today == "left" ? 28px : root.width - root.today-w - 28px;
         y: 28px;
         width: root.today-w;
