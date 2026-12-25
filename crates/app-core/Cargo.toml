@@ -29,7 +29,7 @@ rusqlite = "0.41"
 rpassword = "7"
 serde_json.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
-base64 = "0.22"
+base64 = "0.23"
 ring = "0.17.14"
 tempfile.workspace = true
 flate2 = "1"
