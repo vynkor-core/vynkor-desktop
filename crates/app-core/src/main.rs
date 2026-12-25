@@ -900,8 +900,19 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         .collect();
     let hotkey = platform.hotkey(trigger_rx, toggle);
     tokio::spawn(ptt::run(hotkey.events, voice.clone()));
+    let plugins = std::sync::Arc::new(app_core::plugins_api::KernelPlugins::new(
+        std::sync::Arc::new(LoadedConfig {
+            path: cfg.path.clone(),
+            kernel: cfg.kernel.clone(),
+            desktop: cfg.desktop.clone(),
+            local: cfg.local.clone(),
+            local_error: cfg.local_error.clone(),
+            main_exists: cfg.main_exists,
+        }),
+    ));
     let setup = app_core::setup::Setup::new(&cfg)
         .with_always(always)
+        .with_plugins(plugins.clone())
         .with_plugins_reload(kernel.reload.clone())
         .with_hotkey(trigger, hotkey.status)
         .with_voice(voice_input);
@@ -956,16 +967,6 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
     tokio::spawn(ui_events::run_levels(
         hub.clone(),
         std::sync::Arc::new(voice.clone()),
-    ));
-    let plugins = std::sync::Arc::new(app_core::plugins_api::KernelPlugins::new(
-        std::sync::Arc::new(LoadedConfig {
-            path: cfg.path.clone(),
-            kernel: cfg.kernel.clone(),
-            desktop: cfg.desktop.clone(),
-            local: cfg.local.clone(),
-            local_error: cfg.local_error.clone(),
-            main_exists: cfg.main_exists,
-        }),
     ));
     let mut ctl_server = ctl_server
         .with_hub(hub.clone())

@@ -481,6 +481,22 @@ pub async fn answer(backend: &dyn PluginsBackend, req: &ipc_local::Request) -> i
     }
 }
 
+/// a plugin's files were replaced: a running one goes on with the old program, and the
+/// kernel sees nothing new in its settings, so it is stopped and started here. One that
+/// is off stays off. `false` = it was not running
+pub async fn run_new_version(backend: &dyn PluginsBackend, id: &str) -> Result<bool, ApiError> {
+    match backend.control(Scope::Local, id, Control::Stop).await {
+        Ok(()) => {}
+        Err(ApiError::Http(404, _)) => return Ok(false),
+        Err(e) => return Err(e),
+    }
+    match backend.control(Scope::Local, id, Control::Start).await {
+        // a reload was quicker
+        Ok(()) | Err(ApiError::Http(409, _)) => Ok(true),
+        Err(e) => Err(e),
+    }
+}
+
 /// the real backend: one client per call, so a changed config or certificate
 /// file is picked up and a token never outlives its request
 pub struct KernelPlugins {
@@ -732,6 +748,39 @@ mod tests {
             seen.lock().unwrap()[0],
             "GET /plugins/agent/logs lines=200 Bearer tok"
         );
+    }
+
+    /// what the kernel answers to stop and to start
+    struct Kernel(Mutex<Vec<&'static str>>, Option<u16>, Option<u16>);
+
+    #[async_trait]
+    impl PluginsBackend for Kernel {
+        async fn list(&self, _: Scope) -> Result<Vec<PluginRow>, ApiError> {
+            Ok(Vec::new())
+        }
+        async fn logs(&self, _: Scope, _: &str, _: u32) -> Result<Vec<String>, ApiError> {
+            Ok(Vec::new())
+        }
+        async fn control(&self, _: Scope, _: &str, op: Control) -> Result<(), ApiError> {
+            self.0.lock().unwrap().push(op.as_str());
+            let refusal = if op == Control::Stop { self.1 } else { self.2 };
+            refusal.map_or(Ok(()), |code| Err(ApiError::Http(code, String::new())))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_version_replaces_the_running_one() {
+        let run = |stop, start| async move {
+            let k = Kernel(Mutex::default(), stop, start);
+            let r = run_new_version(&k, "media").await.map_err(|_| ());
+            (r, k.0.into_inner().unwrap())
+        };
+        assert_eq!(run(None, None).await, (Ok(true), vec!["stop", "start"]));
+        // off stays off
+        assert_eq!(run(Some(404), None).await, (Ok(false), vec!["stop"]));
+        // a reload started it first
+        assert_eq!(run(None, Some(409)).await.0, Ok(true));
+        assert_eq!(run(None, Some(422)).await.0, Err(()));
     }
 
     #[tokio::test]
