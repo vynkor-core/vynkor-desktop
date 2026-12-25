@@ -45,6 +45,9 @@ mod apply {
         g.set_orb(v.orb.as_str().into());
         let cards: Vec<slint::SharedString> = v.cards.iter().map(|c| c.as_str().into()).collect();
         g.set_cards(slint::ModelRc::new(slint::VecModel::from(cards)));
+        window
+            .global::<HomeGrid>()
+            .set_places(v.places.as_str().into());
         g.set_anim(v.anim_ms);
         g.set_sounds(v.sounds);
         crate::sound::set_enabled(v.sounds);

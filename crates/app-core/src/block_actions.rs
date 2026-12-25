@@ -239,6 +239,9 @@ fn hidden_note(files: &Files) -> Option<&'static str> {
     let l = look(files);
     if l.home_layout == theme::HomeLayout::Center {
         Some("home.layout is center, so the Today column with the blocks is not shown; set home.layout to split with look_change if the user wants to see them")
+    } else if l.home_layout == theme::HomeLayout::Free {
+        let full = !theme::grid::arranged(&l).no_room.is_empty();
+        full.then_some("there is no free room on the home screen for one of the widgets; see home_get and make room with home_arrange")
     } else if l.today == theme::TodaySide::Hidden {
         Some("home.today is hidden, so the Today column with the blocks is not shown; set home.today to right or left with look_change if the user wants to see them")
     } else {

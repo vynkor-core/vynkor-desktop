@@ -3,6 +3,7 @@
 //! the window can offer «Undo».
 
 use serde_json::{json, Value};
+use theme::grid;
 use theme::look_change::{self, Change, Entry, Files};
 use theme::look_edit::KEYS;
 use vynkor_sdk::proto::ActionSpec;
@@ -10,7 +11,9 @@ use vynkor_sdk::proto::ActionSpec;
 pub const LOOK_GET: &str = "look_get";
 pub const LOOK_CHANGE: &str = "look_change";
 pub const LOOK_UNDO: &str = "look_undo";
-pub const ACTIONS: [&str; 3] = [LOOK_GET, LOOK_CHANGE, LOOK_UNDO];
+pub const HOME_GET: &str = "home_get";
+pub const HOME_ARRANGE: &str = "home_arrange";
+pub const ACTIONS: [&str; 5] = [LOOK_GET, LOOK_CHANGE, LOOK_UNDO, HOME_GET, HOME_ARRANGE];
 
 /// `ActionRisk::ACTION_RISK_LOW`: every change can be undone from the window
 const RISK_LOW: i32 = 1;
@@ -37,7 +40,7 @@ pub fn specs() -> Vec<ActionSpec> {
             },
             "set": {
                 "type": "object",
-                "description": "Look keys to set: text_scale 0.85-1.3; density compact|normal|comfy; radius 0.5-1.5 (corner roundness); nav auto|drawer|rail|dock; home.layout split|center; home.today right|left|hidden; home.cards list of suggest, reply, last_chat, link, block:<id> (free blocks, see block_put); orb cookie|sphere; animations true|false; sounds true|false",
+                "description": "Look keys to set: text_scale 0.85-1.3; density compact|normal|comfy; radius 0.5-1.5 (corner roundness); nav auto|drawer|rail|dock; home.layout split|center|free (free: everything stands where home_arrange or the user put it); home.today right|left|hidden; home.cards list of suggest, reply, last_chat, link, block:<id> (free blocks, see block_put); orb cookie|sphere; animations true|false; sounds true|false",
                 "additionalProperties": { "type": ["string", "number", "boolean", "array"] }
             },
             "mode": {
@@ -75,6 +78,31 @@ pub fn specs() -> Vec<ActionSpec> {
             "Undo the last change of the desktop app's look",
             json!({"type": "object", "properties": {}}),
         ),
+        spec(
+            HOME_GET,
+            "See how the desktop app's home screen is laid out: a 12x12 grid of cells over the whole screen as a text map, each thing's place [x, y, w, h] and the biggest free places. hello is the greeting, orb the voice button, block:<id> a widget. Look here before home_arrange",
+            json!({"type": "object", "properties": {}}),
+        ),
+        spec(
+            HOME_ARRANGE,
+            "Move and resize things on the desktop app's home screen: the voice button, the greeting, the widgets, anywhere on a 12x12 grid. x goes right and y down from the top left corner 0,0. Two things never stand on each other: such a change is refused. Name only what changes, the rest stays. With preview true nothing changes and the reply shows the map as it would be. Applies at once; the user can undo it",
+            json!({
+                "type": "object",
+                "properties": {
+                    "summary": {
+                        "type": "string",
+                        "description": "What changes, in a few words in the user's language, shown with an Undo button. Not needed for a preview"
+                    },
+                    "places": {
+                        "type": "object",
+                        "description": "Name to [x, y, w, h] in cells, e.g. {\"orb\": [6, 2, 6, 10], \"block:clock\": [0, 2, 4, 2]}. x+w and y+h at most 12; at least 2x2, orb 3x4",
+                        "additionalProperties": { "type": "array", "items": { "type": "integer" }, "minItems": 4, "maxItems": 4 }
+                    },
+                    "preview": { "type": "boolean", "description": "Only show the result" }
+                },
+                "required": ["places"]
+            }),
+        ),
     ]
 }
 
@@ -84,6 +112,7 @@ fn spelled(key: &str, v: &Value) -> Result<String, String> {
         Value::String(s) => Ok(s.clone()),
         Value::Number(n) => Ok(n.to_string()),
         Value::Bool(b) => Ok(b.to_string()),
+        Value::Object(_) => Ok(v.to_string()),
         Value::Array(items) => items
             .iter()
             .map(|i| {
@@ -135,11 +164,67 @@ fn hundredths(x: f32) -> f64 {
     (f64::from(x) * 100.0).round() / 100.0
 }
 
-fn current(files: &Files) -> Value {
-    let look = match theme::read_look(&files.look) {
+fn look_of(files: &Files) -> theme::Look {
+    match theme::read_look(&files.look) {
         theme::LookState::Valid(f) => theme::Look::resolve(Some(&f)),
         _ => theme::Look::default(),
+    }
+}
+
+/// a home screen as the assistant sees it
+fn home(files: &Files, a: &grid::Arranged) -> Value {
+    let (map, legend) = grid::map(&a.places);
+    let free: Vec<_> = grid::free(&a.places)
+        .iter()
+        .map(|c| json!([c.x, c.y, c.w, c.h]))
+        .collect();
+    let titles: serde_json::Map<_, _> = a
+        .places
+        .keys()
+        .chain(&a.no_room)
+        .filter_map(|n| {
+            let b = blocks::store::get(files, n.strip_prefix("block:")?).ok()?;
+            Some((n.clone(), b.spec.title.into()))
+        })
+        .collect();
+    let mut v = json!({
+        "map": map, "letters": legend, "places": grid::to_json(&a.places), "free": free,
+        "titles": titles,
+    });
+    if !a.no_room.is_empty() {
+        v["no_room"] = json!(a.no_room);
+    }
+    v
+}
+
+/// the places after `params.places` are put over those of now
+fn rearranged(look: &theme::Look, params: &Value) -> Result<grid::Arranged, String> {
+    let wanted = params["places"]
+        .as_object()
+        .filter(|m| !m.is_empty())
+        .ok_or("places: expected an object, name to [x, y, w, h]")?;
+    let names = grid::names(look);
+    if let Some(n) = wanted.keys().find(|n| !names.contains(n)) {
+        return Err(format!(
+            "{n} is not on home; there are {}",
+            names.join(", ")
+        ));
+    }
+    let mut all = grid::to_json(&grid::arranged(look).places);
+    for (name, place) in wanted {
+        all[name] = place.clone();
+    }
+    let look = theme::Look {
+        places: grid::parse(&all).map_err(|e| {
+            format!("{e}. Nothing was changed; move the other one too, see home_get")
+        })?,
+        ..look.clone()
     };
+    Ok(grid::arranged(&look))
+}
+
+fn current(files: &Files) -> Value {
+    let look = look_of(files);
     let cards: Vec<_> = look.cards.iter().map(|c| c.as_str()).collect();
     let (mode, accent) = match theme::read_theme(&files.theme) {
         theme::FileState::Valid(t) => (
@@ -161,6 +246,7 @@ fn current(files: &Files) -> Value {
         "home.layout": look.home_layout.as_str(),
         "home.today": look.today.as_str(),
         "home.cards": cards,
+        "home.places": grid::to_json(&look.places),
         "orb": look.orb.as_str(),
         "animations": look.animations,
         "sounds": look.sounds,
@@ -189,6 +275,39 @@ pub fn handle(
             let reply =
                 json!({ "changed": entry.summary, "look": current(files), "undo": LOOK_UNDO });
             Ok((reply, Some(Notice::Changed(entry))))
+        }
+        HOME_GET => {
+            let look = look_of(files);
+            let mut v = home(files, &grid::arranged(&look));
+            v["layout"] = look.home_layout.as_str().into();
+            if look.home_layout != theme::HomeLayout::Free {
+                v["note"] = "the screen now has its usual two columns; this is about how it stands on the grid. home_arrange makes it free".into();
+            }
+            Ok((v, None))
+        }
+        HOME_ARRANGE => {
+            let look = look_of(files);
+            let a = rearranged(&look, &params)?;
+            if params["preview"].as_bool() == Some(true) {
+                let mut v = home(files, &a);
+                v["preview"] = true.into();
+                return Ok((v, None));
+            }
+            let set = |k: &str, v: String| (k.to_string(), v);
+            let change = Change {
+                set: vec![
+                    set("home.places", grid::to_json(&a.places).to_string()),
+                    set("home.layout", "free".into()),
+                ],
+                ..Change::default()
+            };
+            let summary = params["summary"].as_str().unwrap_or_default();
+            let entry = look_change::apply(files, &change, "assistant", summary)
+                .map_err(|e| format!("{e:#}"))?;
+            let mut v = home(files, &a);
+            v["changed"] = entry.summary.clone().into();
+            v["undo"] = LOOK_UNDO.into();
+            Ok((v, Some(Notice::Changed(entry))))
         }
         LOOK_UNDO => match look_change::undo_last(files).map_err(|e| format!("{e:#}"))? {
             Some(entry) => Ok((
@@ -228,6 +347,42 @@ mod tests {
             assert!(!spec.description.is_empty());
             assert!(!spec.requires_confirmation);
         }
+    }
+
+    #[test]
+    fn home_is_seen_previewed_arranged_and_undone() {
+        let (_d, f) = tmp();
+        let (v, n) = call(&f, HOME_GET, json!({})).unwrap();
+        assert!(n.is_none() && v["note"].is_string());
+        assert_eq!(v["map"].as_array().unwrap().len(), 12);
+        let swap = json!({"orb": [5, 2, 7, 10], "hello": [5, 0, 7, 2],
+            "suggest": [0, 0, 5, 4], "reply": [0, 4, 5, 3], "last_chat": [0, 7, 5, 2]});
+
+        let (v, n) = call(&f, HOME_ARRANGE, json!({"places": swap, "preview": true})).unwrap();
+        assert!(n.is_none() && !f.look.exists(), "a preview changes nothing");
+        assert_eq!(v["places"]["orb"], json!([5, 2, 7, 10]));
+
+        // half of the swap stands on the rest
+        let half = json!({"summary": "x", "places": {"orb": [5, 2, 7, 10]}});
+        let e = call(&f, HOME_ARRANGE, half).unwrap_err();
+        assert!(e.contains("each other") && !f.look.exists(), "{e}");
+        let e = call(
+            &f,
+            HOME_ARRANGE,
+            json!({"places": {"block:x": [0, 0, 2, 2]}}),
+        )
+        .unwrap_err();
+        assert!(e.contains("not on home"), "{e}");
+        assert!(call(&f, HOME_ARRANGE, json!({"summary": "x"})).is_err());
+
+        let all = json!({"summary": "Button on the right", "places": swap});
+        let (v, n) = call(&f, HOME_ARRANGE, all).unwrap();
+        assert!(matches!(n, Some(Notice::Changed(_))));
+        assert_eq!(v["changed"], "Button on the right");
+        let (seen, _) = call(&f, HOME_GET, json!({})).unwrap();
+        assert_eq!((&seen["layout"], &seen["map"]), (&json!("free"), &v["map"]));
+        call(&f, LOOK_UNDO, json!({})).unwrap();
+        assert!(!f.look.exists());
     }
 
     #[test]

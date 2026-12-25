@@ -8,6 +8,7 @@ pub mod chats;
 pub mod devices;
 pub mod groups;
 pub mod home;
+pub mod home_glue;
 pub mod humanize;
 pub mod i18n;
 pub mod keys;

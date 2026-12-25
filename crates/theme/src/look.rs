@@ -48,7 +48,10 @@ spelled!(
     /// `auto`: a drawer on wide windows, a rail on narrow ones
     Nav { Auto = "auto", Drawer = "drawer", Rail = "rail", Dock = "dock" }
 );
-spelled!(HomeLayout { Split = "split", Center = "center" });
+spelled!(
+    /// `free`: everything stands where it was put, see [`crate::grid`]
+    HomeLayout { Split = "split", Center = "center", Free = "free" }
+);
 spelled!(TodaySide { Right = "right", Left = "left", Hidden = "hidden" });
 spelled!(Orb { Cookie = "cookie", Sphere = "sphere" });
 /// a card of the home screen's «Today» column; `block:<id>` is a free block
@@ -121,6 +124,7 @@ pub struct LookFile {
     pub home_layout: Option<HomeLayout>,
     pub today: Option<TodaySide>,
     pub cards: Option<Vec<Card>>,
+    pub places: Option<crate::grid::Places>,
     pub orb: Option<Orb>,
     pub animations: Option<bool>,
     pub sounds: Option<bool>,
@@ -137,6 +141,8 @@ pub struct Look {
     pub home_layout: HomeLayout,
     pub today: TodaySide,
     pub cards: Vec<Card>,
+    /// who stands where on the free home screen
+    pub places: crate::grid::Places,
     pub orb: Orb,
     pub animations: bool,
     /// short sounds for listening, a sent message, a reply and errors
@@ -160,6 +166,7 @@ impl Look {
             home_layout: HomeLayout::Split,
             today: TodaySide::Right,
             cards: vec![Card::Suggest, Card::Reply, Card::LastChat, Card::Link],
+            places: Default::default(),
             orb: Orb::Cookie,
             animations: true,
             sounds: true,
@@ -197,6 +204,9 @@ impl Look {
         l.sounds = f.sounds.unwrap_or(l.sounds);
         if let Some(c) = &f.cards {
             l.cards = c.clone();
+        }
+        if let Some(p) = &f.places {
+            l.places = p.clone();
         }
         l
     }
@@ -289,6 +299,13 @@ pub fn parse_look(text: &str) -> Result<LookFile, String> {
                             "layout" => f.home_layout = spelled(hv, "home.layout"),
                             "today" => f.today = spelled(hv, "home.today"),
                             "cards" => f.cards = cards(hv),
+                            "places" => {
+                                let (places, bad) = crate::grid::parse_lenient(hv);
+                                for e in bad {
+                                    warn!(%e, "look.json home.places value ignored");
+                                }
+                                f.places = Some(places);
+                            }
                             other => warn!(key = %other, "unknown look.json home key ignored"),
                         }
                     }

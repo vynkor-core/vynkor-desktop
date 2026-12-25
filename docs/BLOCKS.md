@@ -72,7 +72,8 @@ A folder beside `look.json` (`~/.config/vynkor/blocks/<id>/`) with two files:
 - `block.slint`: the look, a Slint component;
 - `block.json`: the data it reads, its buttons, its card and its pictures.
 
-The card `block:<id>` in `home.cards` puts it in «Today». At most 8 blocks. «Today» scrolls when
+The card `block:<id>` in `home.cards` puts it in «Today», or anywhere when the home screen is
+[free](LOOK.md#the-free-home-screen). At most 8 blocks. «Today» scrolls when
 they don't fit.
 
 Here is the `plans` preset whole, as an example:

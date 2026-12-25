@@ -8,7 +8,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Map, Value};
 
 /// the keys `look set` takes
-pub const KEYS: [&str; 10] = [
+pub const KEYS: [&str; 11] = [
     "text_scale",
     "density",
     "radius",
@@ -16,6 +16,7 @@ pub const KEYS: [&str; 10] = [
     "home.layout",
     "home.today",
     "home.cards",
+    "home.places",
     "orb",
     "animations",
     "sounds",
@@ -63,6 +64,11 @@ fn value_for(key: &str, v: &str) -> Result<Value> {
                 }
             }
             Ok(json!(out))
+        }
+        "home.places" => {
+            let v = serde_json::from_str(v).map_err(|e| anyhow!("home.places: {e}"))?;
+            let places = crate::grid::parse(&v).map_err(|e| anyhow!("home.places: {e}"))?;
+            Ok(crate::grid::to_json(&places))
         }
         _ => bail!("unknown key '{key}', expected one of {}", KEYS.join(", ")),
     }
@@ -155,7 +161,7 @@ pub fn show(path: &Path) -> String {
     };
     let cards: Vec<_> = look.cards.iter().map(|c| c.as_str()).collect();
     format!(
-        "file: {} ({source})\npreset: {}\ntext_scale: {}\ndensity: {}\nradius: {}\nnav: {}\nhome.layout: {}\nhome.today: {}\nhome.cards: {}\norb: {}\nanimations: {}\nsounds: {}\n",
+        "file: {} ({source})\npreset: {}\ntext_scale: {}\ndensity: {}\nradius: {}\nnav: {}\nhome.layout: {}\nhome.today: {}\nhome.cards: {}\nhome.places: {}\norb: {}\nanimations: {}\nsounds: {}\n",
         path.display(),
         look.preset.as_str(),
         look.text_scale,
@@ -165,6 +171,7 @@ pub fn show(path: &Path) -> String {
         look.home_layout.as_str(),
         look.today.as_str(),
         cards.join(", "),
+        crate::grid::to_json(&look.places),
         look.orb.as_str(),
         look.animations,
         look.sounds,
@@ -256,6 +263,7 @@ mod tests {
             "home.layout: center",
             "home.today: hidden",
             "home.cards: suggest, reply, last_chat, link",
+            "home.places: {}",
             "orb: sphere",
             "animations: true",
             "sounds: true",

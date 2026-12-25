@@ -36,6 +36,8 @@ pub struct LookValues {
     pub today: String,
     pub orb: String,
     pub cards: Vec<String>,
+    /// `home.places` as JSON text
+    pub places: String,
     pub anim_ms: i64,
     pub sounds: bool,
 }
@@ -70,6 +72,7 @@ pub fn look_values(l: &Look) -> LookValues {
         today: l.today.as_str().into(),
         orb: l.orb.as_str().into(),
         cards: l.cards.iter().map(|c| c.as_str().to_string()).collect(),
+        places: theme::grid::to_json(&l.places).to_string(),
         anim_ms: if l.animations { ANIM_MS } else { 0 },
         sounds: l.sounds,
     }

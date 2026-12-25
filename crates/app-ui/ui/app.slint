@@ -5,6 +5,8 @@ import { Look } from "look.slint";
 import { HomeScreen } from "home_screen.slint";
 import { Blocks, BlockSlot, BlockPreset, OwnBlock } from "blocks.slint";
 export { Blocks, BlockSlot, BlockPreset, OwnBlock }
+import { HomeGrid, HomeItem } from "home_grid.slint";
+export { HomeGrid, HomeItem }
 import { NavDrawer, NavRail, NavDock, Device, DeviceMenu } from "shell.slint";
 export { Device }
 import { DevicesScreen, DevicesState, DeviceItem } from "devices_screen.slint";
@@ -171,7 +173,7 @@ export component AppWindow inherits Window {
             return reject;
         }
         key-pressed(event) => {
-            if (event.text == " " && root.screen == 0 && !root.onboarding-open && !Device.menu-open
+            if (event.text == " " && root.screen == 0 && !HomeGrid.editing && !root.onboarding-open && !Device.menu-open
                 && root.approval-goal == "" && root.voice-goal == ""
                 && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta) {
                 if (!event.repeat && !self.talking) {
@@ -182,6 +184,10 @@ export component AppWindow inherits Window {
             }
             if (event.text == Key.Escape && Device.menu-open) {
                 Device.menu-open = false;
+                return accept;
+            }
+            if (event.text == Key.Escape && HomeGrid.editing && root.screen == 0) {
+                HomeGrid.cancel();
                 return accept;
             }
             if (event.text == Key.Escape && (root.speaking || root.listening)) {

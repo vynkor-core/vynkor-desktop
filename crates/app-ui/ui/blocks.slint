@@ -61,6 +61,7 @@ export global Blocks {
 // a block written by the assistant, in a card like the others; `card` picks
 // the fill (the block's Card global gets matching colors)
 export component BlockCard inherits Rectangle {
+    in property <length> at-least;
     in property <component-factory> factory;
     in property <string> card: "plain";
     border-radius: Look.r-card;
@@ -71,8 +72,11 @@ export component BlockCard inherits Rectangle {
     border-width: root.card == "outline" ? 1px : 0px;
     border-color: Theme.outline-variant;
     clip: root.card != "none";
-    height: box.preferred-height;
+    height: max(root.at-least, box.preferred-height);
     box := VerticalLayout {
+        // a little air above when the place is taller
+        y: min((parent.height - self.height) / 2, 14px);
+        height: self.preferred-height;
         padding: root.card == "none" ? 0px : 20px;
         ComponentContainer {
             component-factory: root.factory;
@@ -82,12 +86,16 @@ export component BlockCard inherits Rectangle {
 
 // a block that does not compile or broke
 export component BrokenBlockCard inherits Rectangle {
+    in property <length> at-least;
     in property <BlockSlot> slot;
     border-radius: Look.r-card;
     border-width: 1px;
     border-color: Theme.outline-variant;
-    height: box.preferred-height;
+    height: max(root.at-least, box.preferred-height);
     box := VerticalLayout {
+        // a little air above when the place is taller
+        y: min((parent.height - self.height) / 2, 14px);
+        height: self.preferred-height;
         padding: 18px;
         spacing: 10px;
         Text {
@@ -124,11 +132,15 @@ export component BrokenBlockCard inherits Rectangle {
 
 // a widget whose plugin is not installed: what it needs and where to get it
 export component MissingPluginCard inherits Rectangle {
+    in property <length> at-least;
     in property <BlockSlot> slot;
     border-radius: Look.r-card;
     background: Theme.surface-container-low;
-    height: box.preferred-height;
+    height: max(root.at-least, box.preferred-height);
     box := HorizontalLayout {
+        // a little air above when the place is taller
+        y: min((parent.height - self.height) / 2, 14px);
+        height: self.preferred-height;
         padding: 18px;
         padding-left: 20px;
         spacing: 14px;
@@ -240,7 +252,7 @@ export component WidgetShelf inherits VerticalLayout {
     property <length> card-h: 352px;
     spacing: 16px;
     Hint {
-        text: Look.home-layout == "split" && Look.today != "hidden"
+        text: Look.home-layout == "free" || (Look.home-layout == "split" && Look.today != "hidden")
             ? @tr("Small cards for the Today column on Home. Want something else, or a photo? Ask the assistant: “make a widget with my tasks and the weather”.")
             : @tr("Widgets live in the Today column, which is hidden now.");
     }

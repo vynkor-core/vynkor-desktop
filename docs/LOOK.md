@@ -34,9 +34,10 @@ All keys are optional; missing keys come from the preset.
 | `density` | `compact`, `normal`, `comfy` | spacing and row heights (×0.8 / 1 / 1.2) |
 | `radius` | 0.5–1.5 | every corner radius |
 | `nav` | `auto`, `drawer`, `rail`, `dock` | side drawer, icon rail or a floating dock at the bottom; `auto` is a drawer on wide windows and a rail on narrow ones |
-| `home.layout` | `split`, `center` | orb on the left with the «Today» column, or orb in the middle |
+| `home.layout` | `split`, `center`, `free` | orb on the left with the «Today» column, orb in the middle, or everything where you put it |
 | `home.today` | `right`, `left`, `hidden` | where the «Today» column goes |
 | `home.cards` | list of `suggest`, `reply`, `last_chat`, `link`, `block:<id>` | which «Today» cards show, in order; `block:<id>` is a widget ([BLOCKS.md](BLOCKS.md)) |
+| `home.places` | name → `[x, y, w, h]` | who stands where when the layout is `free`, see below |
 | `orb` | `cookie`, `sphere` | the scalloped orb with a mic button, or a glowing sphere with rings |
 | `animations` | `true`, `false` | motion: screens and dialogs rise into place, new chat messages slide in, the navigation pill slides, the thinking dots pulse, the orb breathes |
 | `sounds` | `true`, `false` | short sounds: listening starts and stops, a message sent, an answer, an error, a device paired or a plugin installed |
@@ -51,6 +52,31 @@ Presets:
 Values out of range are clamped; unknown keys, unknown cards and values of the wrong type are
 skipped with a warning in the log, the rest of the file still applies. A file that is not a
 JSON object is skipped; while the app runs, the previous look stays.
+
+## The free home screen
+
+The button beside the greeting starts moving things: drag one to move it, pull its corner to
+resize it, then «Done». «Cancel» or Escape leaves everything as it was, «Start over» goes back to
+the two columns. Settings → Home → «Free» turns the layout on as well.
+
+The screen is a grid of 12×12 cells. `home.places` says who stands where:
+
+```json
+{"home": {"layout": "free", "places": {
+  "hello": [0, 0, 7, 2], "orb": [0, 2, 7, 10], "block:clock": [7, 0, 5, 2]
+}}}
+```
+
+- Names: `hello` (the greeting and the status), `orb`, and the cards of `home.cards`; `link` has no
+  place, the status says the same.
+- Nothing stands on anything else. Dropped on a taken place, a thing goes to the nearest free one;
+  a resized one stops at its neighbour. `look set` and the assistant get an error.
+- At least 2×2 cells, the orb 3×4. A card taller than its place scrolls.
+- A card without a place (a new widget) takes free room, smaller if need be. When there is none, it
+  is not shown, and Settings → Home says so.
+- In a window under 760×480 the usual layout shows instead.
+
+The rules are in `crates/theme/src/grid.rs`; the window and the assistant share them.
 
 ## Commands
 
@@ -74,12 +100,14 @@ picking a ready-made look replaces the file with that look. «Reset the appearan
 
 ## The assistant
 
-The app registers as the `desktop` plugin and declares three actions the agent can call:
+The app registers as the `desktop` plugin and declares these actions the agent can call:
 
 | Action | Params | Does |
 |---|---|---|
 | `look_get` | none | the resolved look plus `mode` and `accent` |
 | `look_change` | `summary` (required), any of `preset`, `set` (key → value), `mode`, `accent` | checks everything, then writes `look.json` / `theme.json` |
+| `home_get` | none | the home screen as a text map of the grid, every place, the biggest free ones |
+| `home_arrange` | `places` (name → `[x, y, w, h]`), `summary`, `preview` | moves and resizes; the unnamed stay. With `preview` nothing changes, the reply is the map as it would be |
 | `look_undo` | none | puts back the files as they were before the last change |
 
 Example `look_change`:

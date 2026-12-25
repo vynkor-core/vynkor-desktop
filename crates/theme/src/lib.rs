@@ -1,6 +1,7 @@
 //! Material 3 theme for vynkor-desktop: palette from `theme.json`, a seed, the
 //! desktop portal or the built-in seed; no UI dependencies.
 
+pub mod grid;
 pub mod look;
 pub mod look_change;
 pub mod look_edit;

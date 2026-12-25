@@ -268,5 +268,8 @@ Something only in dark mode: `Theme.dark ? ... : ...`.
 - Prefer `Card.*` colors; reach for `Theme.primary` or a container color for
   one highlight, not more.
 - Show a calm empty and loading state (`loading`, empty lists, `error`).
+- The user may have a free home screen, where a widget stands anywhere and in any size: `home_get`
+  shows it as a map, `home_arrange` moves and resizes (try `preview` first). So the widget must look
+  right both narrow and wide: elide or wrap texts, no fixed widths.
 - Do not repeat what the app already shows on home (the greeting, the orb).
 - Up to 8 blocks; ask before replacing the user's existing ones.

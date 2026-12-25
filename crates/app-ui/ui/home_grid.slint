@@ -1,0 +1,194 @@
+import { Theme } from "theme.slint";
+import { Look } from "look.slint";
+import { Btn } from "widgets.slint";
+
+// one thing on the free home screen; the place is in cells of the 12×12 grid
+export struct HomeItem {
+    // "hello", "orb" or a card
+    name: string,
+    // what the frame says while things are moved
+    title: string,
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+    // its number in `today-cards` and `Blocks.slots`; -1: not on screen now
+    slot: int,
+}
+
+// the free home screen: where things stand and moving them (src/home_glue.rs)
+export global HomeGrid {
+    in-out property <[HomeItem]> items;
+    // who stands where, as in look.json
+    in-out property <string> places: "{}";
+    in-out property <bool> editing;
+    // where the thing being moved will land
+    in-out property <HomeItem> landing;
+    // names of what did not fit
+    in-out property <string> no-room;
+    // the height of one row, for turning the usual columns into places
+    in-out property <float> row-px: 56;
+    callback start();
+    callback done();
+    callback cancel();
+    callback reset();
+    // the thing is held at this cell, or its corner pulled to this size
+    callback move(string, int, int);
+    callback resize(string, int, int);
+    callback drop();
+    // how tall a card of the «Today» column is
+    callback measured(string, float);
+}
+
+// the cells under the things
+export component Cells inherits Rectangle {
+    in property <length> cell-w;
+    in property <length> cell-h;
+    in property <length> gap;
+    for i in 144: Rectangle {
+        x: mod(i, 12) * root.cell-w;
+        y: floor(i / 12) * root.cell-h;
+        width: root.cell-w - root.gap;
+        height: root.cell-h - root.gap;
+        border-radius: 8px;
+        background: Theme.outline-variant;
+        opacity: 0.25;
+    }
+}
+
+// frames over the things on the grid: drag to move, pull the corner to resize
+export component EditLayer inherits Rectangle {
+    in property <length> cell-w;
+    in property <length> cell-h;
+    in property <length> gap;
+    property <string> held;
+    property <bool> sizing;
+    property <length> dx;
+    property <length> dy;
+
+    // nothing under the frames reacts
+    TouchArea { }
+
+    if root.held != "" && HomeGrid.landing.name != "": Rectangle {
+        x: HomeGrid.landing.x * root.cell-w;
+        y: HomeGrid.landing.y * root.cell-h;
+        width: HomeGrid.landing.w * root.cell-w - root.gap;
+        height: HomeGrid.landing.h * root.cell-h - root.gap;
+        border-radius: Look.r-card;
+        background: Theme.primary.with-alpha(0.28);
+        border-width: 2px;
+        border-color: Theme.primary;
+    }
+    for it in HomeGrid.items: Rectangle {
+        property <bool> mine: root.held == it.name;
+        x: it.x * root.cell-w;
+        y: it.y * root.cell-h;
+        width: it.w * root.cell-w - root.gap;
+        height: it.h * root.cell-h - root.gap;
+
+        // follows the pointer while the thing itself waits in its place
+        Rectangle {
+            x: parent.mine && !root.sizing ? root.dx : 0px;
+            y: parent.mine && !root.sizing ? root.dy : 0px;
+            width: max(48px, parent.width + (parent.mine && root.sizing ? root.dx : 0px));
+            height: max(48px, parent.height + (parent.mine && root.sizing ? root.dy : 0px));
+            border-radius: Look.r-card;
+            border-width: parent.mine || hold.has-hover ? 2px : 1px;
+            border-color: parent.mine || hold.has-hover ? Theme.primary : Theme.outline;
+            background: parent.mine ? Theme.surface-container-high.with-alpha(0.7)
+                : it.slot < 0 ? Theme.surface-container-low : transparent;
+            if parent.mine || it.slot < 0: Text {
+                x: 12px;
+                width: parent.width - 24px;
+                text: it.title;
+                font-size: Look.text-small;
+                font-weight: 600;
+                color: Theme.on-surface;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+        hold := TouchArea {
+            mouse-cursor: self.pressed ? grabbing : grab;
+            accessible-role: button;
+            accessible-label: it.title;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                    root.dx = 0px;
+                    root.dy = 0px;
+                    root.sizing = false;
+                    root.held = it.name;
+                    HomeGrid.move(it.name, it.x, it.y);
+                }
+                if (e.kind == PointerEventKind.cancel || (e.button == PointerEventButton.left && e.kind == PointerEventKind.up)) {
+                    root.held = "";
+                    HomeGrid.drop();
+                }
+            }
+            moved => {
+                root.dx = self.mouse-x - self.pressed-x;
+                root.dy = self.mouse-y - self.pressed-y;
+                HomeGrid.move(it.name, it.x + round(root.dx / root.cell-w), it.y + round(root.dy / root.cell-h));
+            }
+        }
+        corner := TouchArea {
+            x: parent.width - self.width;
+            y: parent.height - self.height;
+            width: 32px;
+            height: 32px;
+            mouse-cursor: nwse-resize;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                    root.dx = 0px;
+                    root.dy = 0px;
+                    root.sizing = true;
+                    root.held = it.name;
+                    HomeGrid.resize(it.name, it.w, it.h);
+                }
+                if (e.kind == PointerEventKind.cancel || (e.button == PointerEventButton.left && e.kind == PointerEventKind.up)) {
+                    root.held = "";
+                    HomeGrid.drop();
+                }
+            }
+            moved => {
+                root.dx = self.mouse-x - self.pressed-x;
+                root.dy = self.mouse-y - self.pressed-y;
+                HomeGrid.resize(it.name, it.w + round(root.dx / root.cell-w), it.h + round(root.dy / root.cell-h));
+            }
+            Rectangle {
+                x: 8px;
+                y: 8px;
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;
+                background: Theme.primary;
+                border-width: 2px;
+                border-color: Theme.surface;
+            }
+        }
+    }
+}
+
+// what to do, and the way out
+export component EditBar inherits Rectangle {
+    height: 64px;
+    border-radius: 32px;
+    background: Theme.surface-container-high;
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 24px;
+        spacing: 8px;
+        Text {
+            horizontal-stretch: 1;
+            text: HomeGrid.no-room != "" ? @tr("No room for: {}", HomeGrid.no-room)
+                : @tr("Drag to move, pull the corner to resize");
+            font-size: Look.text-small;
+            color: HomeGrid.no-room != "" ? Theme.error : Theme.on-surface-variant;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Btn { text: @tr("Start over"); clicked => { HomeGrid.reset(); } }
+        Btn { text: @tr("Cancel"); clicked => { HomeGrid.cancel(); } }
+        Btn { text: @tr("Done"); filled: true; clicked => { HomeGrid.done(); } }
+    }
+}
