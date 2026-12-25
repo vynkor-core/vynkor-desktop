@@ -25,6 +25,8 @@ pub struct Setup {
     store: tokio::sync::Mutex<()>,
     /// the running kernel's plugin reload; None = a restart is needed
     plugins_reload: Option<Arc<Notify>>,
+    /// stops and starts a plugin whose program was replaced
+    plugins: Option<Arc<dyn crate::plugins_api::PluginsBackend>>,
     /// the kernel reads plugins.d through the main config file; without one
     /// there is nothing to reload from
     main_exists: bool,
@@ -75,6 +77,7 @@ impl Setup {
             write: std::sync::Mutex::new(()),
             store: tokio::sync::Mutex::new(()),
             plugins_reload: None,
+            plugins: None,
             main_exists: cfg.main_exists,
             account: Arc::new(crate::account::Account::new(
                 &cfg.kernel.data_dir.join("desktop"),
@@ -116,6 +119,12 @@ impl Setup {
     /// store changes start and stop plugins in this kernel without a restart
     pub fn with_plugins_reload(mut self, reload: Arc<Notify>) -> Self {
         self.plugins_reload = Some(reload);
+        self
+    }
+
+    /// an updated plugin starts anew without a restart of the app
+    pub fn with_plugins(mut self, plugins: Arc<dyn crate::plugins_api::PluginsBackend>) -> Self {
+        self.plugins = Some(plugins);
         self
     }
 
@@ -422,7 +431,15 @@ impl Setup {
                 missing,
             }) => {
                 self.sync_access();
-                let mut message = if self.reload_plugins() {
+                let mut live = self.reload_plugins();
+                if let (true, true, Some(plugins)) = (live, kept_dropin, &self.plugins) {
+                    let new = crate::plugins_api::run_new_version(&**plugins, &slug).await;
+                    if let Err(e) = new {
+                        tracing::warn!(slug, error = %e, "the new version did not start");
+                        live = false;
+                    }
+                }
+                let mut message = if live {
                     format!("installed {slug} {version}, starting it")
                 } else {
                     format!("installed {slug} {version}; restart Vynkor to run it")
