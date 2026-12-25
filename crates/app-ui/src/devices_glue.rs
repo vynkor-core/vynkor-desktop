@@ -36,6 +36,7 @@ pub fn show_cloud(w: &AppWindow, rows: &[CloudRow], unix: u64) {
             server: r.server,
             online: r.online,
             state_text: r.state_text(unix).into(),
+            about: r.about().into(),
         })
         .collect();
     let shown = st.get_cloud();
@@ -63,6 +64,8 @@ fn item(r: &DeviceRow, unix: u64) -> DeviceItem {
         status: r.status.as_str().into(),
         state: state.into(),
         state_text: state_text.into(),
+        system: r.system().into(),
+        origin: r.origin().into(),
         preset: r.preset().into(),
         grants: ModelRc::new(VecModel::from(grants)),
         perms: ModelRc::new(VecModel::from(perms)),
@@ -75,6 +78,8 @@ fn same(a: &DeviceItem, b: &DeviceItem) -> bool {
         && a.status == b.status
         && a.state == b.state
         && a.state_text == b.state_text
+        && a.system == b.system
+        && a.origin == b.origin
         && a.preset == b.preset
         && a.grants.iter().eq(b.grants.iter())
         && a.perms.iter().eq(b.perms.iter())

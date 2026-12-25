@@ -20,6 +20,7 @@ use vynkor::auth::pairing::{
 use vynkor::auth::ticket_store::{ticket_id, TicketState};
 use vynkor::utils::config::{Config, Role};
 
+use crate::device_facts::DeviceFacts;
 use crate::relay::Relay;
 
 /// the answer when this app is a client
@@ -35,6 +36,7 @@ pub struct Devices {
     /// the kernel listens beyond this computer, so a phone in the same network
     /// can reach it
     lan: bool,
+    facts: Arc<DeviceFacts>,
 }
 
 /// the kernel's own rule: an explicit `bind`, else a host listens on every address
@@ -71,6 +73,9 @@ impl Devices {
         );
         Some(Devices {
             lan: on_lan(kcfg),
+            facts: Arc::new(DeviceFacts::open(
+                kcfg.data_dir.join("desktop").join("devices.json"),
+            )),
             ..Devices::from_parts(store, pairing)
         })
     }
@@ -81,12 +86,17 @@ impl Devices {
             pairing,
             relay: None,
             lan: true,
+            facts: Arc::default(),
         }
     }
 
     pub fn with_relay(mut self, relay: Arc<Relay>) -> Devices {
         self.relay = Some(relay);
         self
+    }
+
+    pub(crate) fn facts(&self) -> Arc<DeviceFacts> {
+        self.facts.clone()
     }
 
     /// whether phones of this account may ask to pair over the internet
@@ -452,6 +462,9 @@ mod tests {
             device_id: id.into(),
             state: state.into(),
             last_seen: 9_500,
+            os: String::new(),
+            os_version: String::new(),
+            capabilities: vec![],
         };
         let mut rows = [json!({"id": "a"}), json!({"id": "b"}), json!({"id": "c"})];
         mark_live(&mut rows, &[live("a", "online"), live("b", "offline")]);

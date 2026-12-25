@@ -136,6 +136,13 @@ pub struct LiveDevice {
     pub state: String,
     /// unix milliseconds
     pub last_seen: u64,
+    /// `android|linux|…|unspecified`
+    #[serde(default)]
+    pub os: String,
+    #[serde(default)]
+    pub os_version: String,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
 }
 
 /// the screen's view of the API; tests and `ctl` swap it

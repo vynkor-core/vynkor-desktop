@@ -10,6 +10,7 @@ pub mod block_poll;
 pub mod config;
 pub mod ctl;
 pub mod device;
+pub mod device_facts;
 pub mod devices;
 pub mod history;
 pub mod host_notices;
