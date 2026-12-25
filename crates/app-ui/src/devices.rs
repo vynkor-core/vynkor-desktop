@@ -23,7 +23,7 @@ pub const GRANTS: [&str; 5] = [
 const USER: [&str; 3] = ["plugins.view", "plugins.logs", "plugins.control"];
 
 /// the device list is re-read this often while the screen is open
-pub const LIST_EVERY: Duration = Duration::from_secs(10);
+pub const LIST_EVERY: Duration = Duration::from_secs(5);
 /// the ticket is asked about this often, only while its QR is on screen
 pub const POLL_EVERY: Duration = Duration::from_secs(2);
 
@@ -34,9 +34,29 @@ pub struct DeviceRow {
     /// `active|revoked|expired`
     pub status: String,
     pub grants: Vec<String>,
+    /// connected right now; `None` when the kernel did not say
+    pub online: Option<bool>,
+    /// unix seconds, 0 when not seen since the kernel started
+    pub last_seen: u64,
 }
 
 impl DeviceRow {
+    /// `online|offline|unknown|revoked|expired` and its words
+    pub fn state(&self, unix: u64) -> (&'static str, String) {
+        use crate::i18n::{ago, tr, trf};
+        match (self.status.as_str(), self.online) {
+            ("revoked", _) => ("revoked", tr("Revoked")),
+            ("expired", _) => ("expired", tr("Expired")),
+            (_, Some(true)) => ("online", tr("Online")),
+            (_, Some(false)) if self.last_seen > 0 => {
+                let when = ago(unix.saturating_sub(self.last_seen));
+                ("offline", trf("Offline, seen {}", &[&when]))
+            }
+            (_, Some(false)) => ("offline", tr("Offline")),
+            (_, None) => ("unknown", tr("Paired")),
+        }
+    }
+
     /// `guest|user|owner`, or `custom` for any other set
     pub fn preset(&self) -> &'static str {
         let has = |g: &str| self.grants.iter().any(|x| x == g);
@@ -293,6 +313,8 @@ fn row_from_json(v: &serde_json::Value) -> DeviceRow {
         id: s("id"),
         name: s("name"),
         status: s("status"),
+        online: v["online"].as_bool(),
+        last_seen: v["last_seen"].as_u64().unwrap_or(0),
         grants: v["grants"]
             .as_array()
             .map(|a| {
@@ -361,6 +383,45 @@ mod tests {
         let mut m = DevicesModel::default();
         m.apply_event(&state("host", "ok", "", ""));
         m
+    }
+
+    #[test]
+    fn the_state_is_the_connection_not_the_permission() {
+        let row = |v: serde_json::Value| row_from_json(&v).state(1_000);
+        let is = |v, kind: &str, text: &str| assert_eq!(row(v), (kind_of(kind), text.to_string()));
+        fn kind_of(k: &str) -> &'static str {
+            ["online", "offline", "unknown", "revoked", "expired"]
+                .into_iter()
+                .find(|x| *x == k)
+                .unwrap()
+        }
+        use serde_json::json;
+        is(
+            json!({"status":"active","online":true,"last_seen":990}),
+            "online",
+            "Online",
+        );
+        is(
+            json!({"status":"active","online":false}),
+            "offline",
+            "Offline",
+        );
+        is(
+            json!({"status":"active","online":false,"last_seen":700}),
+            "offline",
+            "Offline, seen 5 min ago",
+        );
+        is(json!({"status":"active"}), "unknown", "Paired");
+        is(
+            json!({"status":"revoked","online":true}),
+            "revoked",
+            "Revoked",
+        );
+        is(
+            json!({"status":"expired","online":false}),
+            "expired",
+            "Expired",
+        );
     }
 
     #[test]
@@ -556,6 +617,8 @@ mod tests {
     #[test]
     fn presets_are_recognised_from_grants() {
         let row = |g: &[&str]| DeviceRow {
+            online: None,
+            last_seen: 0,
             id: "d".into(),
             name: "n".into(),
             status: "active".into(),

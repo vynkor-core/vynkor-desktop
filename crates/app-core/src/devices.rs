@@ -373,6 +373,17 @@ fn row(r: &DeviceRecord, now: u64) -> serde_json::Value {
     })
 }
 
+/// adds `online` and `last_seen` (unix seconds, once seen) to the rows
+pub(crate) fn mark_live(rows: &mut [serde_json::Value], live: &[crate::plugins_api::LiveDevice]) {
+    for r in rows {
+        let seen = live.iter().find(|d| r["id"] == d.device_id.as_str());
+        r["online"] = json!(seen.is_some_and(|d| d.state == "online"));
+        if let Some(d) = seen {
+            r["last_seen"] = json!(d.last_seen / 1000);
+        }
+    }
+}
+
 fn grants_label(g: &BTreeSet<Grant>) -> String {
     if g.is_empty() {
         "none".into()
@@ -404,6 +415,20 @@ mod tests {
     use super::*;
 
     const SECRET: &str = "devices-test-secret-devices-test-secret";
+
+    #[test]
+    fn rows_say_who_is_connected() {
+        let live = |id: &str, state: &str| crate::plugins_api::LiveDevice {
+            device_id: id.into(),
+            state: state.into(),
+            last_seen: 9_500,
+        };
+        let mut rows = [json!({"id": "a"}), json!({"id": "b"}), json!({"id": "c"})];
+        mark_live(&mut rows, &[live("a", "online"), live("b", "offline")]);
+        assert_eq!(rows[0], json!({"id": "a", "online": true, "last_seen": 9}));
+        assert_eq!(rows[1], json!({"id": "b", "online": false, "last_seen": 9}));
+        assert_eq!(rows[2], json!({"id": "c", "online": false}));
+    }
 
     #[test]
     fn relay_requires_a_secure_route_without_credentials_or_parameters() {

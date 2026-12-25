@@ -424,47 +424,38 @@ fn sample_errors(w: &AppWindow, raw: &str) {
 
 fn sample_devices(w: &AppWindow, a: &Args) {
     let st = w.global::<DevicesState>();
-    let grants = |g: &[&str]| {
-        let label = |g: &&str| app_ui::devices::grant_label(g).into();
-        list(g.iter().map(label).collect::<Vec<SharedString>>())
+    let row = |id: &str, name: &str, status: &str, online, last_seen, grants: &[&str]| {
+        app_ui::devices::DeviceRow {
+            id: id.into(),
+            name: name.into(),
+            status: status.into(),
+            grants: grants.iter().map(|g| g.to_string()).collect(),
+            online: Some(online),
+            last_seen,
+        }
     };
-    let perms = |v: [bool; 5]| ModelRc::new(VecModel::from(v.to_vec()));
-    let rows = if a.empty {
-        vec![]
-    } else {
-        vec![
-            DeviceItem {
-                id: "dev_7f3a91".into(),
-                name: "Pixel 8".into(),
-                status: "active".into(),
-                preset: "owner".into(),
-                grants: grants(&[
-                    "plugins.view",
-                    "plugins.logs",
-                    "plugins.control",
-                    "devices.manage",
-                ]),
-                perms: perms([true, true, true, false, true]),
-            },
-            DeviceItem {
-                id: "dev_02c4e8".into(),
-                name: "Kitchen tablet".into(),
-                status: "active".into(),
-                preset: "user".into(),
-                grants: grants(&["plugins.view", "plugins.logs", "plugins.control"]),
-                perms: perms([true, true, true, false, false]),
-            },
-            DeviceItem {
-                id: "dev_b1d077".into(),
-                name: "Old phone".into(),
-                status: "revoked".into(),
-                preset: "guest".into(),
-                grants: strings(&[]),
-                perms: perms([false; 5]),
-            },
-        ]
-    };
-    st.set_rows(ModelRc::new(VecModel::from(rows)));
+    let user = ["plugins.view", "plugins.logs", "plugins.control"];
+    let rows = [
+        row(
+            "dev_7f3a91",
+            "Pixel 8",
+            "active",
+            true,
+            9_990,
+            &app_ui::devices::GRANTS,
+        ),
+        row(
+            "dev_02c4e8",
+            "Kitchen tablet",
+            "active",
+            false,
+            2_000,
+            &user,
+        ),
+        row("dev_b1d077", "Old phone", "revoked", false, 0, &[]),
+    ];
+    let rows = if a.empty { &[][..] } else { &rows[..] };
+    app_ui::devices_glue::show_rows(w, rows, 10_000);
     st.set_is_host(!a.client);
     st.set_relay(a.relay.as_str().into());
     st.set_relay_error(
@@ -1277,6 +1268,7 @@ fn the_window_answers_clicks_and_keys() -> Result<()> {
     software.dispatch_event(WindowEvent::WindowActiveChanged(true));
 
     move_things(&software, &window, &mut frame, width as usize)?;
+    devices_answer(&software, &window, &mut frame, width as usize);
 
     sample_voice(&window, "active", false);
     window.set_screen(5);
@@ -1292,6 +1284,66 @@ fn the_window_answers_clicks_and_keys() -> Result<()> {
     assert_eq!(heard.borrow().as_slice(), ["2"]);
     assert_eq!(window.get_screen(), 5, "the field kept the key to itself");
     Ok(())
+}
+
+/// the buttons of a device work while the app keeps refreshing the list
+#[cfg(test)]
+fn devices_answer(
+    software: &MinimalSoftwareWindow,
+    window: &AppWindow,
+    frame: &mut [Rgb8Pixel],
+    stride: usize,
+) {
+    let st = window.global::<DevicesState>();
+    let asked = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = asked.clone();
+    st.on_revoke(move |id| log.borrow_mut().push(format!("revoke {id}")));
+    let log = asked.clone();
+    st.on_remove(move |id| log.borrow_mut().push(format!("remove {id}")));
+    let log = asked.clone();
+    st.on_save_perms(move |id, _, _, _, _, _, _| log.borrow_mut().push(format!("save {id}")));
+    st.set_is_host(true);
+    window.set_screen(4);
+    let mut row = app_ui::devices::DeviceRow {
+        id: "phone".into(),
+        name: "Phone".into(),
+        status: "active".into(),
+        grants: vec![],
+        online: Some(true),
+        last_seen: 100,
+    };
+    // as in the app: the list is shown again on every tick
+    let mut tick = |row: &app_ui::devices::DeviceRow, ms: u64| {
+        for _ in 0..ms / 16 {
+            app_ui::devices_glue::show_rows(window, std::slice::from_ref(row), 100);
+            advance(software, frame, stride, 16);
+        }
+    };
+    let button = slint::platform::PointerEventButton::Left;
+    let mut click = |row: &app_ui::devices::DeviceRow, (x, y): (f32, f32)| {
+        let position = slint::LogicalPosition::new(x, y);
+        software.dispatch_event(WindowEvent::PointerMoved { position });
+        software.dispatch_event(WindowEvent::PointerPressed { position, button });
+        tick(row, 96);
+        software.dispatch_event(WindowEvent::PointerReleased { position, button });
+        tick(row, 480);
+    };
+    // empty corner of the sheet, to let the screen settle
+    click(&row, (870., 20.));
+    click(&row, (375., 328.));
+    click(&row, (613., 386.));
+    assert_eq!(asked.borrow().as_slice(), ["revoke phone"]);
+    click(&row, (470., 328.));
+    click(&row, (613., 386.));
+    assert_eq!(asked.borrow().len(), 2);
+    click(&row, (266., 328.));
+    // the row changes under the open dialog: it stays
+    row.online = Some(false);
+    click(&row, (641., 492.));
+    assert_eq!(
+        asked.borrow().as_slice(),
+        ["revoke phone", "remove phone", "save phone"]
+    );
 }
 
 /// the home screen is taken apart with the mouse: moved, refused, resized, kept, given up

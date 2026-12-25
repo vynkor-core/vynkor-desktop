@@ -359,11 +359,22 @@ async fn handle(
             Some(d) => {
                 // the kernel store does file io; keep it off the reactor
                 let d = d.clone();
-                tokio::task::spawn_blocking(move || d.handle(&req))
+                let list = matches!(req, Request::DeviceList);
+                let mut reply = tokio::task::spawn_blocking(move || d.handle(&req))
                     .await
                     .unwrap_or_else(|e| Response::Error {
                         message: format!("devices: {e}"),
-                    })
+                    });
+                if let (true, Response::Devices { rows, .. }, Some(p)) =
+                    (list, &mut reply, &plugins)
+                {
+                    match p.live_devices().await {
+                        Ok(live) => crate::devices::mark_live(rows, &live),
+                        // the rows then say nothing about the connection
+                        Err(e) => tracing::debug!(error = %e, "cannot ask who is connected"),
+                    }
+                }
+                reply
             }
             None => Response::Error {
                 message: CLIENT_REFUSAL.into(),
@@ -814,8 +825,13 @@ fn render_devices(rows: &[serde_json::Value], unreadable: u32) -> String {
                 .as_array()
                 .map(|a| a.iter().filter_map(|g| g.as_str()).collect())
                 .unwrap_or_default();
+            let live = match r["online"].as_bool() {
+                Some(true) => " (online)",
+                Some(false) => " (offline)",
+                None => "",
+            };
             format!(
-                "{}  {}  {}  [{}]",
+                "{}  {}  {}{live}  [{}]",
                 printable(&s("id")),
                 printable(&s("name")),
                 s("status"),

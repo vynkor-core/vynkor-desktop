@@ -128,11 +128,25 @@ impl fmt::Display for ApiError {
 
 impl std::error::Error for ApiError {}
 
+/// a device the running kernel has seen since it started
+#[derive(serde::Deserialize, Debug, Clone, PartialEq)]
+pub struct LiveDevice {
+    pub device_id: String,
+    /// `online|offline`
+    pub state: String,
+    /// unix milliseconds
+    pub last_seen: u64,
+}
+
 /// the screen's view of the API; tests and `ctl` swap it
 #[async_trait]
 pub trait PluginsBackend: Send + Sync {
     async fn list(&self, scope: Scope) -> Result<Vec<PluginRow>, ApiError>;
     async fn logs(&self, scope: Scope, id: &str, lines: u32) -> Result<Vec<String>, ApiError>;
+    /// who is connected to the local kernel
+    async fn live_devices(&self) -> Result<Vec<LiveDevice>, ApiError> {
+        Err(ApiError::NoHost)
+    }
     fn definitions(&self, _scope: Scope) -> Vec<vynkor::utils::config::PluginDef> {
         Vec::new()
     }
@@ -187,6 +201,13 @@ impl PluginsApi {
     pub async fn list(&self) -> Result<Vec<PluginRow>, ApiError> {
         let body = self
             .send(self.client.get(self.url("/plugins")), "plugins.view")
+            .await?;
+        serde_json::from_str(&body).map_err(|e| ApiError::Http(200, format!("bad reply: {e}")))
+    }
+
+    pub async fn live_devices(&self) -> Result<Vec<LiveDevice>, ApiError> {
+        let body = self
+            .send(self.client.get(self.url("/devices")), "devices.manage")
             .await?;
         serde_json::from_str(&body).map_err(|e| ApiError::Http(200, format!("bad reply: {e}")))
     }
@@ -525,6 +546,9 @@ impl PluginsBackend for KernelPlugins {
     async fn logs(&self, scope: Scope, id: &str, lines: u32) -> Result<Vec<String>, ApiError> {
         self.api(scope)?.logs(id, lines).await
     }
+    async fn live_devices(&self) -> Result<Vec<LiveDevice>, ApiError> {
+        self.api(Scope::Local)?.live_devices().await
+    }
     fn definitions(&self, scope: Scope) -> Vec<vynkor::utils::config::PluginDef> {
         if scope != Scope::Local {
             return Vec::new();
@@ -661,6 +685,16 @@ mod tests {
         let seen = st.seen.clone();
         let app = Router::new()
             .route("/plugins", get(plugins))
+            .route(
+                "/devices",
+                get(|| async {
+                    Json(serde_json::json!([
+                        {"device_id":"phone","os":"android","arch":"","os_version":"",
+                         "capabilities":[],"last_seen":5000,"state":"online",
+                         "created":0,"expires":0}
+                    ]))
+                }),
+            )
             .route("/plugins/{id}/logs", get(logs))
             .route("/plugins/{id}/{op}", post(control))
             .with_state(st);
@@ -701,6 +735,17 @@ mod tests {
         let why = rows[1].failure.as_ref().unwrap();
         assert_eq!((why.exit_code, why.signal), (Some(3), None));
         assert_eq!(seen.lock().unwrap()[0], "GET /plugins Bearer tok");
+    }
+
+    #[tokio::test]
+    async fn live_devices_parse() {
+        let (base, _) = stub(false).await;
+        let live = api(Scope::Local, &base).live_devices().await.unwrap();
+        assert_eq!(live[0].device_id, "phone");
+        assert_eq!(
+            (live[0].state.as_str(), live[0].last_seen),
+            ("online", 5000)
+        );
     }
 
     #[tokio::test]
