@@ -1011,6 +1011,10 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
             }
         });
     }
+    {
+        let (ui, hub) = (ui.clone(), hub.clone());
+        tokio::spawn(async move { ui.keep(&hub).await });
+    }
     let restart = setup.restart_signal();
     let mut restarting = false;
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;

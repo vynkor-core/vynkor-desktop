@@ -2311,8 +2311,8 @@ msgstr "Главный экран переставлен"
 msgid "Move things on Home"
 msgstr "Переставлять на главном экране"
 
-msgid "Drag to move, pull the corner to resize"
-msgstr "Тащите, чтобы переставить; тяните за угол, чтобы изменить размер"
+msgid "Drag to move, pull any side to resize"
+msgstr "Тащите; размер — за любой край"
 
 msgid "Start over"
 msgstr "Заново"
@@ -2334,3 +2334,30 @@ msgstr "Не в сети, был {}"
 
 msgid "Paired"
 msgstr "Привязано"
+
+msgid "Fill the gaps"
+msgstr "Заполнить пустоты"
+
+msgid "Works in the cloud, also when this computer is off"
+msgstr "Работает в облаке, даже когда этот компьютер выключен"
+
+msgid "Signed in to your account"
+msgstr "Вход в ваш аккаунт"
+
+msgid "No phone is paired with this computer yet."
+msgstr "С этим компьютером пока не связан ни один телефон."
+
+msgid "Your server"
+msgstr "Ваш сервер"
+
+msgid "Device without a name"
+msgstr "Устройство без имени"
+
+msgid "Phone"
+msgstr "Телефон"
+
+msgid "Open"
+msgstr "Открыть"
+
+msgid "The kernel here listens only to this computer, so a phone in the local network cannot reach it. Pair over the internet, or change bind in the kernel config."
+msgstr "Ядро здесь слушает только этот компьютер, поэтому телефон из локальной сети до него не достучится. Свяжите через интернет или поменяйте bind в настройках ядра."

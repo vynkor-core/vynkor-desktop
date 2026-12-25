@@ -572,6 +572,7 @@ async fn handle(
             | Request::AccountSignOut
             | Request::AccountOpen { .. }
             | Request::AccountUsage { .. }
+            | Request::CloudDevices
             | Request::AccountUseAi { .. }
             | Request::UpdateGet
             | Request::UpdateCheck
@@ -798,7 +799,7 @@ pub fn render(r: &Response) -> (String, bool) {
             false,
         ),
         Response::Models { models } => (printable(&models.join("\n")), false),
-        Response::Update { data } | Response::Relay { data } => (
+        Response::Update { data } | Response::Relay { data } | Response::Cloud { data } => (
             serde_json::to_string_pretty(data).unwrap_or_default(),
             false,
         ),

@@ -9,8 +9,8 @@ import { HomeGrid, HomeItem } from "home_grid.slint";
 export { HomeGrid, HomeItem }
 import { NavDrawer, NavRail, NavDock, Device, DeviceMenu } from "shell.slint";
 export { Device }
-import { DevicesScreen, DevicesState, DeviceItem } from "devices_screen.slint";
-export { DevicesState, DeviceItem }
+import { DevicesScreen, DevicesState, DeviceItem, CloudItem } from "devices_screen.slint";
+export { DevicesState, DeviceItem, CloudItem }
 import { PluginsScreen, PluginSectionData, PluginGroupData, PluginRowData, PluginFact } from "plugins_screen.slint";
 import { StoreScreen, StoreState, StoreItemData, StoreSectionData, StoreGroup } from "store_screen.slint";
 export { PluginSectionData, PluginGroupData, PluginRowData, PluginFact, StoreState, StoreItemData, StoreSectionData, StoreGroup }
@@ -144,6 +144,15 @@ export component AppWindow inherits Window {
         Device.menu-open = false;
         root.screen = screen;
         window-keys.focus();
+    }
+
+    // a field that had the keyboard is gone with its dialog: the window takes it back, or no
+    // shortcut would work
+    property <bool> dialog: DevicesState.pair-open || root.onboarding-open;
+    changed dialog => {
+        if (!self.dialog) {
+            window-keys.focus();
+        }
     }
 
     // Keys no field took come up here. `key-name` reads them by place, so they work in

@@ -35,5 +35,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 slint-build = "1"
 
 [dev-dependencies]
+i-slint-core = { version = "=1.19.0", default-features = false }
 tempfile.workspace = true
 png = "0.18"

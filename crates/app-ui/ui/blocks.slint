@@ -62,6 +62,13 @@ export global Blocks {
 // the fill (the block's Card global gets matching colors)
 export component BlockCard inherits Rectangle {
     in property <length> at-least;
+    // the least width and the height it needs
+    callback sized(length, length);
+    property <length> tall: box.preferred-height;
+    property <length> narrow: box.min-width;
+    init => { root.sized(root.narrow, root.tall); }
+    changed tall => { root.sized(root.narrow, root.tall); }
+    changed narrow => { root.sized(root.narrow, root.tall); }
     in property <component-factory> factory;
     in property <string> card: "plain";
     border-radius: Look.r-card;
@@ -75,7 +82,7 @@ export component BlockCard inherits Rectangle {
     height: max(root.at-least, box.preferred-height);
     box := VerticalLayout {
         // a little air above when the place is taller
-        y: min((parent.height - self.height) / 2, 14px);
+        y: min((parent.height - self.height) / 2, 24px);
         height: self.preferred-height;
         padding: root.card == "none" ? 0px : 20px;
         ComponentContainer {
@@ -87,6 +94,13 @@ export component BlockCard inherits Rectangle {
 // a block that does not compile or broke
 export component BrokenBlockCard inherits Rectangle {
     in property <length> at-least;
+    // the least width and the height it needs
+    callback sized(length, length);
+    property <length> tall: box.preferred-height;
+    property <length> narrow: box.min-width;
+    init => { root.sized(root.narrow, root.tall); }
+    changed tall => { root.sized(root.narrow, root.tall); }
+    changed narrow => { root.sized(root.narrow, root.tall); }
     in property <BlockSlot> slot;
     border-radius: Look.r-card;
     border-width: 1px;
@@ -94,7 +108,7 @@ export component BrokenBlockCard inherits Rectangle {
     height: max(root.at-least, box.preferred-height);
     box := VerticalLayout {
         // a little air above when the place is taller
-        y: min((parent.height - self.height) / 2, 14px);
+        y: min((parent.height - self.height) / 2, 24px);
         height: self.preferred-height;
         padding: 18px;
         spacing: 10px;
@@ -133,13 +147,20 @@ export component BrokenBlockCard inherits Rectangle {
 // a widget whose plugin is not installed: what it needs and where to get it
 export component MissingPluginCard inherits Rectangle {
     in property <length> at-least;
+    // the least width and the height it needs
+    callback sized(length, length);
+    property <length> tall: box.preferred-height;
+    property <length> narrow: box.min-width;
+    init => { root.sized(root.narrow, root.tall); }
+    changed tall => { root.sized(root.narrow, root.tall); }
+    changed narrow => { root.sized(root.narrow, root.tall); }
     in property <BlockSlot> slot;
     border-radius: Look.r-card;
     background: Theme.surface-container-low;
     height: max(root.at-least, box.preferred-height);
     box := HorizontalLayout {
         // a little air above when the place is taller
-        y: min((parent.height - self.height) / 2, 14px);
+        y: min((parent.height - self.height) / 2, 24px);
         height: self.preferred-height;
         padding: 18px;
         padding-left: 20px;

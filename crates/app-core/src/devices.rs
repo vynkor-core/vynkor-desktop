@@ -18,17 +18,34 @@ use vynkor::auth::pairing::{
     encode_pair_link, PairRequest, PairingConfig, PairingService, TicketLinkPayload,
 };
 use vynkor::auth::ticket_store::{ticket_id, TicketState};
-use vynkor::utils::config::Config;
+use vynkor::utils::config::{Config, Role};
 
 use crate::relay::Relay;
 
 /// the answer when this app is a client
 pub const CLIENT_REFUSAL: &str = "devices are managed on the host";
 
+const NO_LAN: &str =
+    "The kernel here listens only to this computer, so a phone in the local network cannot reach it. Pair over the internet, or change bind in the kernel config.";
+
 pub struct Devices {
     store: Arc<DeviceStore>,
     pairing: PairingService,
     relay: Option<Arc<Relay>>,
+    /// the kernel listens beyond this computer, so a phone in the same network
+    /// can reach it
+    lan: bool,
+}
+
+/// the kernel's own rule: an explicit `bind`, else a host listens on every address
+/// and a client only on this computer
+fn on_lan(kcfg: &Config) -> bool {
+    match kcfg.bind.as_deref() {
+        Some(ip) => !ip
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback()),
+        None => kcfg.role == Role::Host,
+    }
 }
 
 impl Devices {
@@ -52,7 +69,10 @@ impl Devices {
                 device_ttl_secs: 86_400,
             },
         );
-        Some(Devices::from_parts(store, pairing))
+        Some(Devices {
+            lan: on_lan(kcfg),
+            ..Devices::from_parts(store, pairing)
+        })
     }
 
     pub fn from_parts(store: Arc<DeviceStore>, pairing: PairingService) -> Devices {
@@ -60,6 +80,7 @@ impl Devices {
             store,
             pairing,
             relay: None,
+            lan: true,
         }
     }
 
@@ -96,12 +117,13 @@ impl Devices {
     }
 
     fn relay_view(&self) -> Response {
-        Response::Relay {
-            data: match &self.relay {
-                Some(r) if external_dir().is_none() && external_url().is_none() => r.state().view(),
-                _ => json!({ "state": "", "error": "" }),
-            },
-        }
+        let mut data = match &self.relay {
+            Some(r) if external_dir().is_none() && external_url().is_none() => r.state().view(),
+            _ => json!({ "state": "", "error": "" }),
+        };
+        // whether pairing in the local network can work at all
+        data["lan"] = self.lan.into();
+        Response::Relay { data }
     }
 
     /// the answer to any `Device*` / `Pair*` request
@@ -139,6 +161,9 @@ impl Devices {
                 preset,
                 relay,
             } => {
+                if !relay && !self.lan {
+                    return Err(NO_LAN.into());
+                }
                 let route = relay.then(|| self.relay_route()).transpose()?;
                 self.mint_ticket(name, preset, route.as_deref())
             }
@@ -209,6 +234,11 @@ impl Devices {
         if let Some(value) = relay {
             validate_relay_url(value)?;
         }
+        // without a name the list shows only `dev-…`, and nobody knows whose it is
+        let name = match name.trim() {
+            "" => "Phone",
+            n => n,
+        };
         let view = self
             .pairing
             .create_ticket(
@@ -722,5 +752,39 @@ mod tests {
         assert_eq!(unreadable, 1);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["name"], "phone");
+    }
+
+    #[test]
+    fn a_kernel_only_this_computer_reaches_makes_no_local_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = Request::PairVia {
+            name: String::new(),
+            preset: "user".into(),
+            relay: false,
+        };
+        let open = |role, bind: Option<&str>| {
+            Devices::open(&Config {
+                jwt_secret: Some(SECRET.into()),
+                data_dir: dir.path().to_path_buf(),
+                role,
+                bind: bind.map(String::from),
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        for d in [
+            open(Role::Client, None),
+            open(Role::Host, Some("127.0.0.1")),
+        ] {
+            match d.handle(&local) {
+                Response::Error { message } => assert_eq!(message, NO_LAN),
+                other => panic!("{other:?}"),
+            }
+            let Response::Relay { data } = d.handle(&Request::RelayGet) else {
+                panic!("not a relay view");
+            };
+            assert_eq!(data["lan"], false);
+        }
+        assert!(open(Role::Host, None).lan && open(Role::Client, Some("0.0.0.0")).lan);
     }
 }

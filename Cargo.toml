@@ -19,3 +19,9 @@ vynkor = { git = "https://github.com/vynkor-core/vynkor", rev = "66cc2062ebca5a5
 vynkor-sdk = "0.0.9"
 tempfile = "3"
 serde_json = "1"
+
+# the window tests draw every frame in software: minutes without this
+[profile.dev.package.i-slint-renderer-software]
+opt-level = 3
+[profile.dev.package.i-slint-core]
+opt-level = 3

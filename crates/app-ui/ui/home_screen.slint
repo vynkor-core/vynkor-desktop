@@ -48,13 +48,20 @@ component SuggestRow inherits Rectangle {
 // «Try asking»: tapping one starts a chat with it
 component SuggestCard inherits Rectangle {
     in property <length> at-least;
+    // the least width and the height it needs
+    callback sized(length, length);
+    property <length> tall: box.preferred-height;
+    property <length> narrow: box.min-width;
+    init => { root.sized(root.narrow, root.tall); }
+    changed tall => { root.sized(root.narrow, root.tall); }
+    changed narrow => { root.sized(root.narrow, root.tall); }
     callback ask(string);
     border-radius: Look.r-card;
     background: Theme.surface-container-low;
     height: max(root.at-least, box.preferred-height);
     box := VerticalLayout {
         // a little air above when the place is taller
-        y: min((parent.height - self.height) / 2, 14px);
+        y: min((parent.height - self.height) / 2, 24px);
         height: self.preferred-height;
         padding: 18px;
         spacing: 8px;
@@ -71,13 +78,20 @@ component SuggestCard inherits Rectangle {
 // the last answer, on the warm accent
 component ReplyCard inherits Rectangle {
     in property <length> at-least;
+    // the least width and the height it needs
+    callback sized(length, length);
+    property <length> tall: box.preferred-height;
+    property <length> narrow: box.min-width;
+    init => { root.sized(root.narrow, root.tall); }
+    changed tall => { root.sized(root.narrow, root.tall); }
+    changed narrow => { root.sized(root.narrow, root.tall); }
     in property <string> text;
     border-radius: Look.r-card + 4px;
     background: Theme.tertiary-container;
     height: max(root.at-least, box.preferred-height);
     box := VerticalLayout {
         // a little air above when the place is taller
-        y: min((parent.height - self.height) / 2, 14px);
+        y: min((parent.height - self.height) / 2, 24px);
         height: self.preferred-height;
         padding: 20px;
         padding-left: 22px;
@@ -102,6 +116,13 @@ component ReplyCard inherits Rectangle {
 
 component RowCard inherits Rectangle {
     in property <length> at-least;
+    // the least width and the height it needs
+    callback sized(length, length);
+    property <length> tall: box.preferred-height;
+    property <length> narrow: box.min-width;
+    init => { root.sized(root.narrow, root.tall); }
+    changed tall => { root.sized(root.narrow, root.tall); }
+    changed narrow => { root.sized(root.narrow, root.tall); }
     in property <image> icon;
     in property <string> title;
     in property <string> subtitle;
@@ -114,7 +135,7 @@ component RowCard inherits Rectangle {
     height: max(root.at-least, box.preferred-height);
     box := HorizontalLayout {
         // a little air above when the place is taller
-        y: min((parent.height - self.height) / 2, 14px);
+        y: min((parent.height - self.height) / 2, 24px);
         height: self.preferred-height;
         padding: 16px;
         padding-left: 18px;
@@ -164,34 +185,41 @@ component HomeCard inherits VerticalLayout {
     in property <length> at-least;
     in property <string> last-reply;
     in property <string> last-chat-title;
+    callback sized(length, length);
     callback ask(string);
     callback open-last-chat();
     callback open-devices();
     property <BlockSlot> block: Blocks.slots[root.slot];
     property <bool> is-block: root.slot >= 0 && root.slot < Blocks.slots.length && root.block.id != "";
     if root.is-block && root.block.broken == "" && root.block.missing == "": BlockCard {
-            at-least: root.at-least;
+        at-least: root.at-least;
+        sized(w, h) => { root.sized(w, h); }
         factory: root.block.factory;
         card: root.block.card;
     }
     if root.is-block && root.block.broken != "": BrokenBlockCard {
-            at-least: root.at-least;
+        at-least: root.at-least;
+        sized(w, h) => { root.sized(w, h); }
         slot: root.block;
     }
     if root.is-block && root.block.broken == "" && root.block.missing != "": MissingPluginCard {
-            at-least: root.at-least;
+        at-least: root.at-least;
+        sized(w, h) => { root.sized(w, h); }
         slot: root.block;
     }
     if root.name == "suggest": SuggestCard {
-            at-least: root.at-least;
+        at-least: root.at-least;
+        sized(w, h) => { root.sized(w, h); }
         ask(t) => { root.ask(t); }
     }
     if root.name == "reply": ReplyCard {
-            at-least: root.at-least;
+        at-least: root.at-least;
+        sized(w, h) => { root.sized(w, h); }
         text: root.last-reply;
     }
     if root.name == "last_chat": RowCard {
-            at-least: root.at-least;
+        at-least: root.at-least;
+        sized(w, h) => { root.sized(w, h); }
         icon: @image-url("icons/chat.svg");
         title: root.last-chat-title;
         subtitle: @tr("Continue the conversation");
@@ -292,8 +320,13 @@ export component HomeScreen inherits Rectangle {
     property <bool> show-today: root.split && Look.today != "hidden" && root.cards.length > 0;
     property <length> today-w: min(420px, root.width * 0.4);
     property <float> row-px: (root.height - 56px + 12px) / 12 / 1px;
-    init => { HomeGrid.row-px = self.row-px; }
+    property <float> col-px: (root.width - 56px + 12px) / 12 / 1px;
+    init => {
+        HomeGrid.row-px = self.row-px;
+        HomeGrid.col-px = self.col-px;
+    }
     changed row-px => { HomeGrid.row-px = self.row-px; }
+    changed col-px => { HomeGrid.col-px = self.col-px; }
 
     if !root.free: Rectangle {
         property <length> free-w: root.show-today ? root.width - root.today-w - 40px : root.width;
@@ -343,12 +376,11 @@ export component HomeScreen inherits Rectangle {
 
     if root.free: Rectangle {
         property <length> gap: 12px;
-        // the bar below takes its room from the grid, so nothing is under it
-        property <length> grid-h: root.height - 56px - (HomeGrid.editing ? 76px : 0px);
         property <length> cell-w: (self.width + self.gap) / 12;
-        property <length> cell-h: (self.grid-h + self.gap) / 12;
+        property <length> cell-h: (self.height + self.gap) / 12;
         x: 28px;
-        y: 28px;
+        // the bar takes the margins, so the grid is the same size while things are moved
+        y: HomeGrid.editing ? 4px : 28px;
         width: root.width - 56px;
         height: root.height - 56px;
         if HomeGrid.editing: Cells {
@@ -357,12 +389,15 @@ export component HomeScreen inherits Rectangle {
             gap: parent.gap;
         }
         for it in HomeGrid.items: Rectangle {
-            x: it.x * parent.cell-w;
-            y: it.y * parent.cell-h;
-            width: it.w * parent.cell-w - parent.gap;
-            height: it.h * parent.cell-h - parent.gap;
+            x: it.left;
+            y: it.top;
+            width: it.wide;
+            height: it.tall;
             animate x, y, width, height { duration: HomeGrid.editing ? Look.anim : 0ms; easing: ease-out; }
             if it.name == "hello": HorizontalLayout {
+                property <length> needed: self.preferred-height;
+                init => { HomeGrid.needs(it.name, 200, self.needed / 1px); }
+                changed needed => { HomeGrid.needs(it.name, 200, self.needed / 1px); }
                 VerticalLayout {
                     horizontal-stretch: 1;
                     padding-left: 12px;
@@ -372,7 +407,8 @@ export component HomeScreen inherits Rectangle {
                         text: root.greeting;
                         font-family: Look.font-display;
                         font-weight: 500;
-                        font-size: Look.text-display;
+                        // a narrow place takes smaller letters, not fewer
+                        font-size: clamp((it.wide - 80px) / (max(1, root.greeting.character-count) * 0.62), Look.text-heading, Look.text-display);
                         color: Theme.on-surface;
                         overflow: elide;
                     }
@@ -409,6 +445,7 @@ export component HomeScreen inherits Rectangle {
                     content-height: max(self.height, card.preferred-height);
                     interactive: card.preferred-height > self.height;
                     card := HomeCard {
+                        sized(w, h) => { HomeGrid.needs(it.name, w / 1px, h / 1px); }
                         width: parent.width;
                         at-least: parent.height;
                         name: it.name;
@@ -428,7 +465,7 @@ export component HomeScreen inherits Rectangle {
             gap: parent.gap;
         }
         if HomeGrid.editing: EditBar {
-            y: parent.height - self.height;
+            y: parent.height + 4px;
         }
     }
 

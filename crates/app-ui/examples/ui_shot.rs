@@ -50,6 +50,9 @@ struct Args {
     /// show empty lists (no devices yet, nothing installed)
     #[arg(long)]
     empty: bool,
+    /// devices: the kernel can be reached from the local network
+    #[arg(long)]
+    lan: bool,
     /// devices: this device is a client of another host
     #[arg(long)]
     client: bool,
@@ -109,6 +112,19 @@ struct Args {
     /// open the menu of the device card
     #[arg(long)]
     menu: bool,
+    /// click, drag and scroll at random this many times instead of taking a picture, to
+    /// look for crashes; `--seed` picks another run
+    #[arg(long)]
+    monkey: Option<u32>,
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    /// on the real screen with the real renderer (`WLR_BACKENDS=headless cage -- …` hides it)
+    #[arg(long)]
+    real: bool,
+    /// 24: the mouse and the keys; 28 adds the system: another scale, focus, language, colors;
+    /// 32 the widgets: time, new values, cards coming and going; 36 the desktop's settings
+    #[arg(long, default_value_t = 36)]
+    monkey_kinds: u32,
     #[arg(long)]
     out: PathBuf,
 }
@@ -456,6 +472,20 @@ fn sample_devices(w: &AppWindow, a: &Args) {
     ];
     let rows = if a.empty { &[][..] } else { &rows[..] };
     app_ui::devices_glue::show_rows(w, rows, 10_000);
+    let mut model = app_ui::devices::DevicesModel::default();
+    model.apply_response(ipc_local::Response::Cloud {
+        data: serde_json::json!({
+            "server": {"state": "running"},
+            "devices": [
+                {"name": "Vynkor on laptop", "current": true, "online": true},
+                {"name": "Pixel 8", "current": false, "online": false, "last_used_at": 2_800},
+            ]
+        }),
+    });
+    if !a.empty {
+        app_ui::devices_glue::show_cloud(w, &model.cloud, 10_000);
+    }
+    st.set_lan(a.lan);
     st.set_is_host(!a.client);
     st.set_relay(a.relay.as_str().into());
     st.set_relay_error(
@@ -594,6 +624,14 @@ fn sample_values(name: &str, pics: &std::path::Path) -> serde_json::Value {
     v
 }
 
+/// a widget's own folder is named after it
+fn block_id(name: &str) -> &str {
+    name.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(name)
+}
+
 /// the named presets with made-up data on home; "broken" does not compile
 fn sample_blocks(
     w: &AppWindow,
@@ -608,6 +646,16 @@ fn sample_blocks(
     std::fs::write(pics.join("cover.svg"), COVER_SVG)?;
     std::fs::write(pics.join("photo.svg"), PHOTO_SVG)?;
     let read = |name: &str| -> Result<blocks::Block> {
+        // one's own widget by its folder
+        if name.contains('/') {
+            let dir = std::path::Path::new(name);
+            return Ok(blocks::Block {
+                id: block_id(name).into(),
+                spec: blocks::parse_spec(&std::fs::read_to_string(dir.join("block.json"))?)
+                    .map_err(anyhow::Error::msg)?,
+                slint: std::fs::read_to_string(dir.join("block.slint"))?,
+            });
+        }
         let c = blocks::Catalog::builtin();
         let p = c.get(name).with_context(|| format!("no preset {name}"))?;
         let spec = if p.needs_image {
@@ -642,10 +690,11 @@ fn sample_blocks(
     v.set_images_dir(pics.clone());
     v.sync(list);
     for n in names {
-        v.set_values(n, &sample_values(n, &pics), "", false);
+        v.set_values(block_id(n), &sample_values(block_id(n), &pics), "", false);
     }
     let rows: Vec<BlockSlot> = names
         .iter()
+        .map(|n| block_id(n))
         .map(|id| match v.slot(id) {
             Some(s) => BlockSlot {
                 id: s.id.into(),
@@ -846,8 +895,10 @@ fn sample_account(
 fn main() -> Result<()> {
     let a = Args::parse();
     let mw = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    slint::platform::set_platform(Box::new(Offscreen(mw.clone())))
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    if !a.real {
+        slint::platform::set_platform(Box::new(Offscreen(mw.clone())))
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+    }
     let lang = app_ui::i18n::resolve(&a.lang, |_| None);
     app_ui::i18n::set(lang);
     let w = AppWindow::new()?;
@@ -886,7 +937,13 @@ fn main() -> Result<()> {
     let order: Vec<String> = look.get_cards().iter().map(|s| s.to_string()).collect();
     let mut cards = app_ui::home::today_cards(&order, !a.offline, true, true);
     if !a.blocks.is_empty() {
-        cards = a.blocks.iter().map(|b| format!("block:{b}")).collect();
+        let blocks: Vec<String> = a
+            .blocks
+            .iter()
+            .map(|b| format!("block:{}", block_id(b)))
+            .collect();
+        cards.retain(|c| a.look.is_some() && !c.starts_with("block:"));
+        cards.splice(0..0, blocks);
     }
     let cards: Vec<&str> = cards.iter().map(String::as_str).collect();
     w.set_today_cards(strings(&cards));
@@ -1073,8 +1130,32 @@ fn main() -> Result<()> {
         w.global::<HomeGrid>().invoke_start();
     }
     let on_home: Vec<SharedString> = w.get_today_cards().iter().collect();
-    home.poll(&w, &on_home);
-    advance(&mw, &mut buf, stride, 600);
+    // the cards say what they need once they are drawn
+    for _ in 0..5 {
+        home.poll(&w, &on_home);
+        advance(&mw, &mut buf, stride, 400);
+    }
+    if let Some(n) = a.monkey {
+        if a.real {
+            // for good: the timer outlives this function's borrows otherwise
+            let (a, home, views): (&'static Args, &'static _, &'static _) = (
+                Box::leak(Box::new(a)),
+                Box::leak(Box::new(home)),
+                Box::leak(Box::new(views)),
+            );
+            let step = monkey(w.clone_strong(), a, home, views.as_ref(), |_| ());
+            let timer = slint::Timer::default();
+            let every = std::time::Duration::from_millis(12);
+            timer.start(slint::TimerMode::Repeated, every, step);
+            slint::run_event_loop()?;
+            return Ok(());
+        }
+        let mut step = monkey(w.clone_strong(), &a, &home, views.as_ref(), |ms| {
+            advance(&mw, &mut buf, stride, ms)
+        });
+        (0..n).for_each(|_| step());
+        return Ok(());
+    }
     for c in &a.click {
         let (x, y) = c
             .split_once(',')
@@ -1267,6 +1348,7 @@ fn the_window_answers_clicks_and_keys() -> Result<()> {
     assert_eq!(talk.borrow().as_slice(), [true, false, true, false]);
     software.dispatch_event(WindowEvent::WindowActiveChanged(true));
 
+    a_phone_gets_a_name(&software, &window, &mut frame, width as usize);
     move_things(&software, &window, &mut frame, width as usize)?;
     devices_answer(&software, &window, &mut frame, width as usize);
 
@@ -1346,6 +1428,60 @@ fn devices_answer(
     );
 }
 
+/// a name typed for a new phone arrives, also when the dialog is opened again. Slint took
+/// the text of this field for a constant and the window fell over on typing
+#[cfg(test)]
+fn a_phone_gets_a_name(
+    software: &MinimalSoftwareWindow,
+    window: &AppWindow,
+    frame: &mut [Rgb8Pixel],
+    stride: usize,
+) {
+    let st = window.global::<DevicesState>();
+    let asked = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = asked.clone();
+    st.on_pair_create(move |name, _, relay| log.borrow_mut().push((name.to_string(), relay)));
+    st.set_is_host(true);
+    // the kernel listens only to this computer: the way over the internet is taken by itself
+    st.set_lan(false);
+    window.set_screen(4);
+    let button = slint::platform::PointerEventButton::Left;
+    let press = |text: SharedString| {
+        software.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        software.dispatch_event(WindowEvent::KeyReleased { text });
+    };
+    for (stage, name) in [(1, "phone"), (0, "tablet")] {
+        st.set_pair_stage(0);
+        st.set_pair_open(true);
+        advance(software, frame, stride, 480);
+        let before = asked.borrow().len();
+        // down the dialog until the field takes what is typed
+        for y in (200..420).step_by(12) {
+            let position = slint::LogicalPosition::new(400.0, y as f32);
+            software.dispatch_event(WindowEvent::PointerMoved { position });
+            software.dispatch_event(WindowEvent::PointerPressed { position, button });
+            software.dispatch_event(WindowEvent::PointerReleased { position, button });
+            name.chars().for_each(|c| press(SharedString::from(c)));
+            advance(software, frame, stride, 32);
+            press(slint::platform::Key::Return.into());
+            if asked.borrow().len() > before {
+                break;
+            }
+        }
+        assert_eq!(asked.borrow().last(), Some(&(name.to_string(), true)));
+        st.set_pair_stage(stage);
+        advance(software, frame, stride, 96);
+        st.set_pair_open(false);
+        advance(software, frame, stride, 96);
+    }
+    st.set_lan(true);
+}
+
+#[cfg(test)]
+fn window_cards(window: &AppWindow) -> Vec<SharedString> {
+    window.get_today_cards().iter().collect()
+}
+
 /// the home screen is taken apart with the mouse: moved, refused, resized, kept, given up
 #[cfg(test)]
 fn move_things(
@@ -1365,67 +1501,121 @@ fn move_things(
     advance(software, frame, stride, 600);
     let grid = window.global::<HomeGrid>();
     let mut settle = || {
-        let cards: Vec<SharedString> = window.get_today_cards().iter().collect();
-        home.poll(window, &cards);
+        home.poll(window, &window_cards(window));
         advance(software, frame, stride, 400);
     };
     let place = |name: &str| {
         let it = grid.get_items().iter().find(|i| i.name == name);
         it.map(|i| (i.x, i.y, i.w, i.h)).unwrap_or_default()
     };
-    // window pixels of a cell; the sheet starts after the rail
+    // window pixels of a cell while things are moved; the sheet starts after the rail
     let size = software.size();
     let sheet = 88.0;
     let cw = (size.width as f32 - sheet - 12.0 - 56.0 + 12.0) / 12.0;
-    let ch = (size.height as f32 - 24.0 - 56.0 - 76.0 + 12.0) / 12.0;
+    let ch = (size.height as f32 - 24.0 - 56.0 + 12.0) / 12.0;
     let at =
-        |x: f32, y: f32| slint::LogicalPosition::new(sheet + 28.0 + x * cw, 12.0 + 28.0 + y * ch);
+        |x: f32, y: f32| slint::LogicalPosition::new(sheet + 28.0 + x * cw, 12.0 + 4.0 + y * ch);
     let button = slint::platform::PointerEventButton::Left;
-    let drag = |from: slint::LogicalPosition, to: slint::LogicalPosition| {
-        software.dispatch_event(WindowEvent::PointerMoved { position: from });
+    let go = |to: slint::LogicalPosition| {
+        software.dispatch_event(WindowEvent::PointerMoved { position: to });
+    };
+    let hold = |from: slint::LogicalPosition| {
+        go(from);
         software.dispatch_event(WindowEvent::PointerPressed {
             position: from,
             button,
         });
+    };
+    let release = |position: slint::LogicalPosition| {
+        software.dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    let drag = |from: slint::LogicalPosition, to: slint::LogicalPosition| {
+        hold(from);
         for k in 1..=4 {
             let t = k as f32 / 4.0;
-            let position = slint::LogicalPosition::new(
-                from.x + (to.x - from.x) * t,
-                from.y + (to.y - from.y) * t,
-            );
-            software.dispatch_event(WindowEvent::PointerMoved { position });
+            let (dx, dy) = ((to.x - from.x) * t, (to.y - from.y) * t);
+            go(slint::LogicalPosition::new(from.x + dx, from.y + dy));
         }
-        software.dispatch_event(WindowEvent::PointerReleased {
-            position: to,
-            button,
-        });
+        release(to);
     };
 
     grid.invoke_start();
     settle();
     let (x, y, w, h) = place("last_chat");
     assert_eq!((x, w), (7, 5));
-    let middle = at(x as f32 + 1.5, y as f32 + 0.5);
-    let below = 10 - y;
-    drag(middle, at(x as f32 + 1.5, y as f32 + 0.5 + below as f32));
+    let (fx, fy) = (x as f32, y as f32);
+    drag(at(fx + 1.5, fy + 0.5), at(fx + 1.5, 10.5));
     settle();
-    assert_eq!(
-        place("last_chat"),
-        (7, 10, 5, h.min(2)),
-        "it stands where it was put"
-    );
-    // onto the voice button: beside it, never on it
-    drag(at(8.5, 10.5), at(4.5, 6.5));
+    let low = (7, 12 - h, 5, h);
+    assert_eq!(place("last_chat"), low, "it stands where it was put");
+
+    // held over the voice button, which steps aside and comes back when it moves on
+    let orb = place("orb");
+    let from = at(8.5, low.1 as f32 + 0.5);
+    hold(from);
+    let over = at(orb.0 as f32 + 2.5, orb.1 as f32 + 1.5);
+    for _ in 0..2 {
+        go(over);
+        settle();
+        assert_ne!(place("orb"), orb, "the voice button steps aside");
+        let ((x, y, w, h), (ox, oy, ow, oh)) = (place("last_chat"), place("orb"));
+        assert!(x >= ox + ow || ox >= x + w || y >= oy + oh || oy >= y + h);
+        go(from);
+        settle();
+        assert_eq!((place("orb"), place("last_chat")), (orb, low), "and back");
+    }
+    release(from);
     settle();
-    let (x, y, w, h) = place("last_chat");
-    let (ox, oy, ow, oh) = place("orb");
-    assert!(x >= ox + ow || ox >= x + w || y >= oy + oh || oy >= y + h);
-    // the button's corner
-    let corner = at((ox + ow) as f32, (oy + oh) as f32);
-    let corner = slint::LogicalPosition::new(corner.x - 12.0 - 8.0, corner.y - 12.0 - 8.0);
+    assert_eq!((place("orb"), place("last_chat")), (orb, low));
+
+    // every side and corner of the voice button can be pulled
+    let (ox, oy, ow, oh) = orb;
+    let (l, t) = (ox as f32, oy as f32);
+    let (r, b) = (l + ow as f32, t + oh as f32);
+    let (gx, gy) = (12.0 / cw, 12.0 / ch);
+    let inside = 4.0;
+    let (dx, dy) = (inside / cw, inside / ch);
+    let (mx, my) = ((l + r) / 2.0, (t + b) / 2.0);
+    let sides = [
+        ((l + dx, my), (1.0, 0.0), (ox + 1, oy, ow - 1, oh)),
+        ((r - gx - dx, my), (-1.0, 0.0), (ox, oy, ow - 1, oh)),
+        ((mx, t + dy), (0.0, 1.0), (ox, oy + 1, ow, oh - 1)),
+        ((mx, b - gy - dy), (0.0, -1.0), (ox, oy, ow, oh - 1)),
+        (
+            (l + dx, t + dy),
+            (1.0, 1.0),
+            (ox + 1, oy + 1, ow - 1, oh - 1),
+        ),
+        (
+            (r - gx - dx, t + dy),
+            (-1.0, 1.0),
+            (ox, oy + 1, ow - 1, oh - 1),
+        ),
+        (
+            (l + dx, b - gy - dy),
+            (1.0, -1.0),
+            (ox + 1, oy, ow - 1, oh - 1),
+        ),
+        (
+            (r - gx - dx, b - gy - dy),
+            (-1.0, -1.0),
+            (ox, oy, ow - 1, oh - 1),
+        ),
+    ];
+    for ((x, y), (by_x, by_y), wanted) in sides {
+        let from = at(x, y);
+        hold(from);
+        go(at(x + by_x, y + by_y));
+        home.poll(window, &window_cards(window));
+        assert_eq!(place("orb"), wanted, "pulled at {x}, {y}");
+        go(from);
+        release(from);
+        settle();
+        assert_eq!(place("orb"), orb, "and pulled back");
+    }
     drag(
-        corner,
-        slint::LogicalPosition::new(corner.x - 2.0 * cw, corner.y - 2.0 * ch),
+        at(r - gx - dx, b - gy - dy),
+        at(r - gx - dx - 2.0, b - gy - dy - 2.0),
     );
     settle();
     assert_eq!(place("orb"), (ox, oy, ow - 2, oh - 2));
@@ -1457,6 +1647,173 @@ fn move_things(
     assert_eq!(std::fs::read_to_string(&files.look)?, saved);
     window.global::<Look>().set_home_layout("split".into());
     Ok(())
+}
+
+/// what a person in a hurry does: the last lines before a crash say what it was
+/// Returns one step; `frame` lets the window draw between two events
+fn monkey<'a>(
+    w: AppWindow,
+    a: &'a Args,
+    home: &'a app_ui::home_glue::HomeGlue,
+    views: Option<&'a app_ui::blocks_view::BlockViews>,
+    mut frame: impl FnMut(u64) + 'a,
+) -> impl FnMut() + 'a {
+    let mut state = a.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut rnd = move |max: u32| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 33) as u32 % max.max(1)
+    };
+    let st = w.global::<DevicesState>();
+    let weak = w.as_weak();
+    st.on_pair_open_clicked(move || {
+        let w = weak.unwrap();
+        w.global::<DevicesState>().set_pair_stage(0);
+        w.global::<DevicesState>().set_pair_open(true);
+    });
+    let weak = w.as_weak();
+    st.on_pair_create(move |_, _, _| weak.unwrap().global::<DevicesState>().set_pair_stage(1));
+    let weak = w.as_weak();
+    st.on_pair_close(move || {
+        let w = weak.unwrap();
+        w.global::<DevicesState>().set_pair_open(false);
+        w.global::<DevicesState>().set_pair_stage(0);
+    });
+    let button = slint::platform::PointerEventButton::Left;
+    let mut i = 0;
+    move || {
+        i += 1;
+        let mw = w.window();
+        let st = w.global::<DevicesState>();
+        let at = |x: u32, y: u32| slint::LogicalPosition::new(x as f32, y as f32);
+        let position = at(rnd(a.width), rnd(a.height));
+        let what = rnd(a.monkey_kinds);
+        println!(
+            "{i}: {what} at {},{} on {}",
+            position.x,
+            position.y,
+            w.get_screen()
+        );
+        match what {
+            0..=10 => {
+                mw.dispatch_event(WindowEvent::PointerMoved { position });
+                mw.dispatch_event(WindowEvent::PointerPressed { position, button });
+                frame(32);
+                mw.dispatch_event(WindowEvent::PointerReleased { position, button });
+            }
+            11..=13 => {
+                let to = at(rnd(a.width), rnd(a.height));
+                mw.dispatch_event(WindowEvent::PointerMoved { position });
+                mw.dispatch_event(WindowEvent::PointerPressed { position, button });
+                frame(32);
+                mw.dispatch_event(WindowEvent::PointerMoved { position: to });
+                frame(32);
+                mw.dispatch_event(WindowEvent::PointerReleased {
+                    position: to,
+                    button,
+                });
+            }
+            14 | 15 => mw.dispatch_event(WindowEvent::PointerScrolled {
+                position,
+                delta_x: 0.0,
+                delta_y: rnd(400) as f32 - 200.0,
+            }),
+            16 => st.set_countdown(format!("0:{:02}", rnd(60)).into()),
+            17 => w.set_screen(rnd(6) as i32),
+            20..=23 => {
+                use slint::platform::Key;
+                let keys: [SharedString; 8] = [
+                    "a".into(),
+                    " ".into(),
+                    Key::Tab.into(),
+                    Key::Backtab.into(),
+                    Key::Escape.into(),
+                    Key::Return.into(),
+                    Key::DownArrow.into(),
+                    Key::Backspace.into(),
+                ];
+                let text = keys[rnd(8) as usize].clone();
+                mw.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                mw.dispatch_event(WindowEvent::KeyReleased { text });
+            }
+            24 => {
+                let scale_factor = [1.0, 1.25][rnd(2) as usize];
+                mw.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor });
+                mw.set_size(slint::PhysicalSize::new(a.width, a.height));
+            }
+            25 => mw.dispatch_event(WindowEvent::WindowActiveChanged(rnd(2) == 0)),
+            26 => {
+                use app_ui::i18n::Lang;
+                let lang = [Lang::En, Lang::Ru][rnd(2) as usize];
+                app_ui::i18n::set(lang);
+                app_ui::i18n::apply(lang);
+            }
+            32..36 => {
+                use i_slint_core::{items::ColorScheme, lengths::LogicalLength};
+                let ctx = i_slint_core::window::WindowInner::from_pub(mw).context();
+                match what {
+                    32 => ctx
+                        .set_color_scheme([ColorScheme::Dark, ColorScheme::Light][rnd(2) as usize]),
+                    33 => ctx.set_accent_color(slint::Color::from_rgb_u8(rnd(256) as u8, 90, 90)),
+                    34 => ctx.set_platform_default_font_size(Some(LogicalLength::new(
+                        12.0 + rnd(6) as f32,
+                    ))),
+                    _ => ctx.set_motion_preference(
+                        [
+                            i_slint_core::context::MotionPreference::Reduced,
+                            i_slint_core::context::MotionPreference::NoPreference,
+                        ][rnd(2) as usize],
+                    ),
+                }
+            }
+            28 | 29 => {
+                let t = chrono::Local::now() + chrono::Duration::minutes(i64::from(rnd(3000)));
+                let bits = app_ui::blocks_view::AppBits {
+                    status: format!("{}", rnd(9)),
+                    ..Default::default()
+                };
+                views.inspect(|v| v.tick(t, &bits));
+            }
+            30 => {
+                let pics = std::env::temp_dir().join("vynkor-ui-shot");
+                let n = rnd(a.blocks.len() as u32) as usize;
+                let Some(id) = a.blocks.get(n).map(|b| block_id(b)) else {
+                    return;
+                };
+                let empty = serde_json::json!({});
+                let values = sample_values(id, &pics);
+                let fail = ["", "no answer"][rnd(2) as usize];
+                views.inspect(|v| {
+                    v.set_values(id, if rnd(3) == 0 { &empty } else { &values }, fail, false)
+                });
+            }
+            31 => {
+                let all: Vec<SharedString> = w.global::<Look>().get_cards().iter().collect();
+                let some: Vec<&str> = all
+                    .iter()
+                    .map(|s| s.as_str())
+                    .filter(|_| rnd(4) > 0)
+                    .collect();
+                w.set_today_cards(strings(&some));
+            }
+            27 => {
+                let _ = appearance(&w, a.look.as_ref(), rnd(2) == 0);
+            }
+            18 => {
+                w.set_screen(4);
+                st.set_pair_stage(rnd(3) as i32);
+                st.set_pair_open(rnd(2) == 0);
+            }
+            _ => {
+                let (cut_x, cut_y) = (rnd(a.width / 3), rnd(a.height / 3));
+                mw.set_size(slint::PhysicalSize::new(a.width - cut_x, a.height - cut_y));
+            }
+        }
+        let cards: Vec<SharedString> = w.get_today_cards().iter().collect();
+        home.poll(&w, &cards);
+        frame(48);
+    }
 }
 
 /// clicks over the right half of the first card until the shortcut field listens
