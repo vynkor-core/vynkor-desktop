@@ -151,7 +151,7 @@ impl Plugin for FakeAgent {
     }
     fn manifest(&self) -> PluginManifest {
         PluginManifest {
-            actions: vec!["goal_start".into(), "goal_resume".into()],
+            actions: vec!["goal_start".into(), "goal_resume".into(), "goal_get".into()],
             permissions: vec!["PERMISSION_IPC_SEND".into()],
             ..Default::default()
         }
@@ -185,6 +185,18 @@ impl Plugin for FakeAgent {
             ("goal_start", Some("confirm")) => serde_json::json!({
                 "id": "g2", "status": "needs_confirmation", "pending_tool": "launcher.launch_app"
             }),
+            // deletes three tasks, each with its own question
+            ("goal_start", Some("clean")) => deletes(1),
+            ("goal_get", _) => serde_json::json!({"found": true, "goal": {"id": "g3", "steps": [
+                {"n": 1, "kind": "halt_confirm",
+                 "detail": {"tool": "task_delete", "params": {"id": "1"}}}]}}),
+            ("goal_resume", _) if params["id"] == "g3" && params["approve"] == true => {
+                match params["approval_step"].as_u64() {
+                    Some(n) if n < 3 => deletes(n + 1),
+                    _ => serde_json::json!({
+                        "id": "g3", "status": "completed", "final_answer": "all gone"}),
+                }
+            }
             ("goal_start", _) => {
                 let mut v =
                     serde_json::json!({"id": "g1", "status": "completed", "final_answer": "ok"});
@@ -208,6 +220,11 @@ impl Plugin for FakeAgent {
             ..Default::default()
         }))
     }
+}
+
+fn deletes(step: u64) -> serde_json::Value {
+    serde_json::json!({"id": "g3", "status": "needs_confirmation",
+        "pending_tool": "task_delete", "approval_step": step})
 }
 
 /// run the fake agent on a secured kernel until the kernel goes away

@@ -145,6 +145,12 @@ impl Setup {
         crate::access::view(&cfg).map(|data| Response::Access { data })
     }
 
+    /// an action nobody may allow beforehand
+    pub fn is_critical(&self, tool: &str) -> bool {
+        self.current()
+            .is_ok_and(|cfg| crate::access::is_critical(&cfg, tool))
+    }
+
     /// a plugin came or went: the assistant gets or loses its actions
     fn sync_access(&self) {
         let _w = self.writing();

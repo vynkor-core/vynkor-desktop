@@ -100,7 +100,8 @@ export component AppWindow inherits Window {
     callback chat-cancel();
     in property <string> voice-goal;
     in property <string> voice-tool;
-    callback voice-decision(string, bool);
+    // the last one: the same action again needs no question while this request is done
+    callback voice-decision(string, bool, bool);
     // Ignore clicks carried over from the page or a preceding request.
     property <string> decision-id: root.approval-goal != "" ? "chat/" + root.approval-goal : "voice/" + root.voice-goal;
     property <string> armed-id;
@@ -109,24 +110,28 @@ export component AppWindow inherits Window {
         running: (root.approval-goal != "" || root.voice-goal != "") && root.armed-id != root.decision-id;
         triggered => { root.armed-id = root.decision-id; }
     }
-    function decide(allow: bool) {
+    function decide(allow: bool, whole: bool) {
         if (root.armed-id != root.decision-id) { return; }
         root.armed-id = "";
         if (root.approval-goal != "") {
-            root.chat-resume(root.approval-goal, allow);
+            root.chat-resume(root.approval-goal, allow, whole);
         } else if (root.voice-goal != "") {
-            root.voice-decision(root.voice-goal, allow);
+            root.voice-decision(root.voice-goal, allow, whole);
         }
     }
     in property <string> approval-goal;
     in property <string> approval-tool;
     in property <string> approval-prompt;
-    callback chat-resume(string, bool);
+    callback chat-resume(string, bool, bool);
+    // the chat of that name, for a widget's button, and a phrase to send into it
+    callback chat-named(string, string);
     callback chat-delete();
     // the bare names of the actions, and what exactly is to be done with them
     in property <string> approval-action;
     in property <string> voice-action;
     in property <string> decision-details;
+    // asked every time, whatever the person says
+    in property <bool> decision-critical;
 
     // `auto`: a drawer when there is room, a rail when not
     // a drawer only when the screen beside it still fits two columns (home splits at 760px)
@@ -271,7 +276,7 @@ export component AppWindow inherits Window {
                         load-more => { root.chat-load-more(); }
                         send(t) => { root.chat-send(t); }
                         cancel => { root.chat-cancel(); }
-                        resume(g, a) => { root.chat-resume(g, a); }
+                        resume(g, a) => { root.chat-resume(g, a, false); }
                         delete-chat => { root.chat-delete(); }
                     }
                 }
@@ -389,7 +394,7 @@ export component AppWindow inherits Window {
     }
     if (root.approval-goal != "" || root.voice-goal != "") && !root.onboarding-open: Scrim {
         Rectangle {
-            width: min(parent.width - 48px, 540px);
+            width: min(parent.width - 48px, 620px);
             height: content.preferred-height;
             background: Theme.surface-container-high;
             border-radius: Look.r-sheet;
@@ -452,27 +457,32 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     alignment: end;
                     spacing: 10px;
-                    if Device.host: Btn {
+                    if Device.host && !root.decision-critical: Btn {
                         enabled: root.armed-id == root.decision-id;
                         text: @tr("Always allow");
                         clicked => {
                             if (root.armed-id == root.decision-id) {
                                 SettingsState.access-set(root.approval-goal != "" ? root.approval-action : root.voice-action, 0);
-                                root.decide(true);
+                                root.decide(true, false);
                             }
                         }
+                    }
+                    if !root.decision-critical: Btn {
+                        enabled: root.armed-id == root.decision-id;
+                        text: @tr("For this request");
+                        clicked => { root.decide(true, true); }
                     }
                     Btn {
                         enabled: root.armed-id == root.decision-id;
                         text: @tr("Deny");
                         tonal: true;
-                        clicked => { root.decide(false); }
+                        clicked => { root.decide(false, false); }
                     }
                     Btn {
                         enabled: root.armed-id == root.decision-id;
                         text: @tr("Allow once");
                         filled: true;
-                        clicked => { root.decide(true); }
+                        clicked => { root.decide(true, false); }
                     }
                 }
             }

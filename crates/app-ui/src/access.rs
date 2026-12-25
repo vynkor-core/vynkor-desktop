@@ -203,6 +203,24 @@ fn label(name: &str, description: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
+/// [`details`] of an app's answer: with the name of the thing instead of its number
+pub fn asked(data: &Value) -> String {
+    let mut params = data["params"].clone();
+    let Some(name) = data["name"].as_str().filter(|n| !n.is_empty()) else {
+        return details(&params);
+    };
+    if let Some(p) = params.as_object_mut() {
+        p.remove("id");
+    }
+    let rest = details(&params);
+    let name = trf("“{}”", &[&name]);
+    if rest.is_empty() {
+        name
+    } else {
+        format!("{name}\n{rest}")
+    }
+}
+
 /// what the assistant wants to do it with, a line for each value
 pub fn details(params: &Value) -> String {
     const LINES: usize = 8;

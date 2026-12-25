@@ -1140,9 +1140,9 @@ fn the_window_answers_clicks_and_keys() -> Result<()> {
     // routes each decision to the originating channel and specific step.
     let decisions = Rc::new(std::cell::RefCell::new(Vec::new()));
     let chat = decisions.clone();
-    window.on_chat_resume(move |id, allow| chat.borrow_mut().push(("chat", id, allow)));
+    window.on_chat_resume(move |id, yes, all| chat.borrow_mut().push(("chat", id, yes, all)));
     let voice = decisions.clone();
-    window.on_voice_decision(move |id, allow| voice.borrow_mut().push(("voice", id, allow)));
+    window.on_voice_decision(move |id, yes, all| voice.borrow_mut().push(("voice", id, yes, all)));
     window.set_approval_goal("g#3".into());
     window.set_approval_tool("note_create".into());
     window.set_voice_goal("v#2".into());
@@ -1156,17 +1156,25 @@ fn the_window_answers_clicks_and_keys() -> Result<()> {
     };
     click(240., 242.);
     assert_eq!(clicked.borrow().len(), 1);
-    click(585., 395.);
-    assert_eq!(&*decisions.borrow(), &[("chat", "g#3".into(), true)]);
+    click(670., 395.);
+    assert_eq!(&*decisions.borrow(), &[("chat", "g#3".into(), true, false)]);
     window.set_approval_goal("".into());
-    click(585., 395.);
+    click(670., 395.);
     assert_eq!(decisions.borrow().len(), 1);
     advance(&software, &mut frame, width as usize, 500);
-    // Deny stands between «Always allow» and «Allow once»
-    click(530., 395.);
+    // Deny stands between «For this request» and «Allow once»
+    click(570., 395.);
     assert_eq!(
         decisions.borrow().last(),
-        Some(&("voice", "v#2".into(), false))
+        Some(&("voice", "v#2".into(), false, false))
+    );
+    // the same action again and again: one yes for the whole request
+    window.set_approval_goal("g#5".into());
+    advance(&software, &mut frame, width as usize, 500);
+    click(485., 395.);
+    assert_eq!(
+        decisions.borrow().last(),
+        Some(&("chat", "g#5".into(), true, true))
     );
     window.set_approval_goal("".into());
     window.set_voice_goal("".into());

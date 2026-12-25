@@ -269,7 +269,10 @@ since midnight), `loading` (bool).
 - `{"action": "media_play_pause"}` (or `media_play`, `media_pause`, `media_next`, `media_prev`);
 - `{"say": "What do I have today?"}` sends the phrase to the assistant; add `"speak": true` to
   hear the answer, otherwise it only shows;
-- `{"open": "chats"}` opens a screen: `home`, `chats`, `plugins`, `store`, `devices`, `settings`;
+- `{"chat": "Tasks"}` opens the chat of that name; it is made with the first message. Add
+  `"say"` to send a phrase into it;
+- `{"open": "chats"}` opens a screen: `home`, `chats`, `plugins`, `store`, `devices`, `settings`,
+  a page of the settings like `settings/voice`, or a plugin in the Store like `plugin/weather`;
 - `{"refresh": true}` fetches the block's data now.
 
 ## Refreshing now

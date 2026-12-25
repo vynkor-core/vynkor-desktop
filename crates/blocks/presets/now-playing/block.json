@@ -26,6 +26,16 @@
       "path": "/status",
       "type": "text"
     },
+    "can-next": {
+      "from": "m",
+      "path": "/can_next",
+      "type": "text"
+    },
+    "can-prev": {
+      "from": "m",
+      "path": "/can_previous",
+      "type": "text"
+    },
     "cover": {
       "from": "m",
       "path": "/metadata/art_url",

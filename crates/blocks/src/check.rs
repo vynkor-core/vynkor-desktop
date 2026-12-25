@@ -10,15 +10,12 @@ use crate::spec::{BlockSpec, FieldKind, MAX_SLINT};
 pub const LIBRARY: &str = include_str!("library.slint");
 
 const BLOCK_DIR: &str = "/vynkor-block";
+const LIBRARY_NAME: &str = "vynkor";
 const EXPORT_GLOBALS: &str = "export { Theme, Look, Icons, Card } from \"vynkor\";";
 const MAX_ERRORS: usize = 10;
 
 fn block_path() -> PathBuf {
     Path::new(BLOCK_DIR).join("block.slint")
-}
-
-fn library_path() -> PathBuf {
-    Path::new(BLOCK_DIR).join("vynkor")
 }
 
 /// text rules checked before the compiler sees the code: size, no
@@ -94,9 +91,10 @@ fn builtin_type(name: &str) -> Option<(ValueType, &'static str)> {
 fn compiler() -> Compiler {
     let mut c = Compiler::default();
     c.set_include_paths(Vec::new());
-    let lib = library_path();
     c.set_file_loader(move |path| {
-        let answer = if path == lib {
+        // `guard` lets only the import "vynkor" through; which folder it is said to be in
+        // depends on where the app was started: Slint looks around there first
+        let answer = if path.file_name() == Some(LIBRARY_NAME.as_ref()) {
             Ok(LIBRARY.to_string())
         } else {
             Err(std::io::Error::new(
@@ -213,6 +211,38 @@ pub fn compile(source: &str, spec: &BlockSpec) -> Result<ComponentDefinition, St
 mod tests {
     use super::*;
     use crate::spec::parse_spec;
+
+    /// Slint looks for the import beside the app's current folder first
+    #[test]
+    fn a_folder_called_vynkor_where_the_app_starts_changes_nothing() {
+        const INSIDE: &str = "VYNKOR_TEST_FOLDER";
+        if std::env::var_os(INSIDE).is_some() {
+            let p = crate::builtin().iter().find(|p| p.name == "clock");
+            if let Err(e) = p.unwrap().check() {
+                panic!("{e}");
+            }
+            return;
+        }
+        // the current folder belongs to the whole process, so in one of its own
+        for make in [
+            |p: &Path| std::fs::create_dir(p).unwrap(),
+            |p: &Path| std::fs::write(p, "not slint").unwrap(),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            make(&d.path().join("vynkor"));
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "check::tests::a_folder_called_vynkor_where_the_app_starts_changes_nothing",
+                ])
+                .env(INSIDE, "1")
+                .current_dir(d.path())
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success() && text.contains("1 passed"), "{text}");
+        }
+    }
 
     #[test]
     fn images_and_time_need_matching_properties() {

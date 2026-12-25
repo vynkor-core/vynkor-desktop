@@ -243,6 +243,7 @@ async fn run_ctl(cmd: CtlCmd, socket: &std::path::Path) -> Result<()> {
             speak: !no_speak,
         },
         CtlCmd::Chat { session, text } => Request::ChatSend {
+            title: None,
             session_id: session,
             text: text.join(" "),
         },
@@ -440,7 +441,8 @@ fn run_look(cmd: LookCmd) -> Result<()> {
 }
 
 /// feed the free blocks: poll their sources every 15 s (or at once after a
-/// change) and send each block's inputs to the window
+/// change) and send each block's inputs to the window. While it is open and shows a
+/// player, look every few seconds and send only what changed
 async fn run_blocks(
     link: AgentLink,
     hub: std::sync::Arc<UiHub>,
@@ -448,32 +450,42 @@ async fn run_blocks(
     refresher: app_core::block_poll::Refresher,
     main_config: std::path::PathBuf,
 ) {
-    use app_core::block_poll::tick;
+    use app_core::block_poll::{tick, BlockInputs, LIVE_EVERY};
+    const ROUND: std::time::Duration = std::time::Duration::from_secs(15);
     let files = refresher.files.clone();
     let poller = refresher.poller.clone();
     let changed = refresher.wake.clone();
-    let mut every = tokio::time::interval(std::time::Duration::from_secs(15));
+    let mut every = tokio::time::interval(ROUND);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut installed: Option<std::collections::HashSet<String>> = None;
+    let mut sent: std::collections::HashMap<String, BlockInputs> = Default::default();
     loop {
-        tokio::select! {
-            _ = every.tick() => {}
-            _ = changed.notified() => {}
+        let quick = hub.subscribers() > 0 && poller.lock().is_ok_and(|p| p.has_live());
+        let whole = tokio::select! {
+            _ = every.tick() => true,
+            _ = changed.notified() => true,
+            _ = tokio::time::sleep(LIVE_EVERY), if quick => false,
+        };
+        if !whole {
+            for (id, inputs) in tick(&poller, &link, &files, installed.as_ref()).await {
+                if sent.get(&id) != Some(&inputs) {
+                    sent.insert(id.clone(), inputs.clone());
+                    hub.publish(block_data(id, inputs));
+                }
+            }
+            continue;
         }
         blocks::lang::follow(&files);
         platform::set_russian(blocks::lang::current() == blocks::lang::Lang::Ru);
-        let installed = config::load(&main_config)
+        installed = config::load(&main_config)
             .ok()
             // a client's widgets ask the host, whose plugins are not known here
             .filter(|c| c.desktop.role == AppRole::Host)
             .map(|c| c.kernel.plugins.into_iter().map(|p| p.id).collect());
+        sent.clear();
         for (id, inputs) in tick(&poller, &link, &files, installed.as_ref()).await {
-            hub.publish(ipc_local::Event::BlockData {
-                id,
-                values: inputs.values,
-                error: inputs.error,
-                loading: inputs.loading,
-                missing: inputs.missing,
-            });
+            sent.insert(id.clone(), inputs.clone());
+            hub.publish(block_data(id, inputs));
         }
         if let (Ok(p), Ok(mut s)) = (poller.lock(), samples.lock()) {
             for a in blocks::SOURCES {
@@ -482,6 +494,16 @@ async fn run_blocks(
                 }
             }
         }
+    }
+}
+
+fn block_data(id: String, inputs: app_core::block_poll::BlockInputs) -> ipc_local::Event {
+    ipc_local::Event::BlockData {
+        id,
+        values: inputs.values,
+        error: inputs.error,
+        loading: inputs.loading,
+        missing: inputs.missing,
     }
 }
 

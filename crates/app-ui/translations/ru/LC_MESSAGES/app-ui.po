@@ -1775,7 +1775,13 @@ msgid "Requested action: {}"
 msgstr "Действие агента — {}"
 
 msgid "Allow once"
-msgstr "Разрешить один раз"
+msgstr "Один раз"
+
+msgid "For this request"
+msgstr "На всю просьбу"
+
+msgid "“{}”"
+msgstr "«{}»"
 
 msgid "Create a note"
 msgstr "Создать заметку"
@@ -1896,6 +1902,18 @@ msgstr "Для сценария нужны {}. Установите их из к
 
 msgid "Updates"
 msgstr "Обновления"
+
+msgid "Update all"
+msgstr "Обновить все"
+
+msgid "New versions: {}"
+msgstr "Новых версий: {}"
+
+msgid "Updating, left: {}"
+msgstr "Обновляю, осталось: {}"
+
+msgid "Plugins updated: {}"
+msgstr "Обновлено плагинов: {}"
 
 msgid "Looking for a new version…"
 msgstr "Ищу новую версию…"

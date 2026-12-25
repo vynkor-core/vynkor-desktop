@@ -64,20 +64,79 @@ pub async fn recent(link: &AgentLink) -> Result<Value, String> {
     Ok(json!({"rows":rows,"partial":partial}))
 }
 
-/// what waits for a yes in one goal, for the person who is to give it
-pub async fn details(link: &AgentLink, goal_id: &str) -> Result<Value, String> {
+/// the last thing the goal stopped to ask about: `{tool, params}`
+async fn asked(link: &AgentLink, goal_id: &str) -> Result<Value, String> {
     let id = goal_id.split('#').next().unwrap_or_default();
     let data = link.call_action("goal_get", json!({ "id": id })).await?;
     let v: Value = serde_json::from_slice(&data).map_err(|_| "invalid goal")?;
-    let goal = &v["goal"];
-    let asked = goal["steps"]
+    v["goal"]["steps"]
         .as_array()
         .into_iter()
         .flatten()
         .rev()
         .find(|s| s["kind"] == "halt_confirm")
-        .ok_or("nothing waits for an answer")?;
-    Ok(json!({"tool": asked["detail"]["tool"], "params": asked["detail"]["params"]}))
+        .map(|s| s["detail"].clone())
+        .ok_or_else(|| "nothing waits for an answer".into())
+}
+
+/// the action the goal waits with
+pub async fn pending_tool(link: &AgentLink, goal_id: &str) -> Result<String, String> {
+    let asked = asked(link, goal_id).await?;
+    let tool = asked["tool"].as_str().filter(|t| !t.is_empty());
+    tool.map(str::to_string)
+        .ok_or_else(|| "the goal does not name its action".into())
+}
+
+/// what waits for a yes in one goal, for the person who is to give it
+pub async fn details(link: &AgentLink, goal_id: &str) -> Result<Value, String> {
+    let asked = asked(link, goal_id).await?;
+    let (tool, params) = (&asked["tool"], &asked["params"]);
+    let name = named(link, tool.as_str().unwrap_or_default(), params).await;
+    Ok(json!({"tool": tool, "params": params, "name": name}))
+}
+
+/// the read action that tells what an `id` is, by the first word of the action asked for
+fn reader(tool: &str) -> Option<&'static str> {
+    Some(match tool.split('_').next()? {
+        "task" => "task_get",
+        "note" => "note_get",
+        "schedule" => "schedule_get",
+        "rule" => "rule_get",
+        "event" => "event_get",
+        _ => return None,
+    })
+}
+
+/// the title in what a reader answered: `{"found": true, "task": {"title": ..}}`
+fn title_in(answer: &Value) -> Option<String> {
+    let thing = answer.as_object()?.values().find(|v| v.is_object())?;
+    ["title", "name", "body"]
+        .iter()
+        .filter_map(|k| thing[k].as_str())
+        .find_map(|t| t.lines().map(str::trim).find(|l| !l.is_empty()))
+        .map(|t| t.chars().take(120).collect())
+}
+
+/// what the `id` in `params` is called: a bare number tells the person nothing
+async fn named(link: &AgentLink, tool: &str, params: &Value) -> Option<String> {
+    let id = params["id"].as_str().filter(|i| !i.is_empty())?;
+    let ask = link.call_action(reader(tool)?, json!({ "id": id }));
+    let data = tokio::time::timeout(std::time::Duration::from_secs(3), ask)
+        .await
+        .ok()?
+        .ok()?;
+    title_in(&serde_json::from_slice(&data).ok()?)
+}
+
+#[test]
+fn an_id_gets_its_name() {
+    assert_eq!(reader("task_delete"), Some("task_get"));
+    assert_eq!(reader("fs_delete"), None);
+    let task = json!({"found": true, "task": {"id": "4", "title": "Buy candles"}});
+    assert_eq!(title_in(&task).as_deref(), Some("Buy candles"));
+    let note = json!({"found": true, "note": {"title": "", "body": "\n Milk\nBread"}});
+    assert_eq!(title_in(&note).as_deref(), Some("Milk"));
+    assert_eq!(title_in(&json!({"found": false})), None);
 }
 
 #[test]

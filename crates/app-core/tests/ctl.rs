@@ -114,6 +114,7 @@ async fn chat_send_reply_carries_session_id() {
     let send = Request::ChatSend {
         session_id: Some("C1".into()),
         text: "hi".into(),
+        title: None,
     };
     let mut resp = ctl::request(&sock, &send).await.unwrap();
     for _ in 0..50 {
@@ -151,6 +152,7 @@ async fn resume_by_goal_id() {
     let ask = Request::Resume {
         goal_id: "g2".into(),
         approve: true,
+        all: false,
     };
     let mut resp = ctl::request(&sock, &ask).await.unwrap();
     for _ in 0..50 {
@@ -166,11 +168,54 @@ async fn resume_by_goal_id() {
         &Request::Resume {
             goal_id: "g2".into(),
             approve: false,
+            all: false,
         },
     )
     .await
     .unwrap();
     assert_eq!(ctl::render(&no), ("declined".into(), false));
+    k.stop().await.unwrap();
+}
+
+/// three deletes in one request: one question at a time, or one for all of them
+#[tokio::test]
+async fn a_yes_for_the_whole_request_asks_no_more() {
+    let dir = tempfile::tempdir().unwrap();
+    let sock = dir.path().join("ctl.sock");
+    let s = secret();
+    let k = app(&loaded(kernel(dir.path(), &s), AppRole::Host), &sock).await;
+    let ksock = k.socket_path.clone();
+    tokio::spawn(async move { serve_agent(&ksock, &s).await });
+    let start = Request::ChatSend {
+        session_id: None,
+        text: "clean".into(),
+        title: None,
+    };
+    let goal = |r: &Response| match r {
+        Response::Turn {
+            outcome, goal_id, ..
+        } if outcome == "needs_confirmation" => goal_id.clone(),
+        _ => None,
+    };
+    let mut resp = ctl::request(&sock, &start).await.unwrap();
+    for _ in 0..50 {
+        if goal(&resp).is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        resp = ctl::request(&sock, &start).await.unwrap();
+    }
+    assert_eq!(goal(&resp).as_deref(), Some("g3#1"));
+    let yes = |all| Request::Resume {
+        goal_id: "g3#1".into(),
+        approve: true,
+        all,
+    };
+    // once: the next one is asked about
+    let resp = ctl::request(&sock, &yes(false)).await.unwrap();
+    assert_eq!(goal(&resp).as_deref(), Some("g3#2"));
+    let resp = ctl::request(&sock, &yes(true)).await.unwrap();
+    assert_eq!(ctl::render(&resp), ("all gone".into(), false));
     k.stop().await.unwrap();
 }
 

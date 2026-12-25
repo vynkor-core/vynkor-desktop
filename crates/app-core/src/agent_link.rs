@@ -100,6 +100,18 @@ pub struct AgentLink {
     provider: Arc<OnceLock<ActionHandler>>,
     /// actions the person allowed for good: their question is answered here
     always: crate::access::Always,
+    /// `(goal, tool)` the person said yes to until that goal is over
+    whole: Arc<Mutex<Vec<(String, String)>>>,
+}
+
+/// goals are short: older ones are over
+const WHOLE_MAX: usize = 16;
+/// the number of steps a goal may take, so its questions end before this
+const SETTLE_MAX: usize = 64;
+
+/// the goal in an approval reference `<goal>#<step>`
+fn goal_of(reference: &str) -> &str {
+    reference.split('#').next().unwrap_or_default()
 }
 
 /// runs one action another plugin asked the desktop for: the reply's `data_json` or an error
@@ -142,7 +154,25 @@ impl AgentLink {
             chat_key: Arc::default(),
             provider,
             always: Default::default(),
+            whole: Default::default(),
         }
+    }
+
+    /// yes to every further `tool` of the goal in `reference`, until it is over
+    pub fn allow_whole(&self, reference: &str, tool: &str) {
+        let mut all = self.whole.lock().unwrap_or_else(|e| e.into_inner());
+        if all.len() >= WHOLE_MAX {
+            all.remove(0);
+        }
+        all.push((goal_of(reference).to_string(), tool.to_string()));
+    }
+
+    fn is_whole(&self, reference: &str, tool: &str) -> bool {
+        self.whole
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|(g, t)| g == goal_of(reference) && t == tool)
     }
 
     pub fn always(&self) -> crate::access::Always {
@@ -156,12 +186,15 @@ impl AgentLink {
             .contains(tool)
     }
 
-    /// says yes to what the person allowed for good, as many times as the goal asks
+    /// says yes to what the person allowed for good or for this goal, as many times as
+    /// the goal asks
     async fn settle(&self, mut out: TurnOutcome) -> TurnOutcome {
-        for _ in 0..16 {
+        for _ in 0..SETTLE_MAX {
             match &out {
-                TurnOutcome::NeedsConfirmation { goal_id, tool } if self.is_always(tool) => {
-                    info!(%tool, "allowed for good, no question");
+                TurnOutcome::NeedsConfirmation { goal_id, tool }
+                    if self.is_always(tool) || self.is_whole(goal_id, tool) =>
+                {
+                    info!(%tool, "allowed before, no question");
                     out = self.answer(goal_id, true).await;
                 }
                 _ => break,

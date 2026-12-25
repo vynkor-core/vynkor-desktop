@@ -52,6 +52,8 @@ pub struct ChatsModel {
     pub composing_new: bool,
     /// title of the open chat as last seen (the list may not hold it, e.g. while searching)
     pub open_title: String,
+    /// the name a new chat gets with its first message
+    pub new_title: Option<String>,
     pub offline: bool,
     pub query: String,
     /// the text to put back in the input after a send that never left
@@ -205,6 +207,7 @@ impl ChatsModel {
     pub fn open_chat(&mut self, id: &str) {
         self.open = Some(id.to_string());
         self.composing_new = false;
+        self.new_title = None;
         self.history.clear();
         self.open_title = self
             .list
@@ -217,8 +220,25 @@ impl ChatsModel {
     pub fn new_chat(&mut self) {
         self.open = None;
         self.composing_new = true;
+        self.new_title = None;
+        self.open_title.clear();
         self.history.clear();
         self.tails.remove(&None);
+    }
+
+    /// the chat `id`, or a new one that will be called `title`
+    pub fn open_named(&mut self, title: &str, id: Option<&str>) {
+        match id {
+            Some(id) if self.open.as_deref() == Some(id) => {}
+            Some(id) => self.open_chat(id),
+            // its first message is on the way: it has no id yet
+            None if self.composing_new && self.new_title.as_deref() == Some(title) => {}
+            None => {
+                self.new_chat();
+                self.new_title = Some(title.to_string());
+            }
+        }
+        self.open_title = title.to_string();
     }
 
     /// the stored turns of the open chat; an answer for another chat is dropped
@@ -419,6 +439,7 @@ impl ChatsModel {
         if session.is_none() && target.is_some() && self.open.is_none() && self.composing_new {
             self.open = target.clone();
             self.composing_new = false;
+            self.new_title = None;
             self.history.clear();
         }
         self.tails.entry(target).or_default().extend(tail);
@@ -647,6 +668,33 @@ mod tests {
         m.open_chat("B");
         m.apply_delete("zzz");
         assert_eq!(m.open.as_deref(), Some("B"));
+    }
+
+    #[test]
+    fn a_widgets_chat_is_made_once_and_keeps_its_name() {
+        let mut m = ChatsModel::default();
+        m.open_named("Tasks", None);
+        assert_eq!((m.open.as_deref(), m.open_title.as_str()), (None, "Tasks"));
+        m.begin_send(None, "What is left?");
+        // pressed again before the answer: the message stays
+        m.open_named("Tasks", None);
+        assert_eq!(m.new_title.as_deref(), Some("Tasks"));
+        assert_eq!(m.bubbles().len(), 2);
+        m.finish_send(
+            None,
+            "What is left?",
+            Outcome::Answer("Two".into()),
+            Some("S".into()),
+        );
+        assert_eq!(
+            (m.open.as_deref(), m.new_title.as_deref()),
+            (Some("S"), None)
+        );
+        assert_eq!(m.open_title, "Tasks");
+        m.new_chat();
+        assert_eq!(m.open_title, "");
+        m.open_named("Tasks", Some("S"));
+        assert_eq!(m.open.as_deref(), Some("S"));
     }
 
     #[test]

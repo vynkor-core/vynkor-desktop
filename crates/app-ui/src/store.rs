@@ -334,6 +334,24 @@ pub struct StoreModel {
     /// the plugin and the permissions it asks for
     pub consent: Option<(String, Vec<String>)>,
     pub confirm_remove: Option<String>,
+    /// «Update all» at work
+    pub batch: Option<Batch>,
+}
+
+/// every plugin with an update, one after another
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Batch {
+    waiting: std::collections::VecDeque<String>,
+    updated: usize,
+    /// what went wrong, a sentence for each plugin
+    failed: Vec<String>,
+}
+
+impl Batch {
+    /// the ones still to do, with the one being updated now
+    pub fn left(&self) -> usize {
+        self.waiting.len() + 1
+    }
 }
 
 impl StoreModel {
@@ -509,6 +527,37 @@ impl StoreModel {
         }
     }
 
+    /// update everything that has a newer version
+    pub fn update_all(&mut self) -> Option<Request> {
+        if self.busy.is_some() || self.batch.is_some() {
+            return None;
+        }
+        let waiting = self.items.iter().filter(|i| i.update);
+        self.batch = Some(Batch {
+            waiting: waiting.map(|i| i.slug.clone()).collect(),
+            ..Batch::default()
+        });
+        self.next_update()
+    }
+
+    /// the next plugin of «Update all»; after the last one, how it went
+    pub fn next_update(&mut self) -> Option<Request> {
+        if self.busy.is_some() || self.consent.is_some() {
+            return None;
+        }
+        if let Some(slug) = self.batch.as_mut()?.waiting.pop_front() {
+            return Some(self.start_install(&slug, Vec::new()));
+        }
+        let done = self.batch.take()?;
+        self.error = done.failed.join("\n");
+        self.notice = if done.updated == 0 {
+            String::new()
+        } else {
+            crate::i18n::trf("Plugins updated: {}", &[&done.updated])
+        };
+        None
+    }
+
     pub fn accept_consent(&mut self) -> Option<Request> {
         let (slug, permissions) = self.consent.take()?;
         Some(self.start_install(&slug, permissions))
@@ -543,7 +592,20 @@ impl StoreModel {
     /// the reply to an install, removal or base install; `true` = read the
     /// catalog again (what is installed changed)
     pub fn apply_op(&mut self, resp: Response) -> bool {
-        self.busy = None;
+        let slug = self.busy.take().unwrap_or_default();
+        let name = self.name_of(&slug);
+        if let Some(b) = &mut self.batch {
+            match &resp {
+                Response::Ok { .. } => b.updated += 1,
+                Response::Consent { .. } => {}
+                Response::Error { message } => {
+                    b.failed.push(format!("{name}: {}", sentence(message)))
+                }
+                other => b
+                    .failed
+                    .push(format!("{name}: unexpected reply: {other:?}")),
+            }
+        }
         match resp {
             Response::Consent { slug, permissions } => {
                 self.consent = Some((slug, permissions));
@@ -736,6 +798,46 @@ mod tests {
             message: "installed notes 0.1.0; restart Vynkor to run it".into(),
         });
         assert!(m.restart_needed);
+    }
+
+    #[test]
+    fn update_all_goes_through_every_plugin() {
+        let mut m = listed();
+        for i in &mut m.items {
+            i.update = i.slug != "mine";
+        }
+        let slug = |r: Option<Request>| match r {
+            Some(Request::StoreInstall { slug, accept }) => (slug, accept.len()),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(slug(m.update_all()).0, "notes");
+        assert!(m.update_all().is_none() && m.press("ai").is_none());
+        assert_eq!(m.batch.as_ref().unwrap().left(), 3);
+        // one fails: the others still get theirs
+        m.apply_op(Response::Error {
+            message: "no network".into(),
+        });
+        assert_eq!(slug(m.next_update()).0, "agent");
+        // one asks for more permissions: the rest wait for the answer
+        m.apply_op(Response::Consent {
+            slug: "agent".into(),
+            permissions: vec!["PERMISSION_STORAGE".into()],
+        });
+        assert!(m.next_update().is_none() && m.batch.is_some());
+        assert_eq!(slug(m.accept_consent()), ("agent".into(), 1));
+        m.apply_op(Response::Ok {
+            message: "updated".into(),
+        });
+        assert_eq!(slug(m.next_update()).0, "ai");
+        // refused: that one stays as it is
+        m.apply_op(Response::Consent {
+            slug: "ai".into(),
+            permissions: vec![],
+        });
+        m.cancel_dialog();
+        assert!(m.next_update().is_none() && m.batch.is_none());
+        assert_eq!(m.notice, "Plugins updated: 1");
+        assert!(m.error.ends_with(": No network."), "{}", m.error);
     }
 
     #[test]

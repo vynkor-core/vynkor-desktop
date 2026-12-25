@@ -437,7 +437,7 @@ export component ChatsScreen inherits Rectangle {
                         horizontal-stretch: 1;
                         spacing: 4px;
                         Text {
-                            text: root.open-id == "" ? @tr("New chat") : (root.open-title == "" ? @tr("Untitled chat") : root.open-title);
+                            text: root.open-title != "" ? root.open-title : root.open-id == "" ? @tr("New chat") : @tr("Untitled chat");
                             color: Theme.on-surface;
                             font-family: Look.font-display;
                             font-weight: 500;

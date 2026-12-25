@@ -1,4 +1,4 @@
-import { Head, Icons, Label, Caption, Divider } from "vynkor";
+import { Head, Icons, IconBtn, Label, Caption, Divider } from "vynkor";
 
 // open tasks with how soon each is due
 export component Block inherits Rectangle {
@@ -10,13 +10,23 @@ export component Block inherits Rectangle {
     in property <string> done;
     in property <string> more;
     in property <string> nothing;
+    callback press(string);
 
     VerticalLayout {
         spacing: 10px;
-        Head {
-            icon: Icons.check-circle;
-            text: root.name;
-            note: root.total > 0 ? round(root.total) : "";
+        HorizontalLayout {
+            spacing: 6px;
+            Head {
+                horizontal-stretch: 1;
+                icon: Icons.check-circle;
+                text: root.name;
+                note: root.total > 0 ? round(root.total) : "";
+            }
+            // the chat about tasks
+            IconBtn {
+                icon: Icons.chat;
+                clicked => { root.press("talk"); }
+            }
         }
         if root.tasks.length == 0: Caption {
             text: root.loading ? "…" : root.error != "" ? root.nothing : root.done;
