@@ -85,7 +85,7 @@ pub fn specs() -> Vec<ActionSpec> {
         ),
         spec(
             HOME_ARRANGE,
-            "Move and resize things on the desktop app's home screen: the voice button, the greeting, the widgets, anywhere on a 12x12 grid. x goes right and y down from the top left corner 0,0. Two things never stand on each other: such a change is refused. Name only what changes, the rest stays. With preview true nothing changes and the reply shows the map as it would be. Applies at once; the user can undo it",
+            "Move and resize things on the desktop app's home screen: the voice button, the greeting, the widgets, anywhere on a 12x12 grid. x goes right and y down from the top left corner 0,0. Two things never stand on each other: such a change is refused. A card never gets cut: the rows and columns give way a little when it needs more room. Name only what changes, the rest stays. With preview true nothing changes and the reply shows the map as it would be. Applies at once; the user can undo it",
             json!({
                 "type": "object",
                 "properties": {
@@ -98,9 +98,9 @@ pub fn specs() -> Vec<ActionSpec> {
                         "description": "Name to [x, y, w, h] in cells, e.g. {\"orb\": [6, 2, 6, 10], \"block:clock\": [0, 2, 4, 2]}. x+w and y+h at most 12; at least 2x2, orb 3x4",
                         "additionalProperties": { "type": "array", "items": { "type": "integer" }, "minItems": 4, "maxItems": 4 }
                     },
+                    "tidy": { "type": "boolean", "description": "After that everything grows into the free room around it, so no holes are left. Works without places too" },
                     "preview": { "type": "boolean", "description": "Only show the result" }
-                },
-                "required": ["places"]
+                }
             }),
         ),
     ]
@@ -199,10 +199,13 @@ fn home(files: &Files, a: &grid::Arranged) -> Value {
 
 /// the places after `params.places` are put over those of now
 fn rearranged(look: &theme::Look, params: &Value) -> Result<grid::Arranged, String> {
-    let wanted = params["places"]
-        .as_object()
-        .filter(|m| !m.is_empty())
-        .ok_or("places: expected an object, name to [x, y, w, h]")?;
+    let tidy = params["tidy"].as_bool() == Some(true);
+    let none = serde_json::Map::new();
+    let wanted = match params["places"].as_object() {
+        Some(m) if !m.is_empty() => m,
+        _ if tidy => &none,
+        _ => return Err("places: expected an object, name to [x, y, w, h]".into()),
+    };
     let names = grid::names(look);
     if let Some(n) = wanted.keys().find(|n| !names.contains(n)) {
         return Err(format!(
@@ -220,7 +223,11 @@ fn rearranged(look: &theme::Look, params: &Value) -> Result<grid::Arranged, Stri
         })?,
         ..look.clone()
     };
-    Ok(grid::arranged(&look))
+    let mut a = grid::arranged(&look);
+    if tidy {
+        a.places = grid::tidied(&a.places);
+    }
+    Ok(a)
 }
 
 fn current(files: &Files) -> Value {
@@ -452,5 +459,27 @@ mod tests {
         assert_eq!(v["mode"], "system");
         assert!(notice.is_none());
         assert!(handle(&f, "look_paint", b"{}").is_err());
+    }
+
+    #[test]
+    fn tidy_fills_the_holes() {
+        let (_d, f) = tmp();
+        let places = json!({ "orb": [0, 2, 3, 4], "hello": [0, 0, 5, 2] });
+        call(
+            &f,
+            HOME_ARRANGE,
+            json!({ "places": places, "summary": "smaller" }),
+        )
+        .unwrap();
+        call(
+            &f,
+            HOME_ARRANGE,
+            json!({ "tidy": true, "summary": "no holes" }),
+        )
+        .unwrap();
+        let places = look_of(&f).places;
+        let orb = places["orb"];
+        assert!(orb.w > 3 || orb.h > 4, "{places:?}");
+        assert!(call(&f, HOME_ARRANGE, json!({})).is_err());
     }
 }

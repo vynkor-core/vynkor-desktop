@@ -168,34 +168,246 @@ fn nearest(places: &Places, want: Cell) -> Option<Cell> {
         .min_by_key(far)
 }
 
-/// where `name`, dragged to `x`, `y` (cells, may be off the grid), lands: there, or the
-/// nearest free place of its size. `None`: nowhere, it stays
-pub fn moved(places: &Places, name: &str, x: i32, y: i32) -> Option<Cell> {
-    let c = *places.get(name)?;
-    let mut others = places.clone();
-    others.remove(name);
-    let at = |v: i32, max: u8| v.clamp(0, i32::from(max)) as u8;
-    nearest(
-        &others,
-        cell(at(x, COLS - c.w), at(y, ROWS - c.h), c.w, c.h),
-    )
+/// the smallest size a thing may have, in cells
+pub type Least<'a> = &'a dyn Fn(&str) -> (u8, u8);
+
+/// what a thing needs to show all it says, never under [`min_size`]
+fn least_of(least: Least, name: &str) -> (u8, u8) {
+    let ((w, h), (mw, mh)) = (least(name), min_size(name));
+    (w.clamp(mw, COLS), h.clamp(mh, ROWS))
 }
 
-/// `name` pulled by its corner to `w`×`h`: it grows until it meets a neighbour
-pub fn resized(places: &Places, name: &str, w: i32, h: i32) -> Option<Cell> {
+/// `name` takes `to`; those standing there step aside to the nearest free place, smaller
+/// (down to `least`) when there is no other way. `None`: they have nowhere to go.
+/// Always worked out from the places before the drag, so they come back when it moves on
+fn aside(places: &Places, name: &str, to: Cell, least: Least) -> Option<Places> {
+    let (mut pushed, mut out): (Vec<_>, Places) = (Vec::new(), Places::new());
+    for (n, c) in places.iter().filter(|(n, _)| *n != name) {
+        if c.overlaps(&to) {
+            pushed.push((n, *c));
+        } else {
+            out.insert(n.clone(), *c);
+        }
+    }
+    out.insert(name.into(), to);
+    let all: Vec<String> = pushed.iter().map(|(n, _)| (*n).clone()).collect();
+    let others = out.clone();
+    // the biggest is the hardest to place
+    pushed.sort_by_key(|(_, c)| std::cmp::Reverse(u16::from(c.w) * u16::from(c.h)));
+    for (n, c) in pushed {
+        let (mw, mh) = least_of(least, n);
+        let mut sizes: Vec<(u8, u8)> = (mw.min(c.w)..=c.w)
+            .flat_map(|w| (mh.min(c.h)..=c.h).map(move |h| (w, h)))
+            .collect();
+        sizes.sort_by_key(|&(w, h)| std::cmp::Reverse(u16::from(w) * u16::from(h)));
+        let place = sizes
+            .iter()
+            .find_map(|&(w, h)| nearest(&out, cell(c.x, c.y, w, h)));
+        let Some(place) = place else {
+            // no free place for it: it pushes the next one, and so on
+            let mut rest = others;
+            let to = rest.remove(name)?;
+            let fixed = Places::from([(name.to_string(), to)]);
+            return shoved(places, fixed, rest, all, least, CHAIN);
+        };
+        out.insert(n.clone(), place);
+    }
+    Some(out)
+}
+
+/// how long a chain of things pushing each other may get
+const CHAIN: u8 = 5;
+
+/// finds places for `pushed`, moving those of `rest` too but none of `fixed`
+fn shoved(
+    was: &Places,
+    fixed: Places,
+    rest: Places,
+    mut pushed: Vec<String>,
+    least: Least,
+    left: u8,
+) -> Option<Places> {
+    pushed.sort_by_key(|n| (was[n].y, was[n].x, n.clone()));
+    if pushed.is_empty() {
+        let mut out = fixed;
+        out.extend(rest);
+        return Some(out);
+    }
+    let left = left.checked_sub(1)?;
+    let name = pushed.remove(0);
+    let c = was[&name];
+    let (mw, mh) = least_of(least, &name);
+    let (mw, mh) = (mw.min(c.w), mh.min(c.h));
+    let mut sizes = vec![(c.w, c.h), (c.w, mh), (mw, c.h), (mw, mh)];
+    sizes.dedup();
+    let mut standing = fixed.clone();
+    standing.extend(rest.clone());
+    let free = sizes
+        .iter()
+        .find_map(|&(w, h)| nearest(&standing, cell(c.x, c.y, w, h)));
+    let mut tries: Vec<Cell> = free.into_iter().collect();
+    // else where the fewest cells of others are taken, not far from where it was
+    let mut near = Vec::new();
+    for &(w, h) in &sizes {
+        for (x, y) in (0..=COLS - w).flat_map(|x| (0..=ROWS - h).map(move |y| (x, y))) {
+            let to = cell(x, y, w, h);
+            if !fixed.values().any(|o| o.overlaps(&to)) {
+                let hit = rest.values().filter(|o| o.overlaps(&to)).count();
+                near.push((x.abs_diff(c.x) + y.abs_diff(c.y), hit, to));
+            }
+        }
+    }
+    near.sort_by_key(|&(far, hit, to)| (far, hit, std::cmp::Reverse(to.w * to.h)));
+    tries.extend(near.into_iter().map(|(_, _, to)| to).take(6));
+    tries.into_iter().find_map(|to| {
+        let (mut fixed, mut rest, mut pushed) = (fixed.clone(), rest.clone(), pushed.clone());
+        let hit: Vec<String> = rest
+            .iter()
+            .filter(|(_, o)| o.overlaps(&to))
+            .map(|(n, _)| n.clone())
+            .collect();
+        for n in &hit {
+            rest.remove(n);
+        }
+        pushed.extend(hit);
+        fixed.insert(name.clone(), to);
+        shoved(was, fixed, rest, pushed, least, left)
+    })
+}
+
+/// the screen while `name` is held at `x`, `y` (cells, may be off the grid): it lands there
+/// and the others step aside. `None`: they cannot
+pub fn moved(places: &Places, name: &str, x: i32, y: i32, least: Least) -> Option<Places> {
     let c = *places.get(name)?;
-    let (mw, mh) = min_size(name);
-    let want_w = w.clamp(i32::from(mw), i32::from(COLS - c.x)) as u8;
-    let want_h = h.clamp(i32::from(mh), i32::from(ROWS - c.y)) as u8;
-    let free = |n: &Cell| {
-        let mut others = places.iter().filter(|(k, _)| *k != name);
-        !others.any(|(_, o)| n.overlaps(o))
+    let at = |v: i32, max: u8| v.clamp(0, i32::from(max)) as u8;
+    let to = cell(at(x, COLS - c.w), at(y, ROWS - c.h), c.w, c.h);
+    aside(places, name, to, least)
+}
+
+/// the screen while the sides of `name` are pulled by so many cells, `[left, top, right,
+/// bottom]`, right and down being positive
+pub fn pulled(places: &Places, name: &str, by: [i32; 4], least: Least) -> Option<Places> {
+    let c = *places.get(name)?;
+    let (mw, mh) = least_of(least, name);
+    // one side moves, the other stays; one already smaller than it should be may stay so
+    let side = |at: u8, len: u8, min: u8, max: u8, first: i32, last: i32| {
+        let (min, a, b) = (i32::from(min.min(len)), i32::from(at), i32::from(at + len));
+        let a = (a + first).clamp(0, b - min);
+        let b = (b + last).clamp(a + min, i32::from(max));
+        (a as u8, (b - a) as u8)
     };
-    (mw..=want_w)
-        .flat_map(|w| (mh..=want_h).map(move |h| (w, h)))
-        .map(|(w, h)| cell(c.x, c.y, w, h))
-        .filter(free)
-        .min_by_key(|n| u16::from(want_w - n.w) + u16::from(want_h - n.h))
+    let (x, w) = side(c.x, c.w, mw, COLS, by[0], by[2]);
+    let (y, h) = side(c.y, c.h, mh, ROWS, by[1], by[3]);
+    aside(places, name, cell(x, y, w, h), least)
+}
+
+/// what is too small for what it says gets the room, the others step aside. When they
+/// cannot, it stays as it is
+pub fn settled(places: &Places, least: Least) -> Places {
+    let mut out = places.clone();
+    for name in places.keys() {
+        let (c, (w, h)) = (out[name], least_of(least, name));
+        if c.w >= w && c.h >= h {
+            continue;
+        }
+        let (w, h) = (w.max(c.w), h.max(c.h));
+        let to = cell(c.x.min(COLS - w), c.y.min(ROWS - h), w, h);
+        if let Some(next) = aside(&out, name, to, least) {
+            out = next;
+        }
+    }
+    out
+}
+
+/// where the lines of the grid stand along one side: evenly, moved only as far as what is
+/// between them needs. `spans` are `(first cell, cells, px needed)`, `total` the px there
+/// are; the space between things counts in both. `false`: not everything has its room, and
+/// each gets the same part of what it needs
+pub fn lines(spans: &[(u8, u8, f32)], count: u8, total: f32) -> (Vec<f32>, bool) {
+    let total = total.max(0.0);
+    let part = [1.0, 0.95, 0.9, 0.8, 0.7, 0.6, 0.5, 0.3, 0.0];
+    let found = part
+        .iter()
+        .find_map(|&f| Some((lines_with(spans, usize::from(count), total, f)?, f == 1.0)));
+    found.unwrap_or_else(|| (vec![0.0; usize::from(count) + 1], false))
+}
+
+fn lines_with(spans: &[(u8, u8, f32)], n: usize, total: f32, part: f32) -> Option<Vec<f32>> {
+    let even = total / n as f32;
+    // an empty line may give away most of its place, but stays a line
+    let thin = even * 0.3;
+    let spans: Vec<(usize, usize, f32)> = spans
+        .iter()
+        .map(|&(at, len, px)| (usize::from(at), usize::from(at + len), px * part))
+        .collect();
+    // no line can stand lower than `most`: all below it need the rest
+    let mut most = vec![total; n + 1];
+    for k in (0..n).rev() {
+        let of_spans = spans.iter().filter(|s| s.0 == k).map(|s| most[s.1] - s.2);
+        most[k] = of_spans.fold(most[k + 1] - thin, f32::min);
+    }
+    if most[0] < -0.01 {
+        return None;
+    }
+    let mut out = vec![0.0; n + 1];
+    for k in 1..=n {
+        let of_spans = spans.iter().filter(|s| s.1 == k).map(|s| out[s.0] + s.2);
+        let least = of_spans.fold(out[k - 1] + thin, f32::max);
+        out[k] = (even * k as f32).min(most[k]).max(least);
+    }
+    Some(out)
+}
+
+/// everything grows, a cell at a time and in turn, into the cells `free` allows
+fn grown(places: &Places, free: &dyn Fn(u8, u8) -> bool) -> Places {
+    let mut out = places.clone();
+    let mut order: Vec<String> = out.keys().cloned().collect();
+    order.sort_by_key(|n| (out[n].y, out[n].x));
+    loop {
+        let mut grew = false;
+        for name in &order {
+            let c = out[name];
+            let sides = [
+                (c.y + c.h < ROWS)
+                    .then(|| (cell(c.x, c.y + c.h, c.w, 1), cell(c.x, c.y, c.w, c.h + 1))),
+                (c.y > 0).then(|| (cell(c.x, c.y - 1, c.w, 1), cell(c.x, c.y - 1, c.w, c.h + 1))),
+                (c.x + c.w < COLS)
+                    .then(|| (cell(c.x + c.w, c.y, 1, c.h), cell(c.x, c.y, c.w + 1, c.h))),
+                (c.x > 0).then(|| (cell(c.x - 1, c.y, 1, c.h), cell(c.x - 1, c.y, c.w + 1, c.h))),
+            ];
+            let next = sides.into_iter().flatten().find(|(strip, whole)| {
+                // a greeting is a line or two, height does nothing for it
+                (name != HELLO || whole.h <= c.h.max(3))
+                    && !out.values().any(|o| o.overlaps(strip))
+                    && (strip.x..strip.x + strip.w)
+                        .all(|x| (strip.y..strip.y + strip.h).all(|y| free(x, y)))
+            });
+            if let Some((_, whole)) = next {
+                out.insert(name.clone(), whole);
+                grew = true;
+            }
+        }
+        if !grew {
+            return out;
+        }
+    }
+}
+
+/// no holes: everything grows into the free room beside it
+pub fn tidied(places: &Places) -> Places {
+    grown(places, &|_, _| true)
+}
+
+/// the screen without what has nothing to show now: its neighbours use the room meanwhile,
+/// the holes the person left stay
+pub fn without(places: &Places, hidden: &dyn Fn(&str) -> bool) -> Places {
+    let (gone, stay): (Places, Places) = places.clone().into_iter().partition(|(n, _)| hidden(n));
+    if gone.is_empty() {
+        return stay;
+    }
+    grown(&stay, &|x, y| {
+        gone.values().any(|c| c.overlaps(&cell(x, y, 1, 1)))
+    })
 }
 
 /// how many rows a card takes when nobody measured it
@@ -399,34 +611,104 @@ mod tests {
         assert_eq!(parse(&to_json(&kept)).unwrap(), kept);
     }
 
+    const ANY: Least = &|_| (0, 0);
+
+    fn apart(p: &Places) {
+        assert_eq!(clash(p), None, "{:?}", map(p).0);
+        p.iter().for_each(|(n, c)| c.check(n).unwrap());
+    }
+
     #[test]
-    fn a_taken_place_gives_the_nearest_free_one() {
-        let p = parse(&json!({"orb": [0, 0, 6, 6], "reply": [6, 0, 3, 2]})).unwrap();
-        // free there
-        assert_eq!(moved(&p, "reply", 8, 8), Some(cell(8, 8, 3, 2)));
-        // on the button: pushed to its edge
-        assert_eq!(moved(&p, "reply", 5, 3), Some(cell(6, 3, 3, 2)));
+    fn others_step_aside_and_come_back() {
+        let p =
+            parse(&json!({"orb": [0, 0, 6, 6], "reply": [6, 0, 3, 2], "suggest": [6, 2, 3, 2]}))
+                .unwrap();
+        // free there: nobody moves
+        let m = moved(&p, "reply", 8, 8, ANY).unwrap();
+        assert_eq!((m["reply"], m["suggest"]), (cell(8, 8, 3, 2), p["suggest"]));
+        // on another: it takes the nearest free place
+        let m = moved(&p, "reply", 6, 2, ANY).unwrap();
+        assert_eq!(
+            (m["reply"], m["suggest"]),
+            (cell(6, 2, 3, 2), cell(6, 0, 3, 2))
+        );
+        // the same drag goes on elsewhere: it is back
+        assert_eq!(
+            moved(&p, "reply", 6, 6, ANY).unwrap()["suggest"],
+            p["suggest"]
+        );
+        // even the big button does
+        let m = moved(&p, "reply", 0, 0, ANY).unwrap();
+        apart(&m);
+        assert_eq!(
+            (m["reply"], m["orb"].w, m["orb"].h),
+            (cell(0, 0, 3, 2), 6, 6)
+        );
         // off the screen: at the border
-        assert_eq!(moved(&p, "reply", 40, -9), Some(cell(9, 0, 3, 2)));
-        // its own place is not in its way
-        assert_eq!(moved(&p, "reply", 7, 1), Some(cell(7, 1, 3, 2)));
-        assert_eq!(moved(&p, "nobody", 0, 0), None);
+        assert_eq!(
+            moved(&p, "reply", 40, -9, ANY).unwrap()["reply"],
+            cell(9, 0, 3, 2)
+        );
+        assert_eq!(moved(&p, "nobody", 0, 0, ANY), None);
     }
 
     #[test]
-    fn a_full_screen_leaves_it_where_it_was() {
+    fn on_a_full_screen_they_shrink_or_stay() {
         let p = parse(&json!({"orb": [0, 0, 12, 10], "reply": [0, 10, 12, 2]})).unwrap();
-        assert_eq!(moved(&p, "reply", 0, 0), Some(p["reply"]));
-        assert_eq!(moved(&p, "orb", 5, 5), Some(p["orb"]));
+        let m = moved(&p, "reply", 0, 0, ANY).unwrap();
+        apart(&m);
+        assert_eq!(m["orb"], cell(0, 2, 12, 10));
+        let m = moved(&p, "reply", 0, 5, ANY).unwrap();
+        apart(&m);
+        // not under what it needs
+        assert_eq!(moved(&p, "reply", 0, 5, &|_| (12, 8)), None);
     }
 
     #[test]
-    fn growing_stops_at_a_neighbour() {
-        let p = parse(&json!({"orb": [6, 0, 6, 6], "reply": [0, 0, 3, 2]})).unwrap();
-        assert_eq!(resized(&p, "reply", 9, 2), Some(cell(0, 0, 6, 2)));
-        assert_eq!(resized(&p, "reply", 2, 99), Some(cell(0, 0, 2, 12)));
-        assert_eq!(resized(&p, "reply", -4, 0), Some(cell(0, 0, 2, 2)));
-        assert_eq!(resized(&p, "orb", 1, 1), Some(cell(6, 0, 3, 4)));
+    fn every_side_can_be_pulled() {
+        let p = parse(&json!({"orb": [6, 0, 6, 6], "reply": [3, 3, 3, 3]})).unwrap();
+        let c = |by, least| pulled(&p, "reply", by, least).map(|m| m["reply"]);
+        assert_eq!(c([-2, 0, 0, 0], ANY), Some(cell(1, 3, 5, 3)));
+        assert_eq!(c([0, -9, 0, 1], ANY), Some(cell(3, 0, 3, 7)));
+        assert_eq!(c([0, 0, 0, 99], ANY), Some(cell(3, 3, 3, 9)));
+        // the other side stays when it gets too small
+        assert_eq!(c([9, 9, 0, 0], ANY), Some(cell(4, 4, 2, 2)));
+        assert_eq!(c([0, 0, -9, -9], &|_| (3, 3)), Some(p["reply"]));
+        // into the button: the button steps aside
+        let m = pulled(&p, "reply", [0, 0, 2, 0], ANY).unwrap();
+        apart(&m);
+        assert_eq!(m["reply"], cell(3, 3, 5, 3));
+    }
+
+    #[test]
+    fn what_is_cut_off_gets_its_room() {
+        let p =
+            parse(&json!({"orb": [0, 0, 6, 6], "suggest": [6, 0, 4, 2], "reply": [6, 2, 4, 2]}))
+                .unwrap();
+        let least: Least = &|n| if n == "suggest" { (3, 4) } else { (2, 2) };
+        let s = settled(&p, least);
+        apart(&s);
+        assert_eq!((s["suggest"], s["orb"]), (cell(6, 0, 4, 4), p["orb"]));
+        assert_eq!(settled(&s, least), s, "it settles once");
+        assert_eq!(settled(&p, ANY), p);
+    }
+
+    #[test]
+    fn holes_are_filled_evenly() {
+        let p = parse(
+            &json!({"orb": [0, 2, 3, 4], "hello": [0, 0, 6, 2], "reply": [7, 2, 5, 3],
+            "suggest": [3, 2, 4, 5], "block:tasks": [7, 10, 5, 2], "block:clock": [6, 0, 6, 2]}),
+        )
+        .unwrap();
+        let t = tidied(&p);
+        apart(&t);
+        assert!(free(&t).is_empty(), "{:?}", map(&t).0);
+        // only the room of what is hidden is given away
+        let w = without(&p, &|n| n == "reply");
+        apart(&w);
+        assert!(!w.contains_key("reply"));
+        assert_eq!((w["orb"], w["block:tasks"]), (p["orb"], p["block:tasks"]));
+        assert_eq!(without(&p, &|_| false), p);
     }
 
     #[test]
@@ -474,5 +756,67 @@ mod tests {
         assert_eq!((&*rows[0], &*rows[2]), ("BBBAAAAAAAAA", "BBB........."));
         assert_eq!(legend["B"], "orb");
         assert_eq!(free(&p), [cell(3, 2, 9, 10)]);
+    }
+
+    #[test]
+    fn on_a_full_screen_room_comes_from_the_one_that_has_it() {
+        // a column of four: the last needs a row more, only the first has one to spare
+        let mut all = Places::new();
+        for (i, n) in ["a", "b", "c", "d"].iter().enumerate() {
+            all.insert(format!("block:{n}"), cell(7, 3 * i as u8, 5, 3));
+        }
+        all.insert(ORB.into(), cell(0, 0, 7, 12));
+        let least = |n: &str| match n {
+            "block:d" => (2, 4),
+            "block:a" => (2, 2),
+            ORB => (7, 12),
+            _ => (5, 3),
+        };
+        let out = settled(&all, &least);
+        assert_eq!(out["block:d"], cell(7, 8, 5, 4));
+        assert_eq!(out["block:a"], cell(7, 0, 5, 2));
+        apart(&out);
+    }
+
+    #[test]
+    fn a_full_screen_is_worked_out_quickly() {
+        // nobody can give way: it is said at once, not searched for
+        let mut all = Places::new();
+        for i in 0..24u8 {
+            all.insert(format!("block:{i}"), cell(i % 6 * 2, i / 6 * 3, 2, 3));
+        }
+        let least = |n: &str| if n == "block:7" { (4, 6) } else { (2, 3) };
+        let at = std::time::Instant::now();
+        assert_eq!(settled(&all, &least), all);
+        assert!(at.elapsed().as_millis() < 1500, "{:?}", at.elapsed());
+    }
+
+    #[test]
+    fn lines_move_only_as_far_as_needed() {
+        // enough room everywhere: even
+        let (even, fits) = lines(&[(0, 3, 100.0), (9, 3, 150.0)], 12, 600.0);
+        assert!(fits && (0..=12).all(|k| (even[k] - 50.0 * k as f32).abs() < 0.01));
+        // the last needs more: the one above gives it, the first line stays
+        let spans = [
+            (0, 3, 100.0),
+            (3, 3, 100.0),
+            (6, 3, 150.0),
+            (9, 3, 190.0),
+            // beside them, over the same lines
+            (4, 8, 380.0),
+        ];
+        let (l, fits) = lines(&spans, 12, 600.0);
+        assert!(fits);
+        for (at, len, px) in spans {
+            let got = l[usize::from(at + len)] - l[usize::from(at)];
+            assert!(got >= px - 0.01, "{at}: {got} of {px}");
+        }
+        assert!((l[3] - 150.0).abs() < 0.01 && (l[12] - 600.0).abs() < 0.01);
+        assert!(l.windows(2).all(|w| w[1] > w[0]));
+        // a window with no room at all still has its lines
+        assert_eq!(lines(&[(0, 6, 5.0)], 12, -40.0).0.len(), 13);
+        // no room for all: said, and nobody is left with nothing
+        let (l, fits) = lines(&[(0, 6, 500.0), (6, 6, 500.0)], 12, 600.0);
+        assert!(!fits && l[6] >= 290.0 && l[12] - l[6] >= 290.0);
     }
 }

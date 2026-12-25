@@ -298,6 +298,10 @@ impl Setup {
             Request::AccountSignIn => shown(a.sign_in().await),
             Request::AccountCancel => shown(Ok(a.cancel())),
             Request::AccountSignOut => shown(Ok(a.sign_out().await)),
+            Request::CloudDevices => match a.cloud().await {
+                Ok(data) => Response::Cloud { data },
+                Err(e) => err(e),
+            },
             Request::AccountUsage { days, tz } => shown(a.usage(*days, *tz).await),
             Request::AccountOpen { section } => match a.open_site(section) {
                 Ok(()) => Response::Ok {
@@ -361,6 +365,7 @@ impl Setup {
             | Request::AccountSignOut
             | Request::AccountOpen { .. }
             | Request::AccountUsage { .. }
+            | Request::CloudDevices
             | Request::AccountUseAi { .. } => self.account(req).await,
             Request::UpdateGet
             | Request::UpdateCheck

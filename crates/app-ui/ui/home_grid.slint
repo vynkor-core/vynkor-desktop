@@ -12,6 +12,11 @@ export struct HomeItem {
     y: int,
     w: int,
     h: int,
+    // where that is; the lines of the grid move a little so that no card is cut
+    left: length,
+    top: length,
+    wide: length,
+    tall: length,
     // its number in `today-cards` and `Blocks.slots`; -1: not on screen now
     slot: int,
 }
@@ -22,22 +27,26 @@ export global HomeGrid {
     // who stands where, as in look.json
     in-out property <string> places: "{}";
     in-out property <bool> editing;
-    // where the thing being moved will land
-    in-out property <HomeItem> landing;
     // names of what did not fit
     in-out property <string> no-room;
     // the height of one row, for turning the usual columns into places
     in-out property <float> row-px: 56;
+    in-out property <float> col-px: 80;
     callback start();
     callback done();
     callback cancel();
     callback reset();
-    // the thing is held at this cell, or its corner pulled to this size
+    // everything grows into the free room
+    callback tidy();
+    // the thing is held at this cell
     callback move(string, int, int);
-    callback resize(string, int, int);
+    // its left, top, right and bottom sides are pulled by so many cells
+    callback pull(string, int, int, int, int);
     callback drop();
     // how tall a card of the «Today» column is
     callback measured(string, float);
+    // the least width and the height a card on the grid needs to show all it says
+    callback needs(string, float, float);
 }
 
 // the cells under the things
@@ -56,48 +65,95 @@ export component Cells inherits Rectangle {
     }
 }
 
-// frames over the things on the grid: drag to move, pull the corner to resize
+// a part of a frame the mouse can hold; reports where it is in the window, as the thing
+// under it may move away meanwhile
+component Grip inherits TouchArea {
+    callback held(length, length);
+    callback dragged(length, length);
+    callback let-go();
+    pointer-event(e) => {
+        if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+            root.held(root.absolute-position.x + root.mouse-x, root.absolute-position.y + root.mouse-y);
+        }
+        if (e.kind == PointerEventKind.cancel || (e.button == PointerEventButton.left && e.kind == PointerEventKind.up)) {
+            root.let-go();
+        }
+    }
+    moved => {
+        root.dragged(root.absolute-position.x + root.mouse-x, root.absolute-position.y + root.mouse-y);
+    }
+}
+
+// which sides a grip pulls: -1 the left or top one, 1 the right or bottom one
+struct Side {
+    x: int,
+    y: int,
+    look: MouseCursor,
+}
+
+// frames over the things on the grid: drag to move, pull a side or a corner to resize
 export component EditLayer inherits Rectangle {
     in property <length> cell-w;
     in property <length> cell-h;
     in property <length> gap;
+    // what is held, as it stood then
+    property <HomeItem> from;
     property <string> held;
-    property <bool> sizing;
+    property <Side> side;
+    property <bool> sizing: root.side.x != 0 || root.side.y != 0;
+    property <length> start-x;
+    property <length> start-y;
     property <length> dx;
     property <length> dy;
+
+    function hold(it: HomeItem, side: Side, x: length, y: length) {
+        root.start-x = x;
+        root.start-y = y;
+        root.dx = 0px;
+        root.dy = 0px;
+        root.side = side;
+        root.from = it;
+        root.held = it.name;
+    }
+    function drag(x: length, y: length) {
+        if (root.held == "") { return; }
+        root.dx = x - root.start-x;
+        root.dy = y - root.start-y;
+        if (root.sizing) {
+            HomeGrid.pull(root.held,
+                root.side.x < 0 ? round(root.dx / root.cell-w) : 0,
+                root.side.y < 0 ? round(root.dy / root.cell-h) : 0,
+                root.side.x > 0 ? round(root.dx / root.cell-w) : 0,
+                root.side.y > 0 ? round(root.dy / root.cell-h) : 0);
+        } else {
+            HomeGrid.move(root.held, root.from.x + round(root.dx / root.cell-w), root.from.y + round(root.dy / root.cell-h));
+        }
+    }
+    function release() {
+        root.held = "";
+        HomeGrid.drop();
+    }
 
     // nothing under the frames reacts
     TouchArea { }
 
-    if root.held != "" && HomeGrid.landing.name != "": Rectangle {
-        x: HomeGrid.landing.x * root.cell-w;
-        y: HomeGrid.landing.y * root.cell-h;
-        width: HomeGrid.landing.w * root.cell-w - root.gap;
-        height: HomeGrid.landing.h * root.cell-h - root.gap;
-        border-radius: Look.r-card;
-        background: Theme.primary.with-alpha(0.28);
-        border-width: 2px;
-        border-color: Theme.primary;
-    }
     for it in HomeGrid.items: Rectangle {
         property <bool> mine: root.held == it.name;
+        property <bool> lit: whole.has-hover || self.mine;
         x: it.x * root.cell-w;
         y: it.y * root.cell-h;
         width: it.w * root.cell-w - root.gap;
         height: it.h * root.cell-h - root.gap;
+        // the others are seen stepping aside
+        animate x, y, width, height { duration: Look.anim; easing: ease-out; }
 
-        // follows the pointer while the thing itself waits in its place
         Rectangle {
-            x: parent.mine && !root.sizing ? root.dx : 0px;
-            y: parent.mine && !root.sizing ? root.dy : 0px;
-            width: max(48px, parent.width + (parent.mine && root.sizing ? root.dx : 0px));
-            height: max(48px, parent.height + (parent.mine && root.sizing ? root.dy : 0px));
             border-radius: Look.r-card;
-            border-width: parent.mine || hold.has-hover ? 2px : 1px;
-            border-color: parent.mine || hold.has-hover ? Theme.primary : Theme.outline;
-            background: parent.mine ? Theme.surface-container-high.with-alpha(0.7)
+            border-width: parent.lit ? 2px : 1px;
+            border-color: parent.lit ? Theme.primary : Theme.outline;
+            background: parent.mine ? Theme.primary.with-alpha(0.2)
                 : it.slot < 0 ? Theme.surface-container-low : transparent;
-            if parent.mine || it.slot < 0: Text {
+            if it.slot < 0: Text {
                 x: 12px;
                 width: parent.width - 24px;
                 text: it.title;
@@ -108,85 +164,88 @@ export component EditLayer inherits Rectangle {
                 overflow: elide;
             }
         }
-        hold := TouchArea {
+        whole := Grip {
             mouse-cursor: self.pressed ? grabbing : grab;
             accessible-role: button;
             accessible-label: it.title;
-            pointer-event(e) => {
-                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
-                    root.dx = 0px;
-                    root.dy = 0px;
-                    root.sizing = false;
-                    root.held = it.name;
-                    HomeGrid.move(it.name, it.x, it.y);
-                }
-                if (e.kind == PointerEventKind.cancel || (e.button == PointerEventButton.left && e.kind == PointerEventKind.up)) {
-                    root.held = "";
-                    HomeGrid.drop();
-                }
-            }
-            moved => {
-                root.dx = self.mouse-x - self.pressed-x;
-                root.dy = self.mouse-y - self.pressed-y;
-                HomeGrid.move(it.name, it.x + round(root.dx / root.cell-w), it.y + round(root.dy / root.cell-h));
+            held(x, y) => { root.hold(it, { x: 0, y: 0 }, x, y); }
+            dragged(x, y) => { root.drag(x, y); }
+            let-go => { root.release(); }
+        }
+        for s in [
+            { x: -1, y: 0, look: MouseCursor.ew-resize },
+            { x: 1, y: 0, look: MouseCursor.ew-resize },
+            { x: 0, y: -1, look: MouseCursor.ns-resize },
+            { x: 0, y: 1, look: MouseCursor.ns-resize },
+            { x: -1, y: -1, look: MouseCursor.nwse-resize },
+            { x: 1, y: 1, look: MouseCursor.nwse-resize },
+            { x: 1, y: -1, look: MouseCursor.nesw-resize },
+            { x: -1, y: 1, look: MouseCursor.nesw-resize },
+        ]: Grip {
+            property <length> thick: 14px;
+            property <length> corner: 24px;
+            width: s.x == 0 ? parent.width - 2 * self.corner : s.y == 0 ? self.thick : self.corner;
+            height: s.y == 0 ? parent.height - 2 * self.corner : s.x == 0 ? self.thick : self.corner;
+            x: s.x == 0 ? self.corner : s.x < 0 ? 0 : parent.width - self.width;
+            y: s.y == 0 ? self.corner : s.y < 0 ? 0 : parent.height - self.height;
+            mouse-cursor: s.look;
+            held(x, y) => { root.hold(it, s, x, y); }
+            dragged(x, y) => { root.drag(x, y); }
+            let-go => { root.release(); }
+            // a small bar in the middle of each side says it can be pulled
+            if s.x == 0 || s.y == 0: Rectangle {
+                width: s.x == 0 ? min(28px, parent.width) : 5px;
+                height: s.y == 0 ? min(28px, parent.height) : 5px;
+                x: s.x == 0 ? (parent.width - self.width) / 2 : s.x < 0 ? 0 : parent.width - self.width;
+                y: s.y == 0 ? (parent.height - self.height) / 2 : s.y < 0 ? 0 : parent.height - self.height;
+                border-radius: 2.5px;
+                background: Theme.primary;
+                opacity: parent.has-hover || parent.pressed ? 1 : 0.55;
             }
         }
-        corner := TouchArea {
-            x: parent.width - self.width;
-            y: parent.height - self.height;
-            width: 32px;
-            height: 32px;
-            mouse-cursor: nwse-resize;
-            pointer-event(e) => {
-                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
-                    root.dx = 0px;
-                    root.dy = 0px;
-                    root.sizing = true;
-                    root.held = it.name;
-                    HomeGrid.resize(it.name, it.w, it.h);
-                }
-                if (e.kind == PointerEventKind.cancel || (e.button == PointerEventButton.left && e.kind == PointerEventKind.up)) {
-                    root.held = "";
-                    HomeGrid.drop();
-                }
-            }
-            moved => {
-                root.dx = self.mouse-x - self.pressed-x;
-                root.dy = self.mouse-y - self.pressed-y;
-                HomeGrid.resize(it.name, it.w + round(root.dx / root.cell-w), it.h + round(root.dy / root.cell-h));
-            }
-            Rectangle {
-                x: 8px;
-                y: 8px;
-                width: 16px;
-                height: 16px;
-                border-radius: 8px;
-                background: Theme.primary;
-                border-width: 2px;
-                border-color: Theme.surface;
-            }
+    }
+
+    // what is held follows the pointer, over everything
+    if root.held != "": Rectangle {
+        x: root.from.x * root.cell-w + (root.sizing && root.side.x >= 0 ? 0px : root.dx);
+        y: root.from.y * root.cell-h + (root.sizing && root.side.y >= 0 ? 0px : root.dy);
+        width: max(48px, root.from.w * root.cell-w - root.gap + root.side.x * root.dx);
+        height: max(48px, root.from.h * root.cell-h - root.gap + root.side.y * root.dy);
+        border-radius: Look.r-card;
+        border-width: 2px;
+        border-color: Theme.primary;
+        background: Theme.surface-container-high.with-alpha(root.sizing ? 0.2 : 0.6);
+        if !root.sizing: Text {
+            width: parent.width - 24px;
+            text: root.from.title;
+            font-size: Look.text-small;
+            font-weight: 600;
+            color: Theme.on-surface;
+            horizontal-alignment: center;
+            overflow: elide;
         }
     }
 }
 
 // what to do, and the way out
 export component EditBar inherits Rectangle {
-    height: 64px;
-    border-radius: 32px;
+    height: 46px;
+    border-radius: 23px;
     background: Theme.surface-container-high;
     HorizontalLayout {
-        padding: 12px;
+        padding: 3px;
         padding-left: 24px;
         spacing: 8px;
         Text {
             horizontal-stretch: 1;
             text: HomeGrid.no-room != "" ? @tr("No room for: {}", HomeGrid.no-room)
-                : @tr("Drag to move, pull the corner to resize");
+                : @tr("Drag to move, pull any side to resize");
             font-size: Look.text-small;
             color: HomeGrid.no-room != "" ? Theme.error : Theme.on-surface-variant;
             vertical-alignment: center;
             overflow: elide;
         }
+        Btn { text: @tr("Fill the gaps"); clicked => { HomeGrid.tidy(); } }
         Btn { text: @tr("Start over"); clicked => { HomeGrid.reset(); } }
         Btn { text: @tr("Cancel"); clicked => { HomeGrid.cancel(); } }
         Btn { text: @tr("Done"); filled: true; clicked => { HomeGrid.done(); } }

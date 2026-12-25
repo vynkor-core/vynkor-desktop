@@ -596,7 +596,10 @@ fn wire_devices(
             };
             let req = Request::PairVia {
                 relay,
-                name: name.trim().to_string(),
+                name: match name.trim() {
+                    "" => app_ui::i18n::tr("Phone"),
+                    n => n.to_string(),
+                },
                 preset: preset.to_string(),
             };
             send_pair(&handle, &socket, req, generation, &tx);
@@ -658,7 +661,9 @@ fn show_devices(
     st.set_unreadable(d.unreadable_text().into());
     st.set_relay(d.relay.as_str().into());
     st.set_relay_error(app_ui::i18n::tr(&d.relay_error).into());
+    st.set_lan(d.lan);
     app_ui::devices_glue::show_rows(w, &d.rows, unix);
+    app_ui::devices_glue::show_cloud(w, &d.cloud, unix);
     let (head, detail) = d.link_text();
     st.set_client_head(head.into());
     st.set_client_detail(detail.into());

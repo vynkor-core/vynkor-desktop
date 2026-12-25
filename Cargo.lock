@@ -271,6 +271,7 @@ dependencies = [
  "chrono",
  "clap",
  "cpal",
+ "i-slint-core",
  "png",
  "qrcode",
  "serde",

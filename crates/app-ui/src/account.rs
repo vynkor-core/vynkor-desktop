@@ -51,6 +51,15 @@ pub struct AccountView {
     pub hosted_running: bool,
 }
 
+/// the hosted server's state in words
+pub fn server_state(server: &Value) -> String {
+    match server["state"].as_str() {
+        Some("running") => tr("Running"),
+        Some("stopped") => tr("Stopped"),
+        _ => tr("Status unknown"),
+    }
+}
+
 /// fewer answers left than this: the card warns
 pub const LOW_ANSWERS: i64 = 25;
 
@@ -343,9 +352,7 @@ impl AccountModel {
         let included = &hosting["included"];
         let hosted_running = hosted["state"] == "running";
         let hosted_status = match hosted["state"].as_str() {
-            Some("running") => tr("Running"),
-            Some("stopped") => tr("Stopped"),
-            Some(_) => tr("Status unknown"),
+            Some(_) => server_state(hosted),
             None if included.is_object() => tr("Ready to create"),
             None if hosting.is_object() => tr("Your plan does not include a server"),
             None => String::new(),

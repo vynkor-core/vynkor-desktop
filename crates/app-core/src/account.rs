@@ -416,14 +416,33 @@ impl Account {
 
     /// the server's usage by day and the latest requests
     pub async fn usage(&self, days: u32, tz: i32) -> Result<Value, String> {
+        let query = [
+            ("days", days.clamp(1, 90).to_string()),
+            ("tz", tz.to_string()),
+        ];
+        self.read("/api/usage", &query).await
+    }
+
+    /// the user's cloud server and the devices signed in to the account; nothing
+    /// when signed out
+    pub async fn cloud(&self) -> Result<Value, String> {
+        if self.saved().is_none() {
+            return Ok(json!({ "devices": [], "server": null }));
+        }
+        let (devices, me) = tokio::try_join!(
+            self.read("/api/account/devices", &[]),
+            self.read("/api/me", &[])
+        )?;
+        Ok(json!({ "devices": devices["devices"], "server": me["hosting"]["server"] }))
+    }
+
+    /// a page of the server's API for the signed-in account
+    async fn read(&self, path: &str, query: &[(&str, String)]) -> Result<Value, String> {
         let s = self.saved().ok_or("Sign in first")?;
         let r = self
             .http
-            .get(format!("{}/api/usage", s.server))
-            .query(&[
-                ("days", days.clamp(1, 90).to_string()),
-                ("tz", tz.to_string()),
-            ])
+            .get(format!("{}{path}", s.server))
+            .query(query)
             .bearer_auth(&s.token)
             .send()
             .await
@@ -531,12 +550,17 @@ mod tests {
                     if h["authorization"] == "Bearer vc_SECRET" {
                         (
                             axum::http::StatusCode::OK,
-                            Json(json!({"credits": 900, "plan": "trial"})),
+                            Json(json!({"credits": 900, "plan": "trial",
+                                "hosting": {"server": {"state": "running"}}})),
                         )
                     } else {
                         (axum::http::StatusCode::UNAUTHORIZED, Json(json!({})))
                     }
                 }),
+            )
+            .route(
+                "/api/account/devices",
+                get(|| async { Json(json!({"devices": [{"name": "Phone"}], "email": "a@b.c"})) }),
             )
             .route(
                 "/api/usage",
@@ -604,6 +628,10 @@ mod tests {
         assert!(base_url.ends_with("/v1"));
         assert_eq!((key.as_str(), model.as_str()), ("vc_SECRET", MODEL));
 
+        let c = a.cloud().await.unwrap();
+        assert_eq!(c["devices"][0]["name"], "Phone");
+        assert_eq!(c["server"]["state"], "running");
+        assert!(c["email"].is_null(), "only what the screen needs");
         let u = a.usage(7, 300).await.unwrap();
         assert_eq!(
             (u["days"][0]["calls"].as_str(), u["tz"].as_str()),

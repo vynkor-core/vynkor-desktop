@@ -17,6 +17,8 @@ use crate::ui_events::{UiHub, WindowOpener};
 const UI_BINARY: &str = "vynkor-ui";
 /// a window younger than this may simply not have subscribed yet
 const STARTUP_GRACE: Duration = Duration::from_secs(5);
+/// a window that broke sooner than this would only break again
+const WORKED_FOR: Duration = Duration::from_secs(20);
 
 /// the override from the config, else `vynkor-ui` next to this executable
 pub fn locate_ui_binary(cfg_override: Option<&Path>) -> Option<PathBuf> {
@@ -73,6 +75,42 @@ impl UiProcess {
         }
     }
 
+    /// opens the window again when it broke in the middle of work; one the user closed
+    /// ends well and stays closed. True if it was opened
+    async fn revive(&self, hub: &UiHub, worked_for: Duration) -> bool {
+        {
+            let mut g = self.running.lock().await;
+            let Some(r) = g.as_mut() else { return false };
+            let status = match r.child.try_wait() {
+                Ok(Some(s)) if !s.success() => s,
+                _ => return false,
+            };
+            let long_enough = r.started.elapsed() >= worked_for;
+            *g = None;
+            if !long_enough {
+                warn!(%status, "the window broke right after its start");
+                return false;
+            }
+            warn!(%status, "the window broke, opening it again");
+        }
+        match self.open(hub).await {
+            Ok(()) => true,
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "cannot open the window again");
+                false
+            }
+        }
+    }
+
+    /// looks after the window for as long as the app runs
+    pub async fn keep(&self, hub: &UiHub) {
+        let mut every = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            every.tick().await;
+            self.revive(hub, WORKED_FOR).await;
+        }
+    }
+
     /// ends the window; true if one was live. Before the app replaces itself:
     /// a window left over reconnects too late to be found, and a second one opens
     pub async fn stop(&self) -> bool {
@@ -119,7 +157,12 @@ impl UiProcess {
             hub.publish(Event::Show);
             return Ok(());
         }
-        let child = Command::new(binary)
+        let mut command = Command::new(binary);
+        // where it broke, if it does
+        if std::env::var_os("RUST_BACKTRACE").is_none() {
+            command.env("RUST_BACKTRACE", "1");
+        }
+        let child = command
             .arg("--socket")
             .arg(&self.socket)
             .stdin(Stdio::null())
@@ -187,6 +230,29 @@ mod tests {
         ui.open(&hub).await.unwrap();
         assert_eq!(ui.pid().await, None, "nothing spawned");
         assert_eq!(rx.recv().await.unwrap(), Event::Show);
+    }
+
+    #[tokio::test]
+    async fn a_broken_window_comes_back_a_closed_one_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = UiHub::new();
+        let ended = |ui: UiProcess| async move {
+            ui.open(&UiHub::new()).await.unwrap();
+            while ui.pid().await.is_some() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            ui
+        };
+        let broken = ended(proc(script(dir.path(), "exit 101"))).await;
+        assert!(broken.revive(&hub, Duration::ZERO).await);
+        while broken.pid().await.is_some() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // right after its start: not in a circle
+        assert!(!broken.revive(&hub, Duration::from_secs(60)).await);
+        assert!(!broken.revive(&hub, Duration::ZERO).await);
+        let closed = ended(proc(script(dir.path(), "exit 0"))).await;
+        assert!(!closed.revive(&hub, Duration::ZERO).await);
     }
 
     #[tokio::test]

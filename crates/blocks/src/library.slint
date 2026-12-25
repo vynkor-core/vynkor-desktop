@@ -155,6 +155,8 @@ export component Big inherits Text {
     color: Card.ink;
     font-family: Look.font-display;
     font-size: Look.text-display;
+    // a figure or a time is never cut
+    min-width: self.text.character-count <= 8 ? self.preferred-width : 0px;
 }
 
 // a quiet inner surface for grouping inside the block

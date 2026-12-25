@@ -288,6 +288,9 @@ pub enum Request {
         #[serde(default)]
         tz: i32,
     },
+    /// the user's Vynkor Cloud server and the devices signed in to the account;
+    /// answered with `Cloud`
+    CloudDevices,
     /// point the assistant at Vynkor AI with this account; `wizard`: the setup
     /// wizard's AI step (its next step is the test)
     AccountUseAi {
@@ -495,6 +498,11 @@ pub enum Response {
     /// `{state, error}`; `state` is `off|connecting|online|failed`, or empty when
     /// a connector outside the app does this
     Relay {
+        data: serde_json::Value,
+    },
+    /// `{devices: [{id, name, online, current, last_used_at}], server}`; `server` is
+    /// `{state, size}`, null when there is none
+    Cloud {
         data: serde_json::Value,
     },
     /// the store catalog; each item is

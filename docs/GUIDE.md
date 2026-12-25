@@ -61,7 +61,8 @@ button turns into **Stop**: the turn ends as "Stopped" (needs the `agent` plugin
 
 ### Devices
 
-On a host the **Devices** screen lists the paired devices with their grants, changes grants
+Under **Vynkor Cloud** the **Devices** screen also shows your cloud server and the other devices
+signed in to your account. On a host it lists the paired devices with their grants, changes grants
 (presets guest/user/owner or single grants), revokes and removes them (both ask first), and
 pairs a new device: pick a name and a preset, scan the QR code (or **Copy link**). The QR is single use and disappears when the device pairs or the ticket expires
 (5 minutes). Devices are managed only on the host, the same way as `vyn device`; on a client

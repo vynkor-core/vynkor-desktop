@@ -15,7 +15,8 @@ device can be unlinked on the site.
 
 1. On a host, open **Devices** and pair a device.
 2. Choose the local network, or **Over the internet** to reach this computer from
-   any network through Vynkor Relay.
+   any network through Vynkor Relay. A kernel with `bind: 127.0.0.1` in its config is
+   not reachable from the local network, so only the internet way is offered.
 3. Set a name and the rights. Guest rights are enough to talk to the assistant.
 4. Create the QR code and scan it in the Vynkor app on the phone. It works once.
    While it is valid, anyone who has the link can get the chosen rights.

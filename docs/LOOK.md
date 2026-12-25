@@ -55,8 +55,8 @@ JSON object is skipped; while the app runs, the previous look stays.
 
 ## The free home screen
 
-The button beside the greeting starts moving things: drag one to move it, pull its corner to
-resize it, then «Done». «Cancel» or Escape leaves everything as it was, «Start over» goes back to
+The button beside the greeting starts moving things: drag one to move it, pull any side or
+corner to resize it, then «Done». «Fill the gaps» lets everything grow into the room around it. «Cancel» or Escape leaves everything as it was, «Start over» goes back to
 the two columns. Settings → Home → «Free» turns the layout on as well.
 
 The screen is a grid of 12×12 cells. `home.places` says who stands where:
@@ -69,9 +69,13 @@ The screen is a grid of 12×12 cells. `home.places` says who stands where:
 
 - Names: `hello` (the greeting and the status), `orb`, and the cards of `home.cards`; `link` has no
   place, the status says the same.
-- Nothing stands on anything else. Dropped on a taken place, a thing goes to the nearest free one;
-  a resized one stops at its neighbour. `look set` and the assistant get an error.
-- At least 2×2 cells, the orb 3×4. A card taller than its place scrolls.
+- Nothing stands on anything else. What is under a dragged or growing thing steps aside, smaller
+  if need be, and comes back when the thing moves on. `look set` and the assistant get an error.
+- At least 2×2 cells, the orb 3×4.
+- No card is cut. The lines of the grid give way: a row whose card needs more takes it from rows
+  with room to spare, as little as possible. When the rows have none, the neighbours step aside,
+  and only when there is no way at all a card scrolls. `home.places` stays as it was put.
+- A card with nothing to show now (no last answer yet) leaves its room to its neighbours.
 - A card without a place (a new widget) takes free room, smaller if need be. When there is none, it
   is not shown, and Settings → Home says so.
 - In a window under 760×480 the usual layout shows instead.
@@ -107,7 +111,7 @@ The app registers as the `desktop` plugin and declares these actions the agent c
 | `look_get` | none | the resolved look plus `mode` and `accent` |
 | `look_change` | `summary` (required), any of `preset`, `set` (key → value), `mode`, `accent` | checks everything, then writes `look.json` / `theme.json` |
 | `home_get` | none | the home screen as a text map of the grid, every place, the biggest free ones |
-| `home_arrange` | `places` (name → `[x, y, w, h]`), `summary`, `preview` | moves and resizes; the unnamed stay. With `preview` nothing changes, the reply is the map as it would be |
+| `home_arrange` | `places` (name → `[x, y, w, h]`), `tidy`, `summary`, `preview` | moves and resizes; the unnamed stay. `tidy` fills the holes. With `preview` nothing changes, the reply is the map as it would be |
 | `look_undo` | none | puts back the files as they were before the last change |
 
 Example `look_change`:

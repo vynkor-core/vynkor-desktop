@@ -6,8 +6,8 @@
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::devices::{grant_label, DeviceRow, GRANTS};
-use crate::ui::{AppWindow, DeviceItem, DevicesState};
+use crate::devices::{grant_label, CloudRow, DeviceRow, GRANTS};
+use crate::ui::{AppWindow, CloudItem, DeviceItem, DevicesState};
 
 pub fn show_rows(w: &AppWindow, rows: &[DeviceRow], unix: u64) {
     let st = w.global::<DevicesState>();
@@ -23,6 +23,29 @@ pub fn show_rows(w: &AppWindow, rows: &[DeviceRow], unix: u64) {
         let new = item(row, unix);
         if !same(&old, &new) {
             shown.set_row_data(i, new);
+        }
+    }
+}
+
+pub fn show_cloud(w: &AppWindow, rows: &[CloudRow], unix: u64) {
+    let st = w.global::<DevicesState>();
+    let new: Vec<CloudItem> = rows
+        .iter()
+        .map(|r| CloudItem {
+            name: r.name.as_str().into(),
+            server: r.server,
+            online: r.online,
+            state_text: r.state_text(unix).into(),
+        })
+        .collect();
+    let shown = st.get_cloud();
+    if shown.row_count() != new.len() {
+        st.set_cloud(ModelRc::new(VecModel::from(new)));
+        return;
+    }
+    for (i, item) in new.into_iter().enumerate() {
+        if shown.row_data(i).as_ref() != Some(&item) {
+            shown.set_row_data(i, item);
         }
     }
 }

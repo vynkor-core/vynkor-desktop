@@ -24,6 +24,8 @@ const USER: [&str; 3] = ["plugins.view", "plugins.logs", "plugins.control"];
 
 /// the device list is re-read this often while the screen is open
 pub const LIST_EVERY: Duration = Duration::from_secs(5);
+/// the cloud is asked over the internet, so less often
+pub const CLOUD_EVERY: Duration = Duration::from_secs(20);
 /// the ticket is asked about this often, only while its QR is on screen
 pub const POLL_EVERY: Duration = Duration::from_secs(2);
 
@@ -38,6 +40,62 @@ pub struct DeviceRow {
     pub online: Option<bool>,
     /// unix seconds, 0 when not seen since the kernel started
     pub last_seen: u64,
+}
+
+/// what the account has in Vynkor Cloud: its server, then its devices
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloudRow {
+    pub name: String,
+    /// the hosted server, not a device
+    pub server: bool,
+    pub online: bool,
+    /// the server's state in words
+    pub state: String,
+    /// unix seconds
+    pub last_seen: u64,
+}
+
+impl CloudRow {
+    pub fn state_text(&self, unix: u64) -> String {
+        use crate::i18n::{ago, tr, trf};
+        if self.online {
+            tr("Online")
+        } else if !self.state.is_empty() {
+            self.state.clone()
+        } else if self.last_seen > 0 {
+            let when = ago(unix.saturating_sub(self.last_seen));
+            trf("Offline, seen {}", &[&when])
+        } else {
+            tr("Offline")
+        }
+    }
+}
+
+/// `/api/account/devices` and the server; this computer is already on the screen
+fn cloud_rows(data: &serde_json::Value) -> Vec<CloudRow> {
+    let server = &data["server"];
+    let mut rows = Vec::new();
+    if server.is_object() {
+        rows.push(CloudRow {
+            name: crate::i18n::tr("Your server"),
+            server: true,
+            online: server["state"] == "running",
+            state: crate::account::server_state(server),
+            last_seen: 0,
+        });
+    }
+    let devices = data["devices"].as_array().into_iter().flatten();
+    rows.extend(devices.filter(|d| d["current"] != true).map(|d| CloudRow {
+        name: match d["name"].as_str().map(str::trim) {
+            Some(n) if !n.is_empty() => n.into(),
+            _ => crate::i18n::tr("Device without a name"),
+        },
+        server: false,
+        online: d["online"] == true,
+        state: String::new(),
+        last_seen: d["last_used_at"].as_u64().unwrap_or(0),
+    }));
+    rows
 }
 
 impl DeviceRow {
@@ -110,6 +168,10 @@ pub struct DevicesModel {
     /// Vynkor Relay: `off|connecting|online|failed`
     pub relay: String,
     pub relay_error: String,
+    /// phones in the local network can reach the kernel; not until it says so
+    pub lan: bool,
+    /// the Vynkor Cloud server and the devices of the account
+    pub cloud: Vec<CloudRow>,
     // client role
     pub host: String,
     pub health: String,
@@ -117,6 +179,7 @@ pub struct DevicesModel {
     refresh: bool,
     last_list: Option<Instant>,
     last_poll: Option<Instant>,
+    last_cloud: Option<Instant>,
 }
 
 impl DevicesModel {
@@ -163,6 +226,10 @@ impl DevicesModel {
             Response::Relay { data } => {
                 let s = |k: &str| data[k].as_str().unwrap_or_default().to_string();
                 (self.relay, self.relay_error) = (s("state"), s("error"));
+                self.lan = data["lan"] == true;
+            }
+            Response::Cloud { data } => {
+                self.cloud = cloud_rows(&data);
             }
             Response::Pairing {
                 ticket_id,
@@ -256,6 +323,13 @@ impl DevicesModel {
             self.last_list = Some(now);
             out.push(Request::DeviceList);
             out.push(Request::RelayGet);
+        }
+        let stale = self
+            .last_cloud
+            .is_none_or(|at| now.duration_since(at) >= CLOUD_EVERY);
+        if stale {
+            self.last_cloud = Some(now);
+            out.push(Request::CloudDevices);
         }
         if self.dialog {
             let due = self
@@ -644,5 +718,38 @@ mod tests {
             message: "revoked d".into(),
         });
         assert!(m.error.is_empty());
+    }
+
+    #[test]
+    fn the_cloud_shows_the_server_and_the_other_devices() {
+        let mut m = DevicesModel::default();
+        m.apply_response(Response::Cloud {
+            data: serde_json::json!({
+                "server": {"state": "stopped"},
+                "devices": [
+                    {"name": "This laptop", "current": true, "online": true},
+                    {"name": "Phone", "current": false, "online": true, "last_used_at": 5},
+                    {"name": " ", "online": false, "last_used_at": null},
+                ]
+            }),
+        });
+        let seen: Vec<_> = m
+            .cloud
+            .iter()
+            .map(|r| (r.name.as_str(), r.server, r.state_text(100)))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("Your server", true, "Stopped".to_string()),
+                ("Phone", false, "Online".to_string()),
+                ("Device without a name", false, "Offline".to_string()),
+            ]
+        );
+        // signed out: nothing
+        m.apply_response(Response::Cloud {
+            data: serde_json::json!({"devices": [], "server": null}),
+        });
+        assert!(m.cloud.is_empty());
     }
 }

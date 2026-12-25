@@ -259,9 +259,77 @@ component ThisDevice inherits Rectangle {
     }
 }
 
+// something of the account's in Vynkor Cloud
+export struct CloudItem {
+    name: string,
+    server: bool,
+    online: bool,
+    state-text: string,
+}
+
+component CloudRow inherits Rectangle {
+    in property <CloudItem> d;
+    border-radius: Look.r-card;
+    background: Theme.surface-container-low;
+    height: box.preferred-height;
+    box := HorizontalLayout {
+        padding: 14px;
+        padding-left: 20px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 14px;
+                background: root.d.online ? Theme.secondary-container : Theme.surface-container-highest;
+                Image {
+                    source: root.d.server ? @image-url("icons/cloud.svg") : @image-url("icons/devices.svg");
+                    width: 22px;
+                    height: 22px;
+                    colorize: root.d.online ? Theme.on-secondary-container : Theme.on-surface-variant;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.d.name;
+                color: Theme.on-surface;
+                font-size: Look.text-body;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.d.server ? @tr("Works in the cloud, also when this computer is off") : @tr("Signed in to your account");
+                color: Theme.on-surface-variant;
+                font-size: Look.text-small;
+                overflow: elide;
+            }
+        }
+        Text {
+            text: root.d.state-text;
+            color: root.d.online ? Theme.primary : Theme.on-surface-variant;
+            font-size: Look.text-small;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        if root.d.server: VerticalLayout {
+            alignment: center;
+            Btn { text: @tr("Open"); clicked => { AccountState.open-site("server"); } }
+        }
+    }
+}
+
 export global DevicesState {
     in property <bool> is-host: true;
     in property <[DeviceItem]> rows;
+    // Vynkor Cloud: the server and the other devices of the account
+    in property <[CloudItem]> cloud;
+    // a phone in the local network can reach the kernel
+    in property <bool> lan: true;
     in property <string> unreadable;
     in property <string> error;
     // Vynkor Relay: off, connecting, online or failed; empty: not this app's to show
@@ -351,7 +419,9 @@ export component DevicesScreen inherits Rectangle {
     property <string> confirm-name;
     property <string> new-preset: "user";
     property <string> new-name;
-    property <bool> use-relay: false;
+    property <bool> pick-relay: false;
+    // the kernel may listen only to this computer: then there is one way
+    property <bool> use-relay: root.pick-relay || !DevicesState.lan;
     callback open-account();
 
     function pick-preset(p: string) {
@@ -460,7 +530,7 @@ export component DevicesScreen inherits Rectangle {
                     clicked => { root.open-account(); }
                 }
             }
-            if DevicesState.rows.length > 0: VerticalLayout {
+            if DevicesState.rows.length > 0 || DevicesState.cloud.length > 0: VerticalLayout {
                 alignment: center;
                 Btn {
                     text: @tr("Pair a device");
@@ -488,7 +558,7 @@ export component DevicesScreen inherits Rectangle {
             title: @tr("Some devices can't be shown");
             text: DevicesState.unreadable;
         }
-        if DevicesState.rows.length == 0: VerticalLayout {
+        if DevicesState.rows.length == 0 && DevicesState.cloud.length == 0: VerticalLayout {
             vertical-stretch: 1;
             alignment: center;
             spacing: 14px;
@@ -522,8 +592,11 @@ export component DevicesScreen inherits Rectangle {
                 }
             }
         }
-        if DevicesState.rows.length > 0: Scroller {
+        if DevicesState.rows.length > 0 || DevicesState.cloud.length > 0: Scroller {
             spacing: 12px;
+            if DevicesState.rows.length == 0: Hint {
+                text: @tr("No phone is paired with this computer yet.");
+            }
             for d in DevicesState.rows: DeviceRow {
                 d: d;
                 permissions => {
@@ -550,6 +623,14 @@ export component DevicesScreen inherits Rectangle {
                     root.confirm-open = true;
                 }
             }
+            if DevicesState.cloud.length > 0: Text {
+                text: "Vynkor Cloud";
+                color: Theme.on-surface;
+                font-family: Look.font-display;
+                font-weight: 500;
+                font-size: Look.text-heading;
+            }
+            for c in DevicesState.cloud: CloudRow { d: c; }
         }
     }
 
@@ -626,13 +707,16 @@ export component DevicesScreen inherits Rectangle {
         height: root.height;
         title: DevicesState.pair-stage == 1 ? @tr("Scan with your phone") : @tr("Pair a device");
         dismissed => { DevicesState.pair-close(); }
+        // a new device, a new name. Without any assignment Slint 1.19 takes the text for a
+        // constant and falls over when the field changes it
+        init => { root.new-name = ""; }
         if DevicesState.pair-stage == 0: VerticalLayout {
             spacing: 10px;
-            HorizontalLayout {
+            if DevicesState.lan: HorizontalLayout {
                 spacing: 8px;
                 alignment: start;
-                Pill { text: @tr("Local network"); selected: !root.use-relay; clicked => { if (!DevicesState.pair-busy) { root.use-relay = false; } } }
-                Pill { text: @tr("Over the internet"); selected: root.use-relay; clicked => { if (!DevicesState.pair-busy) { root.use-relay = true; } } }
+                Pill { text: @tr("Local network"); selected: !root.use-relay; clicked => { if (!DevicesState.pair-busy) { root.pick-relay = false; } } }
+                Pill { text: @tr("Over the internet"); selected: root.use-relay; clicked => { if (!DevicesState.pair-busy) { root.pick-relay = true; } } }
             }
             Hint {
                 wrap: word-wrap;
