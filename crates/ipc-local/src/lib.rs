@@ -219,6 +219,15 @@ pub enum Request {
         id: String,
         action: String,
     },
+    /// the settings a plugin on this computer offers; no secrets
+    PluginSettingsGet {
+        id: String,
+    },
+    /// `values` is `{KEY: text}`, an empty text clears; the plugin starts again with them
+    PluginSettingsSet {
+        id: String,
+        values: serde_json::Value,
+    },
     /// what the settings screen shows; no secrets
     SettingsGet,
     /// `patch` holds any of `role`, `hotkey` (applies at once), `voice`, `onboarding`;
@@ -472,6 +481,11 @@ pub enum Response {
     },
     Lines {
         lines: Vec<String>,
+    },
+    /// `{fields: [{key, kind, title, description, required, set, value, default,
+    /// options}]}`; `kind` is `text|integer|number|bool|choice|secret`, a secret has no value
+    PluginSettings {
+        data: serde_json::Value,
     },
     /// the settings, as `{role, hotkey, voice, onboarding, first_run, versions}`
     Settings {

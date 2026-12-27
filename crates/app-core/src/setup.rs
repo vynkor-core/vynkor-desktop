@@ -351,6 +351,8 @@ impl Setup {
             Request::AccessGet | Request::AccessSet { .. } | Request::AccessReset => {
                 self.access(req).unwrap_or_else(err)
             }
+            Request::PluginSettingsGet { id } => self.plugin_settings(id),
+            Request::PluginSettingsSet { id, values } => self.plugin_settings_set(id, values),
             Request::SettingsGet => self.settings_get(),
             Request::SettingsSet { patch } => self.settings_set(patch),
             Request::Restart => self.request_restart(),
@@ -457,6 +459,32 @@ impl Setup {
                 }
                 Response::Ok { message }
             }
+            Err(e) => err(e),
+        }
+    }
+
+    fn plugin_settings(&self, id: &str) -> Response {
+        self.current()
+            .map_err(|e| format!("{e:#}"))
+            .and_then(|cfg| crate::plugin_settings::get(&cfg, id))
+            .map_or_else(err, |data| Response::PluginSettings { data })
+    }
+
+    fn plugin_settings_set(&self, id: &str, values: &serde_json::Value) -> Response {
+        let _w = self.writing();
+        let changed = self
+            .current()
+            .map_err(|e| format!("{e:#}"))
+            .and_then(|cfg| crate::plugin_settings::set(&cfg, id, values));
+        match changed {
+            Ok(changed) => Response::Ok {
+                // the reload restarts a plugin whose definition changed
+                message: if !changed || self.reload_plugins() {
+                    "saved".into()
+                } else {
+                    "restart required".into()
+                },
+            },
             Err(e) => err(e),
         }
     }

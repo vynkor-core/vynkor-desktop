@@ -712,6 +712,8 @@ export component Field inherits Rectangle {
     in property <string> placeholder-text;
     in property <InputType> input-type: InputType.text;
     in property <bool> enabled: true;
+    // what a screen reader says
+    in property <string> label;
     out property <bool> has-focus: input.has-focus;
     callback accepted(string);
     callback edited(string);
@@ -731,6 +733,7 @@ export component Field inherits Rectangle {
             y: (parent.height - self.height) / 2;
             text <=> root.text;
             input-type: root.input-type;
+            accessible-label: root.label != "" ? root.label : root.placeholder-text;
             enabled: root.enabled;
             single-line: true;
             vertical-alignment: center;
@@ -797,6 +800,60 @@ export component Reveal inherits Rectangle {
         y: root.shown ? 0 : root.rise;
         animate y { duration: Look.anim * 1.4; easing: cubic-bezier(0.2, 0, 0, 1); }
         @children
+    }
+}
+
+// where a list will be: grey tiles that breathe while it loads, still when animations are off
+export component Waiting inherits Rectangle {
+    in property <int> count: 6;
+    in property <length> tile-h: 70px;
+    in property <length> two-from: 660px;
+    // what a screen reader says
+    in property <string> label;
+    property <int> cols: self.width >= root.two-from ? 2 : 1;
+    property <length> gap: 8px;
+    property <length> tile-w: (self.width - (self.cols - 1) * self.gap) / self.cols;
+    property <bool> dim;
+    height: ceil(root.count / root.cols) * (root.tile-h + root.gap) - root.gap;
+    accessible-role: text;
+    accessible-label: root.label;
+    opacity: root.dim ? 0.45 : 1;
+    animate opacity { duration: Look.anim * 5; easing: ease-in-out; }
+    Timer {
+        interval: 900ms;
+        running: Look.anim > 0ms;
+        triggered => { root.dim = !root.dim; }
+    }
+    for i in root.count: Rectangle {
+        x: mod(i, root.cols) * (root.tile-w + root.gap);
+        y: floor(i / root.cols) * (root.tile-h + root.gap);
+        width: root.tile-w;
+        height: root.tile-h;
+        border-radius: Look.r-tile + 4px;
+        background: Theme.surface-container-low;
+        Rectangle {
+            x: 14px;
+            width: 44px;
+            height: 44px;
+            border-radius: 14px;
+            background: Theme.surface-container-high;
+        }
+        Rectangle {
+            x: 72px;
+            y: parent.height / 2 - 14px;
+            width: (parent.width - 72px) * 0.4;
+            height: 10px;
+            border-radius: 5px;
+            background: Theme.surface-container-high;
+        }
+        Rectangle {
+            x: 72px;
+            y: parent.height / 2 + 5px;
+            width: (parent.width - 72px) * 0.7;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.surface-container-high;
+        }
     }
 }
 

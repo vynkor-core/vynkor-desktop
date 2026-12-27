@@ -19,6 +19,7 @@ pub mod kernel;
 pub mod local_settings;
 pub mod look_actions;
 pub mod look_cmd;
+mod plugin_settings;
 pub mod plugins_api;
 pub mod ptt;
 pub mod relay;

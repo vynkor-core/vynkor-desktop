@@ -583,6 +583,8 @@ async fn handle(
         },
         Ok(
             req @ (Request::SettingsGet
+            | Request::PluginSettingsGet { .. }
+            | Request::PluginSettingsSet { .. }
             | Request::SettingsSet { .. }
             | Request::Join { .. }
             | Request::AiProbe { .. }
@@ -843,6 +845,7 @@ pub fn render(r: &Response) -> (String, bool) {
             true,
         ),
         Response::Lines { lines } => (printable(&lines.join("\n")), false),
+        Response::PluginSettings { data } => (printable(&data.to_string()), false),
         Response::Error { message } => (printable(message), true),
     }
 }

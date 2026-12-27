@@ -2,7 +2,7 @@ import { PluginIcon, PluginPage, GroupTitle, DetailSection, DetailText, Fact, Pe
 import { Theme } from "theme.slint";
 import { Look } from "look.slint";
 import { WidgetShelf } from "blocks.slint";
-import { Btn, Hint, IconBtn, Notice, ScreenHeader, Scrim, Scroller, SearchField, Segments } from "widgets.slint";
+import { Btn, Hint, IconBtn, Notice, ScreenHeader, Scrim, Scroller, SearchField, Segments, Waiting } from "widgets.slint";
 
 export struct StoreItemData {
     slug: string,
@@ -275,12 +275,29 @@ component SetCard inherits Rectangle {
         padding-right: 14px;
         padding-bottom: 12px;
         spacing: 3px;
-        Text {
-            text: root.set.title;
-            font-size: Look.text-body + 1px;
-            font-weight: 600;
-            color: Theme.on-surface;
-            overflow: elide;
+        HorizontalLayout {
+            spacing: 10px;
+            Image {
+                source: root.set.id == "organizer" ? @image-url("icons/calendar_month.svg")
+                    : root.set.id == "online" ? @image-url("icons/language.svg")
+                    : root.set.id == "computer" ? @image-url("icons/computer.svg")
+                    : root.set.id == "home" ? @image-url("icons/lightbulb.svg")
+                    : root.set.id == "developer" ? @image-url("icons/code.svg")
+                    : @image-url("icons/extension.svg");
+                width: 22px;
+                height: 22px;
+                y: (parent.height - self.height) / 2;
+                colorize: Theme.primary;
+            }
+            Text {
+                text: root.set.title;
+                font-size: Look.text-body + 1px;
+                font-weight: 600;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
         }
         Text {
             text: root.set.contents;
@@ -610,11 +627,19 @@ export component StoreScreen inherits Rectangle {
             act => { StoreState.refresh(); }
         }
         if StoreState.notice != "" && StoreState.view != 3 && !StoreState.restart-needed: Hint { text: StoreState.notice; }
-        if StoreState.phase != 1 && StoreState.view != 3: VerticalLayout {
+        if StoreState.phase == 0 && StoreState.view != 3: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: start;
+            Waiting {
+                label: @tr("Loading the store…");
+                tile-h: 120px;
+            }
+        }
+        if StoreState.phase > 1 && StoreState.view != 3: VerticalLayout {
             vertical-stretch: 1;
             alignment: center;
             Hint {
-                text: StoreState.phase == 0 ? @tr("Loading the store…") : StoreState.error == "" ? @tr("The store could not be loaded.") : "";
+                text: StoreState.error == "" ? @tr("The store could not be loaded.") : "";
                 horizontal-alignment: center;
             }
         }

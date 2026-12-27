@@ -42,6 +42,9 @@ struct Args {
     /// show a sample plugin detail on screen 2 or 3
     #[arg(long)]
     plugin_detail: bool,
+    /// with `--plugin-detail` on screen 2: the plugin has settings
+    #[arg(long)]
+    plugin_form: bool,
     #[arg(long)]
     approval: bool,
     /// store: 0 the catalog, 1 installed, 2 updates
@@ -270,6 +273,29 @@ fn sample_store(w: &AppWindow, empty: bool, view: i32) {
     st.set_view(view);
     st.set_phase(1);
     st.set_base_missing(if empty { 7 } else { 0 });
+}
+
+/// the settings of the email plugin, half filled in
+fn sample_plugin_form(w: &AppWindow) {
+    use app_ui::plugin_form::{rows, Form};
+    let setting = |key: &str, kind: &str, value: &str| serde_json::json!({"key": key, "kind": kind, "value": value});
+    let mut fields = vec![
+        serde_json::json!({"key": "EMAIL_SECRET", "kind": "secret", "required": true}),
+        serde_json::json!({"key": "WORK_PASSWORD", "kind": "secret", "set": true}),
+        setting("EMAIL_PLUGIN_DEFAULT_ACCOUNT", "text", "anna@example.com"),
+        setting("EMAIL_PLUGIN_DEFAULT_IMAP_HOST", "text", "imap.example.com"),
+        setting("EMAIL_PLUGIN_DEFAULT_IMAP_PORT", "integer", ""),
+        setting("CALENDAR_PLUGIN_NOTIFY", "bool", "true"),
+        setting("SEARCH_PLUGIN_PROVIDER", "choice", ""),
+        setting("EMAIL_PLUGIN_TIMEOUT_MS", "integer", ""),
+    ];
+    fields[6]["options"] = serde_json::json!(["brave", "tavily", "searxng"]);
+    let form = Form::parse("email", &serde_json::json!({ "fields": fields }));
+    let (fields, more) = rows(&form);
+    let g = w.global::<PluginForm>();
+    g.set_fields(ModelRc::from(fields));
+    g.set_more(ModelRc::from(more));
+    g.set_incomplete(form.incomplete());
 }
 
 fn sample_plugins(w: &AppWindow) {
@@ -1065,6 +1091,9 @@ fn main() -> Result<()> {
         w.set_plugin_facts(list(facts.iter().map(|(l, v)| fact(l, v)).collect()));
         w.set_plugin_logs_text("12:03:12  Registered notes\n12:05:01  Notes index loaded".into());
         w.set_plugin_logs_open(true);
+    }
+    if a.plugin_form {
+        sample_plugin_form(&w);
     }
     if a.plugin_detail && a.screen == "3" {
         let store = w.global::<StoreState>();

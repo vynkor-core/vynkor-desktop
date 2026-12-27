@@ -2460,3 +2460,231 @@ msgstr "Контейнеры: состояние, журналы, запуск �
 
 msgid "Connects tools of outside MCP servers"
 msgstr "Подключает инструменты внешних серверов MCP"
+
+msgid "Saving…"
+msgstr "Сохраняю…"
+
+msgid "Needed"
+msgstr "Нужно заполнить"
+
+msgid "More settings"
+msgstr "Ещё настройки"
+
+msgid "Fewer settings"
+msgstr "Меньше настроек"
+
+msgid "It can't work until you fill in what is needed."
+msgstr "Не заработает, пока не заполните нужное."
+
+msgid "Will be removed when you save"
+msgstr "Удалится при сохранении"
+
+msgid "Saved. Type to replace it"
+msgstr "Сохранено. Введите новое, чтобы заменить"
+
+msgid "Saved. Restart Vynkor to use it"
+msgstr "Сохранено. Перезапустите Vynkor, чтобы применить"
+
+msgid "Saved"
+msgstr "Сохранено"
+
+msgid "at least {}"
+msgstr "не меньше {}"
+
+msgid "at most {}"
+msgstr "не больше {}"
+
+msgid "must be a whole number"
+msgstr "нужно целое число"
+
+msgid "must be a number"
+msgstr "нужно число"
+
+msgid "must start with https://"
+msgstr "должно начинаться с https://"
+
+msgid "must be one line"
+msgstr "должно быть в одну строку"
+
+msgid "Your address"
+msgstr "Ваш адрес"
+
+msgid "Incoming mail server (IMAP)"
+msgstr "Сервер входящей почты (IMAP)"
+
+msgid "For example imap.gmail.com"
+msgstr "Например, imap.gmail.com"
+
+msgid "Incoming port"
+msgstr "Порт входящей почты"
+
+msgid "Usually 993"
+msgstr "Обычно 993"
+
+msgid "Outgoing mail server (SMTP)"
+msgstr "Сервер исходящей почты (SMTP)"
+
+msgid "For example smtp.gmail.com"
+msgstr "Например, smtp.gmail.com"
+
+msgid "Outgoing port"
+msgstr "Порт исходящей почты"
+
+msgid "Usually 465 or 587"
+msgstr "Обычно 465 или 587"
+
+msgid "Search service"
+msgstr "Поисковый сервис"
+
+msgid "Brave and Tavily need a key, SearXNG needs an address"
+msgstr "Brave и Tavily нужен ключ, SearXNG нужен адрес"
+
+msgid "SearXNG address"
+msgstr "Адрес SearXNG"
+
+msgid "Home latitude"
+msgstr "Широта дома"
+
+msgid "For example 41.31. Used when you name no place"
+msgstr "Например, 41.31. Берётся, если место не названо"
+
+msgid "Home longitude"
+msgstr "Долгота дома"
+
+msgid "For example 69.28"
+msgstr "Например, 69.28"
+
+msgid "Time zone"
+msgstr "Часовой пояс"
+
+msgid "For example Asia/Tashkent. Empty: the computer's own"
+msgstr "Например, Asia/Tashkent. Пусто: как на компьютере"
+
+msgid "How long to ring, seconds"
+msgstr "Сколько звонить, секунд"
+
+msgid "Remind about events"
+msgstr "Напоминать о событиях"
+
+msgid "Google Calendar"
+msgstr "Google Календарь"
+
+msgid "May change Google Calendar"
+msgstr "Можно менять Google Календарь"
+
+msgid "Bot token"
+msgstr "Токен бота"
+
+msgid "@BotFather in Telegram gives one"
+msgstr "Его даёт @BotFather в Telegram"
+
+msgid "Who may write to the bot"
+msgstr "Кому можно писать боту"
+
+msgid "Chat numbers separated by commas"
+msgstr "Номера чатов через запятую"
+
+msgid "Answer with voice"
+msgstr "Отвечать голосом"
+
+msgid "API ID"
+msgstr "API ID"
+
+msgid "From my.telegram.org"
+msgstr "С сайта my.telegram.org"
+
+msgid "API hash"
+msgstr "API hash"
+
+msgid "Broker address"
+msgstr "Адрес брокера"
+
+msgid "Broker port"
+msgstr "Порт брокера"
+
+msgid "Usually 1883, with TLS 8883"
+msgstr "Обычно 1883, с TLS 8883"
+
+msgid "Encrypted connection (TLS)"
+msgstr "Шифрованное соединение (TLS)"
+
+msgid "User name"
+msgstr "Имя пользователя"
+
+msgid "Password"
+msgstr "Пароль"
+
+msgid "ntfy token"
+msgstr "Токен ntfy"
+
+msgid "Gotify token"
+msgstr "Токен Gotify"
+
+msgid "Where to keep the copy"
+msgstr "Где хранить копию"
+
+msgid "Address"
+msgstr "Адрес"
+
+msgid "S3 bucket"
+msgstr "Бакет S3"
+
+msgid "S3 key ID"
+msgstr "ID ключа S3"
+
+msgid "S3 secret key"
+msgstr "Секретный ключ S3"
+
+msgid "Encryption key"
+msgstr "Ключ шифрования"
+
+msgid "Keep a copy: without it the cloud copy can't be opened"
+msgstr "Сохраните его отдельно: без него копию в облаке не открыть"
+
+msgid "Folders it may open"
+msgstr "Какие папки можно открывать"
+
+msgid "Full paths separated by commas. Empty: none"
+msgstr "Полные пути через запятую. Пусто: никакие"
+
+msgid "Folders to look through"
+msgstr "Какие папки просматривать"
+
+msgid "Full paths separated by commas"
+msgstr "Полные пути через запятую"
+
+msgid "What to copy"
+msgstr "Что копировать"
+
+msgid "Where to put the copies"
+msgstr "Куда складывать копии"
+
+msgid "How many copies to keep"
+msgstr "Сколько копий хранить"
+
+msgid "Copy every, hours"
+msgstr "Копировать каждые, часов"
+
+msgid "Folder for screenshots"
+msgstr "Папка для снимков экрана"
+
+msgid "Sites plugins may reach"
+msgstr "К каким сайтам можно плагинам"
+
+msgid "Addresses separated by commas. Others are blocked"
+msgstr "Адреса через запятую. Остальные закрыты"
+
+msgid "Mailbox password"
+msgstr "Пароль от почты"
+
+msgid "Gmail, Yandex and Mail.ru want an app password, not the usual one"
+msgstr "Gmail, Яндексу и Mail.ru нужен пароль приложения, а не обычный"
+
+msgid "GitHub token"
+msgstr "Токен GitHub"
+
+msgid "Create one on GitHub: Settings, Developer settings"
+msgstr "Создаётся на GitHub: Settings, Developer settings"
+
+msgid "Service key"
+msgstr "Ключ сервиса"
