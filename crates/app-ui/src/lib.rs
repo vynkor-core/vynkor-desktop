@@ -20,6 +20,7 @@ pub mod model;
 pub mod onboarding;
 pub mod palette;
 pub mod plugins;
+pub mod sets;
 pub mod settings;
 pub mod sound;
 pub mod store;

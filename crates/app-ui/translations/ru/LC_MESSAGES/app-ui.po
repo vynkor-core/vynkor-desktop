@@ -2394,3 +2394,69 @@ msgstr "Стамбул"
 
 msgid "Dubai"
 msgstr "Дубай"
+
+msgid "Organizer"
+msgstr "Органайзер"
+
+msgid "Internet"
+msgstr "Интернет"
+
+msgid "Smart home"
+msgstr "Умный дом"
+
+msgid "For developers"
+msgstr "Для разработчика"
+
+msgid "Ready sets"
+msgstr "Готовые наборы"
+
+msgid "Install set"
+msgstr "Поставить набор"
+
+msgid "Install the rest"
+msgstr "Поставить остальное"
+
+msgid "All installed"
+msgstr "Всё установлено"
+
+msgid "{} of {}"
+msgstr "{} из {}"
+
+msgid "Plugins installed: {}"
+msgstr "Установлено плагинов: {}"
+
+msgid "Timers (plugin name)"
+msgstr "Таймеры"
+
+msgid "Maps (plugin name)"
+msgstr "Карты"
+
+msgid "Money (plugin name)"
+msgstr "Деньги"
+
+msgid "Snapshots (plugin name)"
+msgstr "Снимки данных"
+
+msgid "Timers and alarms that ring on time"
+msgstr "Таймеры и будильники, которые звонят вовремя"
+
+msgid "Places, driving routes and what is nearby"
+msgstr "Места, маршруты на машине и что есть рядом"
+
+msgid "Spending, budgets and exchange rates"
+msgstr "Расходы, бюджеты и курсы валют"
+
+msgid "Finds videos and reads what is said in them"
+msgstr "Находит видео и читает, что в них говорят"
+
+msgid "Reads, joins and splits PDF files"
+msgstr "Читает, соединяет и делит PDF"
+
+msgid "Copies the assistant's data on a schedule"
+msgstr "Копирует данные ассистента по расписанию"
+
+msgid "Containers: state, logs, start and stop"
+msgstr "Контейнеры: состояние, журналы, запуск и остановка"
+
+msgid "Connects tools of outside MCP servers"
+msgstr "Подключает инструменты внешних серверов MCP"

@@ -252,6 +252,21 @@ fn sample_store(w: &AppWindow, empty: bool, view: i32) {
         items: list(items),
     });
     st.set_sections(list(sections.collect()));
+    let sets = app_ui::sets::ALL.iter().enumerate().map(|(n, set)| {
+        let names = set
+            .plugins
+            .iter()
+            .map(|slug| store::plugin_copy(slug, slug, "").0);
+        StoreSet {
+            id: set.id.into(),
+            title: app_ui::sets::title(set.id).into(),
+            contents: names.collect::<Vec<_>>().join(", ").into(),
+            have: [0, 2, 4, 0, 0][n],
+            total: set.plugins.len() as i32,
+            busy: n == 3,
+        }
+    });
+    st.set_sets(list(sets.collect()));
     st.set_view(view);
     st.set_phase(1);
     st.set_base_missing(if empty { 7 } else { 0 });

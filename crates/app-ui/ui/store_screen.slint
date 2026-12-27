@@ -35,7 +35,20 @@ export struct StoreGroup {
     count: int,
 }
 
+// plugins that go together, installed with one button
+export struct StoreSet {
+    id: string,
+    title: string,
+    // the names of its plugins
+    contents: string,
+    have: int,
+    total: int,
+    busy: bool,
+}
+
 export global StoreState {
+    in property <[StoreSet]> sets;
+    callback press-set(string);
     in property <string> scenario-hint;
     in property <[StoreSectionData]> sections;
     in property <StoreItemData> detail;
@@ -247,6 +260,72 @@ component StoreGrid inherits Rectangle {
         item: item;
         open => { StoreState.select(item.slug); }
         press => { StoreState.press(item.slug); }
+    }
+}
+
+component SetCard inherits Rectangle {
+    in property <StoreSet> set;
+    border-radius: Look.r-card;
+    background: Theme.surface-container-low;
+    accessible-role: groupbox;
+    accessible-label: root.set.title;
+    accessible-description: root.set.contents;
+    VerticalLayout {
+        padding: 16px;
+        padding-right: 14px;
+        padding-bottom: 12px;
+        spacing: 3px;
+        Text {
+            text: root.set.title;
+            font-size: Look.text-body + 1px;
+            font-weight: 600;
+            color: Theme.on-surface;
+            overflow: elide;
+        }
+        Text {
+            text: root.set.contents;
+            font-size: Look.text-small;
+            color: Theme.on-surface-variant;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            height: 36px;
+            spacing: 8px;
+            Text {
+                text: root.set.busy ? @tr("Working…")
+                    : root.set.have == root.set.total ? @tr("All installed")
+                    : @tr("{} of {}", root.set.have, root.set.total);
+                font-size: Look.text-caption;
+                color: Theme.on-surface-variant;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            if !root.set.busy && root.set.have < root.set.total: Btn {
+                height: 36px;
+                text: root.set.have == 0 ? @tr("Install set") : @tr("Install the rest");
+                tonal: true;
+                enabled: !StoreState.working && StoreState.updating == 0;
+                clicked => { StoreState.press-set(root.set.id); }
+            }
+        }
+    }
+}
+
+component SetGrid inherits Rectangle {
+    property <length> gap: 12px;
+    property <int> cols: self.width >= 860px ? 3 : self.width >= 520px ? 2 : 1;
+    property <length> card-w: (self.width - (self.cols - 1) * self.gap) / self.cols;
+    property <length> card-h: (Look.text-body + 1px) * 1.3 + Look.text-small * 2.75 + 72px;
+    height: ceil(StoreState.sets.length / root.cols) * (root.card-h + root.gap) - root.gap;
+    for set[i] in StoreState.sets: SetCard {
+        x: mod(i, root.cols) * (root.card-w + root.gap);
+        y: floor(i / root.cols) * (root.card-h + root.gap);
+        width: root.card-w;
+        height: root.card-h;
+        set: set;
     }
 }
 
@@ -544,6 +623,11 @@ export component StoreScreen inherits Rectangle {
         }
         if StoreState.phase == 1 && StoreState.view != 3: Scroller {
             if StoreState.base-missing > 0 && StoreState.view == 0 && StoreState.group == "" && StoreState.query == "": BaseOffer { }
+            if StoreState.sets.length > 0 && StoreState.view == 0 && StoreState.group == "" && StoreState.query == "": VerticalLayout {
+                spacing: 12px;
+                GroupTitle { title: @tr("Ready sets"); }
+                SetGrid { }
+            }
             if StoreState.view == 2 && StoreState.query == "" && (StoreState.counts[2] > 1 || StoreState.updating > 0): UpdateAll { }
             if StoreState.sections.length == 0: Hint {
                 text: StoreState.query != "" ? @tr("Nothing matches. Try other words or another tab.")
