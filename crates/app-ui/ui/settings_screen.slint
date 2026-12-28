@@ -3,7 +3,7 @@ import { Look } from "look.slint";
 import { Btn, Choice, Select, SettingRow, KeyCap, CopyBtn, Switch, Card, Hint, ErrorText, ScreenHeader, Notice, Field, Scroller, IconBtn, SearchField } from "widgets.slint";
 import { Blocks } from "blocks.slint";
 import { HomeGrid } from "home_grid.slint";
-import { SettingsState, AccessGroup, AgentRow, MemoryRow, SearchService, SpendingLine } from "settings_state.slint";
+import { SettingsState, AccessGroup, AgentRow, MemoryRow, SpendingLine } from "settings_state.slint";
 import { AccountCards, AccountState } from "account.slint";
 
 // a ready-made look: a small preview of its colors and shape
@@ -76,13 +76,29 @@ component PresetTile inherits Rectangle {
     }
 }
 
+struct PageItem {
+    id: int,
+    label: string,
+    icon: image,
+}
+
+// the name of a part of the list
+component PagesTitle inherits Text {
+    height: 36px;
+    x: 16px;
+    color: Theme.on-surface-variant;
+    font-size: Look.text-small;
+    font-weight: 600;
+    vertical-alignment: bottom;
+}
+
 component GroupItem inherits Rectangle {
     in property <string> label;
     in property <image> icon;
     in property <bool> selected;
     callback clicked();
-    height: 48px;
-    border-radius: 24px;
+    height: 44px;
+    border-radius: 22px;
     background: root.selected ? Theme.secondary-container : (ta.has-hover ? Theme.surface-container-high : transparent);
     HorizontalLayout {
         padding-left: 16px;
@@ -595,84 +611,6 @@ component AgentCard inherits Card {
     }
 }
 
-component ServiceCard inherits Card {
-    in property <SearchService> service;
-    property <bool> editing: false;
-    property <string> draft;
-    title: root.service.name;
-    function save() {
-        if (root.draft != "") {
-            SettingsState.search-use(root.service.id, root.draft);
-            root.draft = "";
-            root.editing = false;
-        }
-    }
-    Hint { text: root.service.text; }
-    if !root.service.known: Hint { text: @tr("It needs a newer Search plugin. Update it in the Store."); }
-    if root.service.known && (root.editing || !root.service.set): HorizontalLayout {
-        spacing: 8px;
-        Field {
-            horizontal-stretch: 1;
-            text <=> root.draft;
-            // a key is not shown to whoever looks at the screen
-            input-type: root.service.address ? InputType.text : InputType.password;
-            placeholder-text: root.service.address ? @tr("The address: http://…") : @tr("Paste the key here");
-            accepted(t) => { root.save(); }
-        }
-        if root.draft != "": Btn {
-            text: @tr("Save");
-            filled: true;
-            clicked => { root.save(); }
-        }
-    }
-    HorizontalLayout {
-        alignment: start;
-        spacing: 8px;
-        if root.service.current: Rectangle {
-            width: used.preferred-width;
-            used := HorizontalLayout {
-                spacing: 6px;
-                padding-right: 8px;
-                Image {
-                    source: @image-url("icons/check_circle.svg");
-                    width: 20px;
-                    height: 20px;
-                    y: 10px;
-                    colorize: Theme.primary;
-                }
-                Text {
-                    text: @tr("In use");
-                    color: Theme.primary;
-                    font-size: Look.text-small;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                }
-            }
-        }
-        if root.service.set && !root.service.current && root.service.known: Btn {
-            text: @tr("Use this one");
-            filled: true;
-            clicked => { SettingsState.search-use(root.service.id, ""); }
-        }
-        if root.service.set && !root.editing: Btn {
-            text: root.service.address ? @tr("Change the address") : @tr("Change the key");
-            clicked => { root.editing = true; }
-        }
-        if root.editing: Btn {
-            text: @tr("Cancel");
-            clicked => { root.editing = false; root.draft = ""; }
-        }
-        if root.service.set: Btn {
-            text: @tr("Remove");
-            clicked => { SettingsState.search-forget(root.service.id); }
-        }
-        if !root.service.set: Btn {
-            text: root.service.address ? @tr("How to set it up") : @tr("Get a key");
-            clicked => { SettingsState.search-open(root.service.id); }
-        }
-    }
-}
-
 component SpendingRow inherits VerticalLayout {
     in property <SpendingLine> line;
     spacing: 6px;
@@ -715,14 +653,23 @@ export component SettingsScreen inherits Rectangle {
     property <string> seed-draft: SettingsState.seed;
     property <bool> custom-color: false;
     // 0 General, 1 Appearance, 2 Home, 3 Voice, 4 Shortcuts, 5 Account (shown on top),
-    // 6 Assistant, 7 Agents, 8 Reflex, 9 About me, 10 Memory, 11 Search, 12 Spending
+    // 6 Permissions, 7 Agents, 8 Reflex, 10 About me and memory, 12 Spending
     in-out property <int> group: 0;
-    property <[string]> groups: [@tr("General"), @tr("Appearance"), @tr("Home"), @tr("Voice"), @tr("Agents"), @tr("About me"), @tr("Memory"), @tr("Web search"), @tr("Permissions"), @tr("Spending"), @tr("Shortcuts"), @tr("Reflex")];
-    // the last page is there only with its plugin
-    property <int> group-count: SettingsState.reflex-here ? 12 : 11;
-    // which page each line of the list opens
-    property <[int]> group-ids: [0, 1, 2, 3, 7, 9, 10, 11, 6, 12, 4, 8];
-    property <[image]> group-icons: [@image-url("icons/tune.svg"), @image-url("icons/palette.svg"), @image-url("icons/home.svg"), @image-url("icons/mic.svg"), @image-url("icons/smart_toy.svg"), @image-url("icons/person.svg"), @image-url("icons/neurology.svg"), @image-url("icons/search.svg"), @image-url("icons/check_circle.svg"), @image-url("icons/monitoring.svg"), @image-url("icons/keyboard.svg"), @image-url("icons/bolt.svg")];
+    // the window, then the assistant; `reflex` is there only with its plugin
+    property <[PageItem]> app-pages: [
+        { id: 0, label: @tr("General"), icon: @image-url("icons/tune.svg") },
+        { id: 1, label: @tr("Appearance"), icon: @image-url("icons/palette.svg") },
+        { id: 2, label: @tr("Home"), icon: @image-url("icons/home.svg") },
+        { id: 4, label: @tr("Shortcuts"), icon: @image-url("icons/keyboard.svg") },
+    ];
+    property <[PageItem]> assistant-pages: [
+        { id: 7, label: @tr("Agents"), icon: @image-url("icons/smart_toy.svg") },
+        { id: 3, label: @tr("Voice"), icon: @image-url("icons/mic.svg") },
+        { id: 10, label: @tr("About me and memory"), icon: @image-url("icons/neurology.svg") },
+        { id: 6, label: @tr("Permissions"), icon: @image-url("icons/check_circle.svg") },
+        { id: 12, label: @tr("Spending"), icon: @image-url("icons/monitoring.svg") },
+    ];
+    property <PageItem> reflex: { id: 8, label: @tr("Reflex"), icon: @image-url("icons/bolt.svg") };
     property <bool> narrow: root.width < 720px;
 
     VerticalLayout {
@@ -732,11 +679,13 @@ export component SettingsScreen inherits Rectangle {
         ScreenHeader {
             title: @tr("Settings");
             if root.narrow: Select {
-                property <[string]> most: [@tr("Account"), root.groups[0], root.groups[1], root.groups[2], root.groups[3], root.groups[4], root.groups[5], root.groups[6], root.groups[7], root.groups[8], root.groups[9], root.groups[10]];
-                property <[string]> all: [@tr("Account"), root.groups[0], root.groups[1], root.groups[2], root.groups[3], root.groups[4], root.groups[5], root.groups[6], root.groups[7], root.groups[8], root.groups[9], root.groups[10], root.groups[11]];
+                // the same order as in the list
+                property <[int]> ids: [5, 0, 1, 2, 4, 7, 3, 10, 6, 12, 8];
+                property <[string]> most: [@tr("Account"), root.app-pages[0].label, root.app-pages[1].label, root.app-pages[2].label, root.app-pages[3].label, root.assistant-pages[0].label, root.assistant-pages[1].label, root.assistant-pages[2].label, root.assistant-pages[3].label, root.assistant-pages[4].label];
+                property <[string]> all: [@tr("Account"), root.app-pages[0].label, root.app-pages[1].label, root.app-pages[2].label, root.app-pages[3].label, root.assistant-pages[0].label, root.assistant-pages[1].label, root.assistant-pages[2].label, root.assistant-pages[3].label, root.assistant-pages[4].label, root.reflex.label];
                 labels: SettingsState.reflex-here ? self.all : self.most;
-                current: root.group == 5 ? 0 : root.group == 7 ? 5 : root.group == 9 ? 6 : root.group == 10 ? 7 : root.group == 11 ? 8 : root.group == 6 ? 9 : root.group == 12 ? 10 : root.group == 4 ? 11 : root.group == 8 ? 12 : root.group + 1;
-                picked(i) => { root.group = i == 0 ? 5 : root.group-ids[i - 1]; }
+                current: root.group == 5 ? 0 : root.group < 3 ? root.group + 1 : root.group == 4 ? 4 : root.group == 7 ? 5 : root.group == 3 ? 6 : root.group == 10 ? 7 : root.group == 6 ? 8 : root.group == 12 ? 9 : 10;
+                picked(i) => { root.group = self.ids[i]; }
             }
         }
         if SettingsState.restart-banner: Notice {
@@ -768,12 +717,25 @@ export component SettingsScreen inherits Rectangle {
                         selected: root.group == 5;
                         clicked => { root.group = 5; }
                     }
-                    Rectangle { height: 8px; }
-                    for i in root.group-count: GroupItem {
-                        label: root.groups[i];
-                        icon: root.group-icons[i];
-                        selected: root.group == root.group-ids[i];
-                        clicked => { root.group = root.group-ids[i]; }
+                    PagesTitle { text: @tr("App"); }
+                    for p in root.app-pages: GroupItem {
+                        label: p.label;
+                        icon: p.icon;
+                        selected: root.group == p.id;
+                        clicked => { root.group = p.id; }
+                    }
+                    PagesTitle { text: @tr("Assistant"); }
+                    for p in root.assistant-pages: GroupItem {
+                        label: p.label;
+                        icon: p.icon;
+                        selected: root.group == p.id;
+                        clicked => { root.group = p.id; }
+                    }
+                    if SettingsState.reflex-here: GroupItem {
+                        label: root.reflex.label;
+                        icon: root.reflex.icon;
+                        selected: root.group == root.reflex.id;
+                        clicked => { root.group = root.reflex.id; }
                     }
                 }
             }
@@ -1225,8 +1187,8 @@ export component SettingsScreen inherits Rectangle {
                     if root.group == 7 && SettingsState.agents.length > 0: Hint { text: @tr("Each agent has its own conversation. What they may do is the same for all and is set in Permissions."); }
 
                     // ---- About me
-                    if (root.group == 9 || root.group == 10) && SettingsState.memory-error != "": ErrorText { text: SettingsState.memory-error; }
-                    if root.group == 9: Card {
+                    if root.group == 10 && SettingsState.memory-error != "": ErrorText { text: SettingsState.memory-error; }
+                    if root.group == 10: Card {
                         title: @tr("About me");
                         Hint { text: @tr("Every agent knows this in every conversation."); }
                         SettingRow {
@@ -1301,34 +1263,6 @@ export component SettingsScreen inherits Rectangle {
                             text: @tr("Cancel");
                             clicked => { root.clearing = false; }
                         }
-                    }
-
-                    // ---- Search
-                    if root.group == 11 && SettingsState.search-error != "": ErrorText { text: SettingsState.search-error; }
-                    if root.group == 11: Card {
-                        title: @tr("Web search");
-                        Hint { text: @tr("To look things up on the web the assistant needs a search service. Pick one and paste its key. The key stays on this computer; what is searched for goes to that service."); }
-                        if SettingsState.search-loaded && !SettingsState.search-here: Hint { text: @tr("The Search plugin is not installed on this computer."); }
-                        if SettingsState.search-loaded && !SettingsState.search-here: HorizontalLayout {
-                            alignment: start;
-                            Btn {
-                                text: @tr("Open the Store");
-                                clicked => { root.open-store(); }
-                            }
-                        }
-                        if SettingsState.search-current != "": SettingRow {
-                            label: @tr("Searches with {}", SettingsState.search-current);
-                            hint: SettingsState.search-checked;
-                            Btn {
-                                text: SettingsState.search-checking ? @tr("Checking…") : @tr("Check");
-                                enabled: !SettingsState.search-checking;
-                                clicked => { SettingsState.search-check(); }
-                            }
-                        }
-                    }
-                    if root.group == 11: VerticalLayout {
-                        spacing: 16px;
-                        for s in SettingsState.search-services: ServiceCard { service: s; }
                     }
 
                     // ---- Spending

@@ -6,6 +6,7 @@
 use serde_json::{json, Value};
 
 use crate::ai_setup::{env_get, env_set, load_def, write_atomic, Def, Env};
+use crate::choices::{Choice, Wiring};
 use crate::config::LoadedConfig;
 
 const MAX_VALUE: usize = 16 * 1024;
@@ -221,6 +222,7 @@ fn describe(id: &str, schema: &Value, env: &[String]) -> Vec<Value> {
                 "kind": f.kind.as_str(),
                 "title": f.schema["title"].as_str().unwrap_or_default(),
                 "description": f.schema["description"].as_str().unwrap_or_default(),
+                "words": f.schema["x-words"],
                 "required": f.required,
                 "set": set,
                 "value": value,
@@ -323,7 +325,8 @@ fn schema(cfg: &LoadedConfig, id: &str) -> Result<Value, String> {
     Ok(manifest["config_schema"].clone())
 }
 
-/// `{fields: [{key, kind, title, description, required, set, value, default, options}]}`
+/// `words`: `{en: {title, hint}, ru: …}` of a setting most people touch
+/// `{fields: [{key, kind, title, description, words, required, set, value, default, options}]}`
 pub(crate) fn get(cfg: &LoadedConfig, id: &str) -> Result<Value, String> {
     let schema = schema(cfg, id)?;
     if fields(id, &schema, &[]).is_empty() {
@@ -355,11 +358,31 @@ pub(crate) fn set(cfg: &LoadedConfig, id: &str, values: &Value) -> Result<bool, 
     Ok(true)
 }
 
-/// is there a value, whichever provider is in use
-pub(crate) fn is_set(cfg: &LoadedConfig, id: &str, key: &str) -> bool {
+/// the `env` of the plugin, for the app only: it has the keys in it
+pub(crate) fn values(cfg: &LoadedConfig, id: &str) -> std::collections::BTreeMap<String, String> {
     load_def(cfg, id)
         .and_then(|d| d.env())
-        .is_ok_and(|env| env_get(&env, key).is_some_and(|v| !v.is_empty()))
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|e| e.split_once('='))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+/// the services the plugin can work with; an option that names something other than
+/// the plugin's own settings is left out
+pub(crate) fn wiring(cfg: &LoadedConfig, id: &str) -> Result<Wiring, String> {
+    let schema = schema(cfg, id)?;
+    let mut w: Wiring = serde_json::from_value(schema["x-choices"].clone()).unwrap_or_default();
+    let own = |k: &str| !schema["properties"][k].is_null() && !NOT_HERE.contains(&k);
+    w.options.retain(|_, c| {
+        c.set.keys().all(|k| own(k))
+            && c.address.as_deref().is_none_or(own)
+            && c.secret
+                .as_deref()
+                .is_none_or(|k| is_name(k) && !NOT_HERE.contains(&k))
+    });
+    Ok(w)
 }
 
 /// may plugins reach `host`; false when nothing changed. Without a list of allowed
@@ -391,35 +414,36 @@ pub(crate) fn let_through(cfg: &LoadedConfig, host: &str, open: bool) -> Result<
     Ok(true)
 }
 
-/// `provider` with the name of its key, if it has one, and `value` under `setting`
-/// unless it is empty; false when nothing changed
-pub(crate) fn choose_search(
+/// the settings of `choice`, and `value` as its key or address unless it is empty;
+/// false when nothing changed
+pub(crate) fn choose(
     cfg: &LoadedConfig,
     id: &str,
-    provider: &str,
-    key: Option<&str>,
-    setting: &str,
+    choice: &Choice,
     value: &str,
 ) -> Result<bool, String> {
     // one line of `env`
     if value.len() > MAX_VALUE || value.chars().any(char::is_control) {
         return Err("must be one line".into());
     }
+    let schema = schema(cfg, id)?;
     let mut def = load_def(cfg, id)?;
     let before = def.env()?;
     let mut env = before.clone();
-    env_set(&mut env, "SEARCH_PLUGIN_PROVIDER", provider);
-    if let Some(key) = key {
-        env_set(&mut env, "SEARCH_PLUGIN_DEFAULT_KEY_ENV", key);
-        let list = "SEARCH_PLUGIN_ALLOWED_KEY_ENVS";
-        let mut allowed = items(env_get(&env, list).unwrap_or_default());
-        if !allowed.iter().any(|a| a == key) {
-            allowed.push(key.into());
-            env_set(&mut env, list, &allowed.join(","));
+    for (k, v) in &choice.set {
+        env_set(&mut env, k, v);
+    }
+    if let Some(input) = choice.input() {
+        if !value.is_empty() {
+            env_set(&mut env, input, value);
+        } else if env_get(&env, input).is_none_or(str::is_empty) {
+            return Err("a key or an address is needed".into());
         }
     }
-    if !value.is_empty() {
-        env_set(&mut env, setting, value);
+    if let Some(name) = &choice.secret {
+        if let Some(h) = Handles::find(id, &schema) {
+            h.allow(&mut env, name);
+        }
         def.mode = 0o600;
     }
     if env == before {
@@ -646,70 +670,90 @@ mod tests {
     }
 
     #[test]
-    fn a_search_service_is_chosen_switched_and_forgotten() {
-        use crate::search_list::{choose, forget, view, List};
+    fn a_service_is_chosen_switched_and_forgotten() {
+        use crate::choices::{choose, forget, open_host, view, List};
         let d = tempfile::tempdir().unwrap();
-        let home = d.path().join("search");
+        let home = d.path().join("find");
         std::fs::create_dir(&home).unwrap();
         std::fs::create_dir(d.path().join("plugins.d")).unwrap();
-        let schema = json!({"properties": {
-            "SEARCH_PLUGIN_ALLOWED_KEY_ENVS": {"type": "string"},
-            "SEARCH_PLUGIN_DEFAULT_KEY_ENV": {"type": "string"},
-            "SEARCH_PLUGIN_PROVIDER": {"type": "string", "enum": ["brave", "searxng"]},
-            "SEARCH_PLUGIN_SEARXNG_URL": {"type": "string"}
-        }});
-        let manifest = json!({"plugin_id": "search", "config_schema": schema});
+        let schema = json!({
+            "properties": {
+                "FIND_ALLOWED_KEY_ENVS": {"type": "string"},
+                "FIND_DEFAULT_KEY_ENV": {"type": "string"},
+                "FIND_PROVIDER": {"type": "string", "enum": ["one", "own"]},
+                "FIND_URL": {"type": "string"}
+            },
+            "x-choices": {"list": "find", "options": {
+                "one": {"set": {"FIND_PROVIDER": "one", "FIND_DEFAULT_KEY_ENV": "FIND_ONE_KEY"},
+                        "secret": "FIND_ONE_KEY", "host": "api.one.com"},
+                "own": {"set": {"FIND_PROVIDER": "own"}, "address": "FIND_URL"},
+                "bad": {"set": {"LD_PRELOAD": "x"}},
+                "bad2": {"secret": "A=B"}
+            }}
+        });
+        let manifest = json!({"plugin_id": "find", "config_schema": schema});
         std::fs::write(home.join("plugin.json"), manifest.to_string()).unwrap();
-        let yaml = d.path().join("plugins.d/search.yaml");
-        let bin = home.join("search");
-        std::fs::write(&yaml, format!("id: search\nbinary: {}\n", bin.display())).unwrap();
-        let main = d.path().join("config.yaml");
-        std::fs::write(
-            &main,
-            format!("data_dir: {}\n", d.path().join("data").display()),
-        )
-        .unwrap();
+        let yaml = d.path().join("plugins.d/find.yaml");
+        let bin = home.join("find");
+        std::fs::write(&yaml, format!("id: find\nbinary: {}\n", bin.display())).unwrap();
         let net = d.path().join("plugins.d/network.yaml");
         let hosts = "env:\n- NETWORK_PLUGIN_ALLOWED_HOSTS=127.0.0.1,a.b\n";
-        std::fs::write(
-            &net,
-            format!("id: network\nbinary: {}\n{hosts}", bin.display()),
+        let net_def = format!("id: network\nbinary: {}\n{hosts}", bin.display());
+        std::fs::write(&net, net_def).unwrap();
+        let open = |hosts: &str| std::fs::read_to_string(&net).unwrap().contains(hosts);
+        let main = d.path().join("config.yaml");
+        let data = d.path().join("data");
+        std::fs::write(&main, format!("data_dir: {}\n", data.display())).unwrap();
+        let item = |id: &str| json!({"id": id, "name": id, "link": "https://x.y/"});
+        let list: List = serde_json::from_value(
+            json!({"plugin": "find", "items": [item("one"), item("own"), item("new")]}),
         )
         .unwrap();
-        let open = |host: &str| std::fs::read_to_string(&net).unwrap().contains(host);
-        let list: List = serde_json::from_str(include_str!("search_list.json")).unwrap();
 
-        // nothing is set: the plugin's own default does not count as chosen
-        let v = view(&cfg(&main), &list);
-        assert_eq!((&v["here"], &v["current"]), (&json!(true), &json!("")));
-        assert_eq!(v["services"][1]["known"], false);
-        assert!(choose(&cfg(&main), &list, "brave", "").is_err());
-        assert!(choose(&cfg(&main), &list, "brave", "a\nB=c").is_err());
-        assert_eq!(
-            choose(&cfg(&main), &list, "tavily", "k").unwrap_err(),
-            "search_plugin_too_old"
-        );
-        assert!(choose(&cfg(&main), &list, "searxng", "ftp://x").is_err());
+        let w = wiring(&cfg(&main), "find").unwrap();
+        assert_eq!(w.options.keys().collect::<Vec<_>>(), ["one", "own"]);
+        let see = || view(&cfg(&main), "find", &w, &list);
+        let set = |c: &str, v: &str| choose(&cfg(&main), "find", &w, c, v);
+        let v = see();
+        assert_eq!(v["current"], "");
+        assert_eq!(v["items"][2]["known"], false);
+        let covers = [
+            "FIND_DEFAULT_KEY_ENV",
+            "FIND_ONE_KEY",
+            "FIND_PROVIDER",
+            "FIND_SECRET",
+            "FIND_URL",
+        ];
+        assert_eq!(v["covers"], json!(covers));
+        // without a list the plain form shows everything
+        let none = view(&cfg(&main), "find", &w, &List::default());
+        assert_eq!(none["covers"], json!([]));
 
-        assert!(choose(&cfg(&main), &list, "brave", " secret-1 ").unwrap());
+        assert!(set("one", "").is_err() && set("one", "a\nB=c").is_err());
+        assert_eq!(set("new", "k").unwrap_err(), "plugin_too_old");
+        assert!(set("own", "ftp://x").is_err());
+        assert!(set("one", " secret-1 ").unwrap());
         let mode = std::fs::metadata(&yaml).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
-        assert!(open("127.0.0.1,a.b,api.search.brave.com"));
-        let v = view(&cfg(&main), &list);
-        assert_eq!(v["current"], "brave");
-        assert!(!v.to_string().contains("secret-1"));
-        assert!(choose(&cfg(&main), &list, "searxng", "http://localhost:8080").unwrap());
-        assert_eq!(view(&cfg(&main), &list)["current"], "searxng");
+        assert!(open("127.0.0.1,a.b,api.one.com"));
+        let text = std::fs::read_to_string(&yaml).unwrap();
+        assert!(text.contains("FIND_ALLOWED_KEY_ENVS=FIND_ONE_KEY"));
+        assert_eq!(see()["current"], "one");
+        assert!(!see().to_string().contains("secret-1"));
+        assert!(set("own", "http://localhost:8080").unwrap());
+        assert_eq!(see()["current"], "own");
         // back to the first one: its key is still there
-        assert!(choose(&cfg(&main), &list, "brave", "").unwrap());
-        assert!(!choose(&cfg(&main), &list, "brave", "").unwrap());
-        assert!(forget(&cfg(&main), &list, "brave").unwrap());
-        assert!(!open("brave") && open("127.0.0.1,a.b,localhost"));
-        let v = view(&cfg(&main), &list);
+        assert!(set("one", "").unwrap() && !set("one", "").unwrap());
+        assert!(forget(&cfg(&main), "find", &w, "one").unwrap());
         assert_eq!(
-            (&v["current"], &v["services"][0]["set"]),
+            (&see()["current"], &see()["items"][0]["set"]),
             (&json!(""), &json!(false))
         );
         assert!(!std::fs::read_to_string(&yaml).unwrap().contains("secret-1"));
+        assert!(!open("api.one.com") && open("127.0.0.1,a.b,localhost"));
+        // the same from the plain form
+        let plain = json!({"FIND_PROVIDER": "one", "FIND_ONE_KEY": "k"});
+        super::set(&cfg(&main), "find", &plain).unwrap();
+        assert!(open_host(&cfg(&main), "find", &w).unwrap() && open("api.one.com"));
     }
 }

@@ -600,11 +600,11 @@ async fn handle(
             req @ (Request::SettingsGet
             | Request::PluginSettingsGet { .. }
             | Request::PluginSettingsSet { .. }
-            | Request::SearchGet
-            | Request::SearchSet { .. }
-            | Request::SearchForget { .. }
-            | Request::SearchOpen { .. }
-            | Request::SearchTest
+            | Request::ChoicesGet { .. }
+            | Request::ChoicesSet { .. }
+            | Request::ChoicesForget { .. }
+            | Request::ChoicesOpen { .. }
+            | Request::ChoicesCheck { .. }
             | Request::SettingsSet { .. }
             | Request::Join { .. }
             | Request::AiProbe { .. }
@@ -850,7 +850,7 @@ pub fn render(r: &Response) -> (String, bool) {
         | Response::Access { data }
         | Response::Memory { data }
         | Response::Spending { data }
-        | Response::Search { data } => (
+        | Response::Choices { data } => (
             serde_json::to_string_pretty(data).unwrap_or_default(),
             false,
         ),

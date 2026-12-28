@@ -13,7 +13,6 @@ use app_ui::keys::{self, Held, Pressed};
 use app_ui::link;
 use app_ui::memory::MemoryModel;
 use app_ui::onboarding::{self, AiForm, OnboardingModel, Preset, Role};
-use app_ui::search_page::SearchModel;
 use app_ui::settings::{self, Op, SettingsModel, ThemeView};
 use app_ui::spending::SpendingModel;
 use ipc_local::{Event, Request, Response};
@@ -22,8 +21,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
     AccessGroup, AccessLog, AccessRow, AccountState, AgentRow, AppWindow, Device, MemoryRow,
-    OnboardingState, SearchService, SettingsState, SpendingLine, UsageBarData, UsageRowData,
-    UsageTotal,
+    OnboardingState, SettingsState, SpendingLine, UsageBarData, UsageRowData, UsageTotal,
 };
 
 /// settings are re-read this often while the screen is open
@@ -71,9 +69,6 @@ pub struct SetupGlue {
     memory: RefCell<MemoryModel>,
     memory_shown: RefCell<Option<(app_ui::i18n::Lang, Vec<app_ui::memory::Fact>)>>,
     memory_fetch: Cell<Option<Instant>>,
-    search: RefCell<SearchModel>,
-    search_shown: RefCell<Option<(app_ui::i18n::Lang, Vec<app_ui::search_page::Service>)>>,
-    search_fetch: Cell<bool>,
     spending: RefCell<SpendingModel>,
     spending_shown: RefCell<Option<app_ui::spending::Shown>>,
     spending_fetch: Cell<Option<Instant>>,
@@ -135,9 +130,6 @@ impl SetupGlue {
             memory: RefCell::default(),
             memory_shown: RefCell::new(None),
             memory_fetch: Cell::new(None),
-            search: RefCell::default(),
-            search_shown: RefCell::new(None),
-            search_fetch: Cell::new(false),
             spending: RefCell::default(),
             spending_shown: RefCell::new(None),
             spending_fetch: Cell::new(None),
@@ -150,7 +142,7 @@ impl SetupGlue {
         glue.wire_account(window);
         glue.wire_access(window);
         glue.wire_memory(window);
-        glue.wire_search(window);
+        glue.wire_spending(window);
         glue.wire_agents(window);
         glue
     }
@@ -477,69 +469,10 @@ impl SetupGlue {
         st.on_memory_search(move |q| g.memory.borrow_mut().query = q.into());
     }
 
-    fn wire_search(self: &Rc<Self>, window: &AppWindow) {
+    fn wire_spending(self: &Rc<Self>, window: &AppWindow) {
         let st = window.global::<SettingsState>();
         let g = self.clone();
-        st.on_search_use(move |id, value| {
-            g.search.borrow_mut().changing();
-            g.send(
-                Op::Search,
-                Request::SearchSet {
-                    id: id.into(),
-                    value: value.into(),
-                },
-            )
-        });
-        let g = self.clone();
-        st.on_search_forget(move |id| {
-            g.search.borrow_mut().changing();
-            g.send(Op::Search, Request::SearchForget { id: id.into() })
-        });
-        let g = self.clone();
-        st.on_search_open(move |id| g.send(Op::Search, Request::SearchOpen { id: id.into() }));
-        let g = self.clone();
-        st.on_search_check(move || {
-            {
-                let mut m = g.search.borrow_mut();
-                m.changing();
-                m.checking = true;
-            }
-            g.send(Op::SearchTest, Request::SearchTest)
-        });
-        let g = self.clone();
         st.on_spending_pick(move |i| g.spending.borrow_mut().period = i.max(0) as usize);
-    }
-
-    fn render_search(&self, w: &AppWindow) {
-        let st = w.global::<SettingsState>();
-        let m = self.search.borrow();
-        st.set_search_loaded(m.loaded());
-        st.set_search_here(m.here());
-        st.set_search_error(m.error.as_str().into());
-        st.set_search_checked(m.checked.as_str().into());
-        st.set_search_checking(m.checking);
-        // the same rows must not be made anew: a key is being typed into them
-        let next = (app_ui::i18n::current(), m.services());
-        if self.search_shown.borrow().as_ref() == Some(&next) {
-            return;
-        }
-        let current = next.1.iter().find(|s| s.current);
-        st.set_search_current(current.map(|s| s.name.as_str()).unwrap_or_default().into());
-        let rows: Vec<SearchService> = next
-            .1
-            .iter()
-            .map(|s| SearchService {
-                id: s.id.as_str().into(),
-                name: s.name.as_str().into(),
-                text: s.text.as_str().into(),
-                address: s.address,
-                set: s.set,
-                known: s.known,
-                current: s.current,
-            })
-            .collect();
-        st.set_search_services(ModelRc::new(VecModel::from(rows)));
-        *self.search_shown.borrow_mut() = Some(next);
     }
 
     fn render_spending(&self, w: &AppWindow) {
@@ -842,20 +775,9 @@ impl SetupGlue {
                 self.memory.borrow_mut().apply(&resp);
                 continue;
             }
-            match op {
-                Op::Search => {
-                    self.search.borrow_mut().apply(&resp);
-                    continue;
-                }
-                Op::SearchTest => {
-                    self.search.borrow_mut().apply_check(&resp);
-                    continue;
-                }
-                Op::Spending => {
-                    self.spending.borrow_mut().apply(&resp);
-                    continue;
-                }
-                _ => {}
+            if op == Op::Spending {
+                self.spending.borrow_mut().apply(&resp);
+                continue;
             }
             if op == Op::AccessLog {
                 self.show_access_log(w, &resp);
@@ -946,7 +868,7 @@ impl SetupGlue {
         } else {
             self.access_fetch.set(None);
         }
-        if screen == 5 && [9, 10].contains(&w.get_settings_group()) {
+        if screen == 5 && w.get_settings_group() == 10 {
             let due = self
                 .memory_fetch
                 .get()
@@ -958,15 +880,6 @@ impl SetupGlue {
             self.render_memory(w);
         } else {
             self.memory_fetch.set(None);
-        }
-        // once each time the page is opened: the app looks for a new list then
-        let open = screen == 5 && w.get_settings_group() == 11;
-        if open && !self.search_fetch.get() {
-            self.send(Op::Search, Request::SearchGet);
-        }
-        self.search_fetch.set(open);
-        if open {
-            self.render_search(w);
         }
         if screen == 5 && w.get_settings_group() == 12 {
             let due = self

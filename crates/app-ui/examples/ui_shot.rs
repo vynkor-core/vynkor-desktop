@@ -15,6 +15,9 @@ use app_ui::ui::*;
 
 #[derive(Parser)]
 struct Args {
+    /// the services of the open plugin: a file with the data of `Response::Choices`
+    #[arg(long)]
+    services: Option<PathBuf>,
     /// the app's own update: a state of `Response::Update`, on Settings, About
     #[arg(long)]
     update: Option<String>,
@@ -290,16 +293,40 @@ fn sample_plugin_form(w: &AppWindow) {
         setting("EMAIL_PLUGIN_DEFAULT_IMAP_HOST", "text", "imap.example.com"),
         setting("EMAIL_PLUGIN_DEFAULT_IMAP_PORT", "integer", ""),
         setting("CALENDAR_PLUGIN_NOTIFY", "bool", "true"),
-        setting("SEARCH_PLUGIN_PROVIDER", "choice", ""),
+        setting("MAPS_PLUGIN_KIND", "choice", ""),
         setting("EMAIL_PLUGIN_TIMEOUT_MS", "integer", ""),
     ];
-    fields[6]["options"] = serde_json::json!(["brave", "tavily", "searxng"]);
+    fields[6]["options"] = serde_json::json!(["one", "two"]);
     let form = Form::parse("email", &serde_json::json!({ "fields": fields }));
     let (fields, more) = rows(&form);
     let g = w.global::<PluginForm>();
     g.set_fields(ModelRc::from(fields));
     g.set_more(ModelRc::from(more));
     g.set_incomplete(form.incomplete());
+}
+
+/// a plugin that works with one of several services; `file` is what the app sends
+fn sample_services(w: &AppWindow, file: &std::path::Path) -> Result<()> {
+    let data = serde_json::from_str(&std::fs::read_to_string(file)?)?;
+    let c = app_ui::choices::Choices::parse(&data, app_ui::i18n::current());
+    let g = w.global::<PluginForm>();
+    g.set_fields(list(vec![]));
+    g.set_more(list(vec![]));
+    g.set_incomplete(false);
+    g.set_can_check(c.check);
+    g.set_services_title(c.title.into());
+    g.set_services_text(c.text.into());
+    let rows = c.items.into_iter().map(|s| PluginServiceData {
+        id: s.id.into(),
+        name: s.name.into(),
+        text: s.text.into(),
+        address: s.address,
+        set: s.set,
+        known: s.known,
+        current: s.current,
+    });
+    g.set_services(list(rows.collect()));
+    Ok(())
 }
 
 fn sample_plugins(w: &AppWindow) {
@@ -489,38 +516,10 @@ fn sample_memory(w: &AppWindow) {
     ]));
 }
 
-/// a search service in use, and what the models cost
-fn sample_search_and_spending(w: &AppWindow) {
+/// what the models cost
+fn sample_spending(w: &AppWindow) {
     use serde_json::json;
     let st = w.global::<SettingsState>();
-    let list_raw = include_str!("../../app-core/src/search_list.json");
-    let mut data: serde_json::Value = serde_json::from_str(list_raw).unwrap();
-    for (i, s) in data["providers"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .enumerate()
-    {
-        s["set"] = (i == 0).into();
-        s["known"] = true.into();
-    }
-    let mut m = app_ui::search_page::SearchModel::default();
-    m.apply(&ipc_local::Response::Search {
-        data: json!({"here": true, "current": "brave", "services": data["providers"]}),
-    });
-    st.set_search_loaded(true);
-    st.set_search_current("Brave Search".into());
-    let rows = m.services().into_iter().map(|s| SearchService {
-        id: s.id.into(),
-        name: s.name.into(),
-        text: s.text.into(),
-        address: s.address,
-        set: s.set,
-        known: s.known,
-        current: s.current,
-    });
-    st.set_search_services(list(rows.collect()));
-
     let sum = |c: f64, r: i64, i: i64| {
         json!({"cost_usd": c, "requests": r, "input_tokens": i,
         "cached_input_tokens": i * 7 / 10, "output_tokens": i / 60, "unpriced_requests": 12})
@@ -1220,6 +1219,9 @@ fn main() -> Result<()> {
     }
     if a.plugin_form {
         sample_plugin_form(&w);
+        if let Some(file) = &a.services {
+            sample_services(&w, file)?;
+        }
     }
     if a.plugin_detail && a.screen == "3" {
         let store = w.global::<StoreState>();
@@ -1252,7 +1254,7 @@ fn main() -> Result<()> {
     sample_access(&w);
     sample_agents(&w);
     sample_memory(&w);
-    sample_search_and_spending(&w);
+    sample_spending(&w);
     w.global::<SettingsState>().set_agents_here(true);
     if a.no_agents {
         let st = w.global::<SettingsState>();

@@ -7,7 +7,7 @@ use std::rc::Rc;
 use serde_json::Value;
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::i18n::{tr, trf};
+use crate::i18n::{current, tr, trf, Lang};
 use crate::ui::PluginFieldData;
 
 pub const TEXT: i32 = 0;
@@ -36,6 +36,8 @@ pub struct Field {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Form {
     pub fields: Vec<Field>,
+    /// settings that something else on the page takes care of
+    pub hidden: Vec<String>,
     draft: BTreeMap<String, String>,
 }
 
@@ -55,7 +57,7 @@ impl Form {
                     Some("secret") => SECRET,
                     _ => TEXT,
                 };
-                let known = copy(id, &key, kind);
+                let known = own_words(&f["words"]).or_else(|| copy(id, &key, kind));
                 let required = f["required"] == true;
                 let more = known.is_none() && !required && kind != SECRET;
                 let (label, hint) = known.unwrap_or_else(|| {
@@ -88,6 +90,7 @@ impl Form {
             .collect();
         Form {
             fields,
+            hidden: Vec::new(),
             draft: BTreeMap::new(),
         }
     }
@@ -190,7 +193,7 @@ impl Form {
     pub fn incomplete(&self) -> bool {
         self.fields
             .iter()
-            .any(|f| f.required && !f.set && f.default.is_empty())
+            .any(|f| f.required && !f.set && f.default.is_empty() && !self.hidden.contains(&f.key))
     }
 
     /// «EMAIL_PLUGIN_DEFAULT_IMAP_PORT: must be a whole number» for a person
@@ -249,7 +252,7 @@ pub fn rows(form: &Form) -> (Rows, Rows) {
         let rows: Vec<_> = form
             .fields
             .iter()
-            .filter(|f| f.more == more)
+            .filter(|f| f.more == more && !form.hidden.contains(&f.key))
             .map(|f| row(form, f))
             .collect();
         Rc::new(VecModel::from(rows))
@@ -273,6 +276,17 @@ fn plain(id: &str, key: &str) -> String {
         .unwrap_or_default()
 }
 
+/// the same from the plugin itself
+fn own_words(words: &Value) -> Option<(String, String)> {
+    let own = &words[match current() {
+        Lang::Ru => "ru",
+        Lang::En => "en",
+    }];
+    let w = if own.is_object() { own } else { &words["en"] };
+    let text = |k: &str| w[k].as_str().unwrap_or_default().to_string();
+    Some((text("title"), text("hint"))).filter(|(t, _)| !t.is_empty())
+}
+
 /// the settings most people touch, in plain words: a name and a line about it
 fn copy(id: &str, key: &str, kind: i32) -> Option<(String, String)> {
     let one = |label: String| Some((label, String::new()));
@@ -289,11 +303,6 @@ fn copy(id: &str, key: &str, kind: i32) -> Option<(String, String)> {
             tr("For example smtp.gmail.com"),
         ),
         "EMAIL_PLUGIN_DEFAULT_SMTP_PORT" => two(tr("Outgoing port"), tr("Usually 465 or 587")),
-        "SEARCH_PLUGIN_PROVIDER" => two(
-            tr("Search service"),
-            tr("Brave and Tavily need a key, SearXNG needs an address"),
-        ),
-        "SEARCH_PLUGIN_SEARXNG_URL" => one(tr("SearXNG address")),
         "WEATHER_PLUGIN_DEFAULT_LAT" | "MAPS_PLUGIN_HOME_LAT" => two(
             tr("Home latitude"),
             tr("For example 41.31. Used when you name no place"),
@@ -399,6 +408,26 @@ mod tests {
                 {"key": "EMAIL_PLUGIN_MAX_READ_BYTES", "kind": "integer", "description": "Cap"},
             ]}),
         )
+    }
+
+    #[test]
+    fn a_plugin_names_its_settings_and_a_card_takes_their_place() {
+        let data = json!({"fields": [
+            {"key": "FIND_PROVIDER", "kind": "choice", "required": true,
+             "words": {"en": {"title": "Service", "hint": "which one"}}},
+            {"key": "FIND_LIMIT", "kind": "integer"}
+        ]});
+        let mut f = Form::parse("find", &data);
+        assert_eq!(
+            (f.fields[0].label.as_str(), f.fields[0].more),
+            ("Service", false)
+        );
+        assert!(f.fields[1].more && f.incomplete());
+        f.hidden = vec!["FIND_PROVIDER".into()];
+        let (main, more) = rows(&f);
+        use slint::Model;
+        assert_eq!((main.row_count(), more.row_count()), (0, 1));
+        assert!(!f.incomplete());
     }
 
     #[test]

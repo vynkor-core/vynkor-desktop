@@ -134,6 +134,14 @@ host it needs the grants `plugins.view`, `plugins.logs` and `plugins.control`
 vynkor-desktop ctl plugins [--host] [logs ID | start|stop|restart ID]
 ```
 
+A plugin that works with one of several services, such as web search, shows a card for each on its
+page: paste the key, and it is used. The app knows none of these services. What choosing one means is
+in the plugin's `config_schema` (`x-choices`), the names, words, links and order are in a signed file,
+`https://dl.vynkor.win/desktop/choices/<list>.json`, looked at when the page is opened, once a day at
+most; the last good copy is kept. Without the file the page has the plain form. The key stays on this
+computer, in the settings of the plugin, and choosing a service lets plugins reach that service's
+address. **Check** makes one real request. How it is wired is described in `crates/app-core/src/choices.rs`.
+
 ## Store
 
 The **Store** screen is the signed plugin registry `vynm` uses, inside the app: every
@@ -197,17 +205,24 @@ A client mirrors its local plugins to the host. One with none shares the built-i
 Settings open from the card with this computer's name at the bottom of the menu, or with
 Ctrl+,. The same menu has the account, the light and dark mode, pairing a phone and a restart.
 
+The account is on top of the list, with the e-mail and the credits left. Then the app:
+
 - **General**: the window's language, sounds, where the assistant runs (this computer or
   another one), updates and versions
 - **Appearance**: the theme, colors, sizes and the menu; what the assistant changed, with Undo
 - **Home**: the Today column, the voice button and the blocks
-- **Voice**: the language of speech, recognition and reading aloud, each on this computer or through a server
-- **Agents**: agents you call by name, see below
-- **Permissions**: what the assistant may do, see below
 - **Shortcuts**: push to talk, and the keys of the window
+
+And the assistant:
+
+- **Agents**: agents you call by name, see below
+- **Voice**: the language of speech, recognition and reading aloud, each on this computer or through a server
+- **About me and memory**: your name, what the agent should know, and what it remembers
+- **Permissions**: what the assistant may do, see below
+- **Spending**: what the models cost
 - **Reflex**: the small model for short commands; only with its plugin installed
 
-The account is above them, with the e-mail and the credits left.
+The settings of a plugin are on its own page in Plugins.
 
 What the app
 itself writes goes to `desktop.local.yaml` next to the main config and is laid over its
@@ -219,12 +234,6 @@ out through a server needs its address (`desktop.voice.tts.base_url`); OpenAI it
 it shuts down its speech models on 2027-01-06. Recognition through OpenAI works and uses
 `gpt-transcribe`; its key goes into the secrets vault as `voice_stt_key`. Skipping recognition when a recording holds no
 speech is always on; `desktop.voice.vad: false` in the config turns it off.
-**Web search** picks the service the assistant searches the web with. The list of services is a
-small signed file, `https://dl.vynkor.win/desktop/search.json`, looked at when the page is opened,
-once a day at most; without it the app uses the list it came with. The key stays on this computer, in
-the settings of the `search` plugin, and choosing a service lets plugins reach that service's address
-and no other. To change the list: edit `crates/app-core/src/search_list.json`, merge, and run
-`packaging/publish-search.sh`.
 
 **Spending** shows what the models cost today, in 7 and in 30 days, and which requests took the most.
 It is counted on this computer by the `ai` plugin (0.1.12 or newer).

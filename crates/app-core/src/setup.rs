@@ -33,9 +33,9 @@ pub struct Setup {
     main_exists: bool,
     /// the Vynkor account (sign-in, balance, Vynkor AI)
     account: Arc<crate::account::Account>,
-    search: crate::search_list::SearchList,
-    /// when the search plugin was last told to start anew
-    search_changed: std::sync::Mutex<Option<Instant>>,
+    choices: crate::choices::Lists,
+    /// when a plugin was last told to start anew with another service
+    choice_changed: std::sync::Mutex<Option<Instant>>,
     updater: Option<Arc<crate::updates::Updater>>,
     /// the running shortcut: where a new key goes and how it is doing
     hotkey: Option<(
@@ -76,24 +76,9 @@ fn err(message: impl Into<String>) -> Response {
     }
 }
 
-/// the plugin stops and starts with its new settings for about this long; until then
+/// a plugin stops and starts with its new settings for about this long; until then
 /// the old one answers, with the old settings
-const SEARCH_RESTART: std::time::Duration = std::time::Duration::from_secs(8);
-
-async fn search_test(voice: &crate::voice::VoiceHandle, changed: Option<Instant>) -> Response {
-    if let Some(at) = changed {
-        tokio::time::sleep_until((at + SEARCH_RESTART).into()).await;
-    }
-    let params = serde_json::json!({"query": "Vynkor", "count": 1});
-    let call = voice.link().call_action("web_search", params);
-    match tokio::time::timeout(std::time::Duration::from_secs(40), call).await {
-        Ok(Ok(_)) => Response::Ok {
-            message: "search works".into(),
-        },
-        Ok(Err(e)) => err(e),
-        Err(_) => err("the search did not answer in time"),
-    }
-}
+const PLUGIN_RESTART: std::time::Duration = std::time::Duration::from_secs(8);
 
 impl Setup {
     pub fn new(cfg: &LoadedConfig) -> Setup {
@@ -110,8 +95,8 @@ impl Setup {
             account: Arc::new(crate::account::Account::new(
                 &cfg.kernel.data_dir.join("desktop"),
             )),
-            search: crate::search_list::SearchList::new(&cfg.kernel.data_dir.join("desktop")),
-            search_changed: Default::default(),
+            choices: crate::choices::Lists::new(&cfg.kernel.data_dir.join("desktop")),
+            choice_changed: Default::default(),
             updater: None,
             hotkey: None,
             voice: None,
@@ -392,17 +377,11 @@ impl Setup {
             Request::AccessGet | Request::AccessSet { .. } | Request::AccessReset => {
                 self.access(req).unwrap_or_else(err)
             }
-            Request::SearchGet
-            | Request::SearchSet { .. }
-            | Request::SearchForget { .. }
-            | Request::SearchOpen { .. } => self.search(req).await.unwrap_or_else(err),
-            Request::SearchTest => {
-                let changed = *self
-                    .search_changed
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                search_test(voice, changed).await
-            }
+            Request::ChoicesGet { .. }
+            | Request::ChoicesSet { .. }
+            | Request::ChoicesForget { .. }
+            | Request::ChoicesOpen { .. } => self.choices(req).await.unwrap_or_else(err),
+            Request::ChoicesCheck { id } => self.choices_check(id, voice).await,
             Request::PluginSettingsGet { id } => self.plugin_settings(id),
             Request::PluginSettingsSet { id, values } => self.plugin_settings_set(id, values),
             Request::SettingsGet => self.with_live_reflex(self.settings_get(), voice).await,
@@ -515,36 +494,85 @@ impl Setup {
         }
     }
 
-    async fn search(&self, req: &ipc_local::Request) -> Result<Response, String> {
+    fn wiring(&self, id: &str) -> Result<crate::choices::Wiring, String> {
+        let cfg = self.current().map_err(|e| format!("{e:#}"))?;
+        crate::plugin_settings::wiring(&cfg, id)
+    }
+
+    async fn choices(&self, req: &ipc_local::Request) -> Result<Response, String> {
         use ipc_local::Request;
-        let list = self.search.get().await;
+        let (Request::ChoicesGet { id }
+        | Request::ChoicesSet { id, .. }
+        | Request::ChoicesForget { id, .. }
+        | Request::ChoicesOpen { id, .. }) = req
+        else {
+            return Err("not a request about choices".into());
+        };
+        let wiring = self.wiring(id)?;
+        let list = self.choices.get(id, &wiring.list).await;
         let _w = self.writing();
         let cfg = self.current().map_err(|e| format!("{e:#}"))?;
         let changed = match req {
-            Request::SearchSet { id, value } => crate::search_list::choose(&cfg, &list, id, value)?,
-            Request::SearchForget { id } => crate::search_list::forget(&cfg, &list, id)?,
-            Request::SearchOpen { id } => {
-                if let Some(s) = list.providers.iter().find(|s| s.id == *id) {
-                    crate::account::open_in_browser(&s.link);
+            Request::ChoicesSet { choice, value, .. } => {
+                crate::choices::choose(&cfg, id, &wiring, choice, value)?
+            }
+            Request::ChoicesForget { choice, .. } => {
+                crate::choices::forget(&cfg, id, &wiring, choice)?
+            }
+            Request::ChoicesOpen { choice, .. } => {
+                if let Some(i) = list.items.iter().find(|i| i.id == *choice) {
+                    crate::account::open_in_browser(&i.link);
                 }
                 false
             }
             _ => false,
         };
         if changed {
-            if self.reload_plugins() {
-                let mut at = self
-                    .search_changed
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                *at = Some(Instant::now());
-            } else {
-                self.owe_restart();
-            }
+            self.plugin_changed();
         }
-        Ok(Response::Search {
-            data: crate::search_list::view(&cfg, &list),
+        Ok(Response::Choices {
+            data: crate::choices::view(&cfg, id, &wiring, &list),
         })
+    }
+
+    /// true: it starts anew by itself
+    fn plugin_changed(&self) -> bool {
+        let reloads = self.reload_plugins();
+        if reloads {
+            let mut at = self
+                .choice_changed
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *at = Some(Instant::now());
+        } else {
+            self.owe_restart();
+        }
+        reloads
+    }
+
+    async fn choices_check(&self, id: &str, voice: &crate::voice::VoiceHandle) -> Response {
+        let check = match self.wiring(id) {
+            Ok(w) => w.check,
+            Err(e) => return err(e),
+        };
+        let Some(check) = check else {
+            return err("this plugin has nothing to check");
+        };
+        let changed = *self
+            .choice_changed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = changed {
+            tokio::time::sleep_until((at + PLUGIN_RESTART).into()).await;
+        }
+        let call = voice.link().call_action(&check.action, check.params);
+        match tokio::time::timeout(std::time::Duration::from_secs(40), call).await {
+            Ok(Ok(_)) => Response::Ok {
+                message: "it works".into(),
+            },
+            Ok(Err(e)) => err(e),
+            Err(_) => err("no answer in time"),
+        }
     }
 
     fn plugin_settings(&self, id: &str) -> Response {
@@ -559,11 +587,15 @@ impl Setup {
         let changed = self
             .current()
             .map_err(|e| format!("{e:#}"))
-            .and_then(|cfg| crate::plugin_settings::set(&cfg, id, values));
+            .and_then(|cfg| {
+                let changed = crate::plugin_settings::set(&cfg, id, values)?;
+                let wiring = crate::plugin_settings::wiring(&cfg, id)?;
+                Ok(crate::choices::open_host(&cfg, id, &wiring)? || changed)
+            });
         match changed {
             Ok(changed) => Response::Ok {
                 // the reload restarts a plugin whose definition changed
-                message: if !changed || self.reload_plugins() {
+                message: if !changed || self.plugin_changed() {
                     "saved".into()
                 } else {
                     "restart required".into()

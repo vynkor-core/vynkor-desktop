@@ -126,23 +126,31 @@ pub enum Request {
     },
     /// what the models cost; answers with `Spending`
     SpendingGet,
-    /// the services to search the web with; this and the next three answer with `Search`
-    SearchGet,
-    /// search with this one; an empty `value` keeps the key or the address it has
-    SearchSet {
+    /// the services plugin `id` can work with; this and the next three answer with
+    /// `Choices`
+    ChoicesGet {
         id: String,
+    },
+    /// work with `choice`; an empty `value` keeps the key or the address it has
+    ChoicesSet {
+        id: String,
+        choice: String,
         value: String,
     },
     /// take its key or address out
-    SearchForget {
+    ChoicesForget {
         id: String,
+        choice: String,
     },
     /// the page of the service in the browser
-    SearchOpen {
+    ChoicesOpen {
+        id: String,
+        choice: String,
+    },
+    /// one try, to see that the plugin works; answers with `Ok`
+    ChoicesCheck {
         id: String,
     },
-    /// one search, to see that it works; answers with `Ok`
-    SearchTest,
     VoiceApproval,
     VoiceDecision {
         goal_id: String,
@@ -549,9 +557,10 @@ pub enum Response {
     Spending {
         data: serde_json::Value,
     },
-    /// `{here, current, services: [{id, name, kind, text: {en, ru}, link, set, known}]}`;
-    /// `known`: the installed `search` plugin can use it
-    Search {
+    /// `{title, text, check, covers, current, items: [{id, name, text, link, address, set,
+    /// known, host}]}`; texts are by language, `covers` lists the settings that need no
+    /// line of their own, `known`: the installed plugin can work with it
+    Choices {
         data: serde_json::Value,
     },
     Models {

@@ -372,7 +372,7 @@ export component PluginsScreen inherits Rectangle {
                 horizontal-stretch: 1;
                 spacing: 28px;
                 alignment: start;
-                if root.detail-scope == "local" && PluginForm.fields.length + PluginForm.more.length > 0: PluginSettings { }
+                if root.detail-scope == "local" && PluginForm.fields.length + PluginForm.more.length + PluginForm.services.length > 0: PluginSettings { }
                 if root.detail-actions.length > 0: DetailSection {
                     title: @tr("What it can do");
                     for action in root.detail-actions: VerticalLayout {

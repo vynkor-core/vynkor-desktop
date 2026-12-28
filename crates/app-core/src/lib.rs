@@ -8,6 +8,7 @@ mod approval_history;
 pub mod assistants;
 pub mod block_actions;
 pub mod block_poll;
+pub mod choices;
 pub mod config;
 pub mod ctl;
 pub mod device;
@@ -27,7 +28,6 @@ pub mod plugins_api;
 pub mod ptt;
 pub mod reflex;
 pub mod relay;
-pub mod search_list;
 pub mod setup;
 #[cfg(test)]
 mod setup_tests;

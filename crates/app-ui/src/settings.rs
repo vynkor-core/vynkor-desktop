@@ -49,10 +49,6 @@ pub enum Op {
     Memory,
     /// what the models cost
     Spending,
-    /// the services to search the web with
-    Search,
-    /// one search, to see that it works
-    SearchTest,
     /// the Account card (its answers go to the account model only)
     Account(crate::account::AccountOp),
 }

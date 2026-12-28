@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc;
 
-use app_ui::i18n::tr;
+use app_ui::choices::{self, Choices};
+use app_ui::i18n::{self, tr};
 use app_ui::link;
 use app_ui::plugin_form::{row, rows, Form};
 use app_ui::plugins;
@@ -17,6 +18,9 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 enum Msg {
     Loaded(u64, Result<serde_json::Value, String>),
     Saved(u64, Result<String, String>),
+    /// the services it can work with; `true`: after a change of the person
+    Services(u64, bool, Result<serde_json::Value, String>),
+    Checked(u64, Result<(), String>),
 }
 
 struct State {
@@ -27,6 +31,9 @@ struct State {
     ticket: u64,
     fields: Rc<VecModel<PluginFieldData>>,
     more: Rc<VecModel<PluginFieldData>>,
+    /// as the app sent them: the language may change while they are shown
+    services: serde_json::Value,
+    services_shown: Option<Choices>,
 }
 
 pub struct FormGlue {
@@ -48,6 +55,33 @@ impl State {
         g.set_incomplete(self.form.incomplete());
         g.set_changed(self.form.changed());
         (self.fields, self.more) = (fields, more);
+    }
+
+    /// true when the plain rows are others now. The same cards are not made anew: a key
+    /// is being typed into one
+    fn show_services(&mut self, w: &AppWindow) -> bool {
+        let next = Choices::parse(&self.services, i18n::current());
+        if self.services_shown.as_ref() == Some(&next) {
+            return false;
+        }
+        let g = w.global::<PluginForm>();
+        let rows = next.items.iter().map(|s| PluginServiceData {
+            id: s.id.as_str().into(),
+            name: s.name.as_str().into(),
+            text: s.text.as_str().into(),
+            address: s.address,
+            set: s.set,
+            known: s.known,
+            current: s.current,
+        });
+        g.set_services(ModelRc::new(VecModel::from_iter(rows)));
+        g.set_services_title(next.title.as_str().into());
+        g.set_services_text(next.text.as_str().into());
+        g.set_can_check(next.check);
+        let other = self.form.hidden != next.covers;
+        self.form.hidden.clone_from(&next.covers);
+        self.services_shown = Some(next);
+        other
     }
 
     /// one control changed by itself: its row, not the list, or the cursor is lost
@@ -75,6 +109,8 @@ impl FormGlue {
             ticket: 0,
             fields: Rc::default(),
             more: Rc::default(),
+            services: serde_json::Value::Null,
+            services_shown: None,
         }));
         let g = window.global::<PluginForm>();
         // `redraw`: the control does not show the new value by itself
@@ -128,6 +164,53 @@ impl FormGlue {
                 });
             }
         });
+        let ask = |f: fn(String, String, String) -> Request, changes: bool| {
+            let (state, weak) = (state.clone(), window.as_weak());
+            let (h, sock, tx) = (handle.clone(), socket.clone(), tx.clone());
+            move |choice: String, value: String| {
+                let (Some(w), s) = (weak.upgrade(), state.borrow()) else {
+                    return;
+                };
+                let Some(id) = s.id.clone() else { return };
+                let g = w.global::<PluginForm>();
+                g.set_services_error("".into());
+                g.set_checked("".into());
+                let (ticket, req) = (s.ticket, f(id, choice, value));
+                let (sock, tx) = (sock.clone(), tx.clone());
+                h.spawn(async move {
+                    let r = services(link::request(&sock, &req).await);
+                    let _ = tx.send(Msg::Services(ticket, changes, r));
+                });
+            }
+        };
+        let choose = ask(
+            |id, choice, value| Request::ChoicesSet { id, choice, value },
+            true,
+        );
+        g.on_service_use(move |c, v| choose(c.into(), v.into()));
+        let forget = ask(|id, choice, _| Request::ChoicesForget { id, choice }, true);
+        g.on_service_forget(move |c| forget(c.into(), String::new()));
+        let open = ask(|id, choice, _| Request::ChoicesOpen { id, choice }, false);
+        g.on_service_open(move |c| open(c.into(), String::new()));
+        g.on_check({
+            let (state, weak) = (state.clone(), window.as_weak());
+            let (h, sock, tx) = (handle.clone(), socket.clone(), tx.clone());
+            move || {
+                let (Some(w), s) = (weak.upgrade(), state.borrow()) else {
+                    return;
+                };
+                let Some(id) = s.id.clone() else { return };
+                let g = w.global::<PluginForm>();
+                g.set_services_error("".into());
+                g.set_checked("".into());
+                g.set_checking(true);
+                let (ticket, sock, tx) = (s.ticket, sock.clone(), tx.clone());
+                h.spawn(async move {
+                    let r = link::request(&sock, &Request::ChoicesCheck { id }).await;
+                    let _ = tx.send(Msg::Checked(ticket, plugins::ok_from(r).map(|_| ())));
+                });
+            }
+        });
         FormGlue {
             state,
             open: RefCell::default(),
@@ -151,6 +234,17 @@ impl FormGlue {
         });
     }
 
+    /// after the form: the app may have to fetch the list first
+    fn load_services(&self) {
+        let s = self.state.borrow();
+        let Some(id) = s.id.clone() else { return };
+        let (ticket, sock, tx) = (s.ticket, self.socket.clone(), self.tx.clone());
+        self.handle.spawn(async move {
+            let r = services(link::request(&sock, &Request::ChoicesGet { id }).await);
+            let _ = tx.send(Msg::Services(ticket, false, r));
+        });
+    }
+
     /// on the ui tick; `open` is the open plugin's scope and id. True after a save
     pub fn poll(&self, w: &AppWindow, open: Option<&(String, String)>) -> bool {
         let g = w.global::<PluginForm>();
@@ -164,13 +258,19 @@ impl FormGlue {
                 s.id = open
                     .filter(|(scope, _)| scope == plugins::LOCAL)
                     .map(|(_, id)| id.clone());
+                s.services = serde_json::Value::Null;
+                s.show_services(w);
                 s.show(w);
             }
+            g.set_services_error("".into());
+            g.set_checked("".into());
+            g.set_checking(false);
             g.set_more_open(false);
             g.set_saving(false);
             g.set_error("".into());
             g.set_note("".into());
             self.load();
+            self.load_services();
         }
         let mut saved = false;
         while let Ok(msg) = self.rx.try_recv() {
@@ -178,7 +278,9 @@ impl FormGlue {
             match msg {
                 Msg::Loaded(ticket, r) if ticket == s.ticket => match r {
                     Ok(data) => {
+                        let hidden = std::mem::take(&mut s.form.hidden);
                         s.form = Form::parse(s.id.as_deref().unwrap_or_default(), &data);
+                        s.form.hidden = hidden;
                         s.show(w);
                     }
                     // a plugin of the main config has no file to edit: it has no form
@@ -199,13 +301,44 @@ impl FormGlue {
                             );
                             drop(s);
                             self.load();
+                            self.load_services();
                         }
                         Err(e) => g.set_error(s.form.explain(&e).into()),
+                    }
+                }
+                Msg::Services(ticket, changed, r) if ticket == s.ticket => match r {
+                    Ok(data) => {
+                        s.services = data;
+                        if s.show_services(w) {
+                            s.show(w);
+                        }
+                        saved |= changed;
+                    }
+                    Err(e) => g.set_services_error(choices::in_words(&e).into()),
+                },
+                Msg::Checked(ticket, r) if ticket == s.ticket => {
+                    g.set_checking(false);
+                    match r {
+                        Ok(()) => g.set_checked(tr("It works.").into()),
+                        Err(e) => g.set_services_error(choices::in_words(&e).into()),
                     }
                 }
                 _ => {}
             }
         }
+        // the language of the window may have changed
+        let mut s = self.state.borrow_mut();
+        if s.show_services(w) {
+            s.show(w);
+        }
+        drop(s);
         saved
+    }
+}
+
+fn services(r: std::io::Result<Response>) -> Result<serde_json::Value, String> {
+    match r {
+        Ok(Response::Choices { data }) => Ok(data),
+        other => Err(plugins::ok_from(other).err().unwrap_or_default()),
     }
 }

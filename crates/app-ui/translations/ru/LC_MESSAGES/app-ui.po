@@ -1648,9 +1648,6 @@ msgstr "Новостные ленты"
 msgid "Follows RSS feeds and tells you what is new"
 msgstr "Следит за RSS и рассказывает, что нового"
 
-msgid "Web search (plugin name)"
-msgstr "Поиск в интернете"
-
 msgid "Searches the web through Brave or Tavily"
 msgstr "Ищет в интернете через Brave или Tavily"
 
@@ -2533,15 +2530,6 @@ msgstr "Порт исходящей почты"
 msgid "Usually 465 or 587"
 msgstr "Обычно 465 или 587"
 
-msgid "Search service"
-msgstr "Поисковый сервис"
-
-msgid "Brave and Tavily need a key, SearXNG needs an address"
-msgstr "Brave и Tavily нужен ключ, SearXNG нужен адрес"
-
-msgid "SearXNG address"
-msgstr "Адрес SearXNG"
-
 msgid "Home latitude"
 msgstr "Широта дома"
 
@@ -2932,9 +2920,6 @@ msgstr "Поиск в интернете"
 msgid "Spending"
 msgstr "Расход"
 
-msgid "It needs a newer Search plugin. Update it in the Store."
-msgstr "Нужен более новый плагин поиска. Обновите его в Магазине."
-
 msgid "The address: http://…"
 msgstr "Адрес: http://…"
 
@@ -2958,15 +2943,6 @@ msgstr "Как настроить"
 
 msgid "Get a key"
 msgstr "Получить ключ"
-
-msgid "To look things up on the web the assistant needs a search service. Pick one and paste its key. The key stays on this computer; what is searched for goes to that service."
-msgstr "Чтобы искать в интернете, помощнику нужен поисковый сервис. Выберите один и вставьте его ключ. Ключ остаётся на этом компьютере, а поисковые запросы уходят этому сервису."
-
-msgid "The Search plugin is not installed on this computer."
-msgstr "Плагин поиска не установлен на этом компьютере."
-
-msgid "Searches with {}"
-msgstr "Ищет через {}"
 
 msgid "Checking…"
 msgstr "Проверяю…"
@@ -3025,12 +3001,6 @@ msgstr "Удалённый разговор"
 msgid "{} requests. Read {} tokens, {}% of them from the cache, wrote {}."
 msgstr "Запросов: {}. Прочитано токенов: {}, из кеша {}%, написано: {}"
 
-msgid "Search works."
-msgstr "Поиск работает."
-
-msgid "This service needs a newer Search plugin. Update it in the Store."
-msgstr "Этому сервису нужен более новый плагин поиска. Обновите его в Магазине."
-
 msgid "The address must start with http:// or https://"
 msgstr "Адрес должен начинаться с http:// или https://"
 
@@ -3040,9 +3010,6 @@ msgstr "Сервис не принимает этот ключ."
 msgid "The service says the limit of requests is used up."
 msgstr "Сервис сообщает, что лимит запросов исчерпан."
 
-msgid "The search did not work: {}"
-msgstr "Поиск не сработал: {}"
-
 msgid "How much charge is left?"
 msgstr "Сколько осталось заряда?"
 
@@ -3051,3 +3018,21 @@ msgstr "Что у меня сегодня в списке?"
 
 msgid "The service cannot be reached. Check the internet connection and the address."
 msgstr "Сервис недоступен. Проверьте интернет и адрес."
+
+msgid "About me and memory"
+msgstr "Обо мне и память"
+
+msgid "App"
+msgstr "Приложение"
+
+msgid "The plugin is too old for this service. Update it in the Store."
+msgstr "Плагин слишком старый для этого сервиса. Обновите его в Магазине."
+
+msgid "It works."
+msgstr "Работает."
+
+msgid "It did not work: {}"
+msgstr "Не сработало: {}"
+
+msgid "Web search (plugin name)"
+msgstr "Поиск в интернете"
