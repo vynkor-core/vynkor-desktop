@@ -413,6 +413,47 @@ component AccessCard inherits Rectangle {
     }
 }
 
+// a name is heard in the language of speech only, so it is chosen right here too
+component NameLanguage inherits SettingRow {
+    label: @tr("You speak");
+    hint: @tr("The name is heard only when said in this language");
+    Select {
+        labels: SettingsState.language-names;
+        current: SettingsState.language-index;
+        picked(i) => { SettingsState.set-language(i); }
+    }
+}
+
+// nobody to call yet: a name and one button
+component FirstName inherits VerticalLayout {
+    property <string> name: SettingsState.agents-first-name;
+    property <string> problem;
+    spacing: 12px;
+    function turn-on() {
+        root.problem = SettingsState.agents-start(root.name);
+    }
+    SettingRow {
+        label: @tr("Name");
+        hint: @tr("Any name of 4 letters or more. You can change it later.");
+        Field {
+            width: 280px;
+            text <=> root.name;
+            accepted => { root.turn-on(); }
+        }
+    }
+    NameLanguage { }
+    if root.problem != "": ErrorText { text: root.problem; }
+    HorizontalLayout {
+        alignment: start;
+        Btn {
+            text: @tr("Turn on");
+            filled: true;
+            clicked => { root.turn-on(); }
+        }
+    }
+    Hint { text: @tr("The microphone stays on. Names are looked for on this computer only: nothing is recorded or sent until one is heard."); }
+}
+
 // one agent: its name and character, changed in place
 component AgentCard inherits Card {
     in property <AgentRow> agent;
@@ -874,6 +915,18 @@ export component SettingsScreen inherits Rectangle {
                             toggled => { SettingsState.set-conversation(!SettingsState.conversation); }
                         }
                     }
+                    if root.group == 3 && SettingsState.agents-here: Card {
+                        title: @tr("Call by name");
+                        SettingRow {
+                            label: SettingsState.agents-listen ? @tr("On") : @tr("Off");
+                            hint: SettingsState.agents-note != "" ? SettingsState.agents-note : @tr("Talk without touching the computer: say the name, wait for a short sound, then ask.");
+                            Btn {
+                                text: SettingsState.agents.length > 0 ? @tr("Open") : @tr("Set up");
+                                tonal: true;
+                                clicked => { root.group = 7; }
+                            }
+                        }
+                    }
                     if root.group == 3: Card {
                         title: @tr("Understanding speech");
                         Option {
@@ -942,13 +995,15 @@ export component SettingsScreen inherits Rectangle {
                     // ---- Agents
                     if root.group == 7: Card {
                         title: @tr("Call by name");
-                        Hint { text: @tr("Say an agent's name, hear a short sound and talk. It answers to nothing but its name."); }
+                        Hint { text: @tr("Talk without touching the computer: say the name, wait for a short sound, then ask."); }
+                        if SettingsState.agents.length == 0: FirstName { }
                         if SettingsState.agents.length > 0: RowSwitch {
-                            label: @tr("Wait for a name");
+                            label: @tr("Answer to a name");
                             hint: @tr("The microphone stays on. Names are looked for on this computer only: nothing is recorded or sent until one is heard.");
                             on: SettingsState.agents-listen;
                             toggled => { SettingsState.set-agents-listen(!SettingsState.agents-listen); }
                         }
+                        if SettingsState.agents.length > 0: NameLanguage { }
                         if SettingsState.agents-note != "" && SettingsState.agents-alert: ErrorText { text: SettingsState.agents-note; }
                         if SettingsState.agents-note != "" && !SettingsState.agents-alert: Hint { text: SettingsState.agents-note; }
                         if SettingsState.agents-need-plugin: HorizontalLayout {
@@ -967,15 +1022,15 @@ export component SettingsScreen inherits Rectangle {
                             done => { root.adding-agent = false; }
                         }
                     }
-                    if root.group == 7 && !root.adding-agent && SettingsState.agents.length < 8: HorizontalLayout {
+                    if root.group == 7 && !root.adding-agent && SettingsState.agents.length > 0 && SettingsState.agents.length < 8: HorizontalLayout {
                         alignment: start;
                         Btn {
-                            text: @tr("Add an agent");
+                            text: @tr("Add another agent");
                             tonal: true;
                             clicked => { root.adding-agent = true; }
                         }
                     }
-                    if root.group == 7: Hint { text: @tr("Each agent has its own conversation. What they may do is the same for all and is set in Permissions."); }
+                    if root.group == 7 && SettingsState.agents.length > 0: Hint { text: @tr("Each agent has its own conversation. What they may do is the same for all and is set in Permissions."); }
 
                     // ---- Reflex
                     if root.group == 8 && SettingsState.reflex-here: Card {

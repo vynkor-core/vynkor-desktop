@@ -427,6 +427,16 @@ impl SetupGlue {
             g.set(patch);
         });
         let g = self.clone();
+        st.on_agents_start(move |name| {
+            if let Some(problem) = settings::agent_problem(&name, "") {
+                return problem.into();
+            }
+            let id = format!("a{}", chrono::Utc::now().timestamp_millis());
+            let patch = g.settings.borrow().first_agent(&id, &name);
+            g.set(patch);
+            SharedString::default()
+        });
+        let g = self.clone();
         st.on_agent_save(move |id, name, heard, character| {
             if let Some(problem) = settings::agent_problem(&name, &heard) {
                 return problem.into();
@@ -465,6 +475,8 @@ impl SetupGlue {
 
     fn render_agents(&self, st: &SettingsState, s: &SettingsModel) {
         st.set_agents_listen(s.flag(&["assistants", "listen"]));
+        st.set_agents_here(s.role() == "host");
+        st.set_agents_first_name(s.first_name().into());
         let note = s.names_note();
         st.set_agents_note(note.text.into());
         st.set_agents_alert(note.alert);
@@ -620,6 +632,11 @@ impl SetupGlue {
         self.onb.borrow_mut().apply_event(ev);
     }
 
+    /// the name the microphone waits for now
+    pub fn waits_for(&self) -> Option<String> {
+        self.settings.borrow().waits_for()
+    }
+
     /// answers in, properties out; `screen` is the one on show
     pub fn poll(self: &Rc<Self>, w: &AppWindow, screen: i32) {
         while let Ok((op, resp)) = self.rx.try_recv() {
@@ -668,7 +685,8 @@ impl SetupGlue {
             REFRESH
         };
         let due = self.last_fetch.get().is_none_or(|t| t.elapsed() >= every);
-        if (screen == 5 || menu || wizard) && due {
+        // Home shows whether the microphone waits for a name
+        if (screen == 0 || screen == 5 || menu || wizard) && due {
             *self.theme.borrow_mut() = settings::read_theme(&self.theme_path);
             self.fetch();
         }

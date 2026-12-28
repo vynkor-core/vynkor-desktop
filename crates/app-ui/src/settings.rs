@@ -258,6 +258,28 @@ impl SettingsModel {
         self.agents_patch(|list| list.retain(|a| a["id"] != id))
     }
 
+    /// somebody's first agent: made and listened for in one step
+    pub fn first_agent(&self, id: &str, name: &str) -> Value {
+        let mut p = self.save_agent(id, name, "", "");
+        p["assistants"]["listen"] = true.into();
+        p
+    }
+
+    /// a name to offer, written the way the person speaks
+    pub fn first_name(&self) -> &'static str {
+        match self.text(&["voice", "language"]).as_str() {
+            "ru" | "uk" | "be" | "kk" => "Джарвис",
+            _ => "Jarvis",
+        }
+    }
+
+    /// the name the microphone waits for now, if it does
+    pub fn waits_for(&self) -> Option<String> {
+        let waits = self.text(&["assistants", "state", "state"]) == "waiting";
+        let first = self.agents().into_iter().next()?;
+        waits.then_some(first.name)
+    }
+
     pub fn listen_for_names(&self, on: bool) -> Value {
         let mut p = self.agents_patch(|_| {});
         p["assistants"]["listen"] = on.into();
@@ -274,7 +296,17 @@ impl SettingsModel {
             need_plugin,
         };
         match state.as_str() {
-            "waiting" => note(tr("Listening for a name."), false, false),
+            "waiting" => note(
+                match self.waits_for() {
+                    Some(n) => trf(
+                        "Ready. Say “{}”, wait for the sound and ask. Or in one go: “{}, what time is it?”",
+                        &[&n, &n],
+                    ),
+                    None => String::new(),
+                },
+                false,
+                false,
+            ),
             "preparing" if detail.is_empty() => note(tr("Getting ready to listen…"), false, false),
             "preparing" => note(
                 trf("Downloading the model that hears names: {}%", &[&detail]),
@@ -558,10 +590,24 @@ mod tests {
         assert_eq!((&a["name"], &a["ai"]), (&json!("Пятница"), &json!("fast")));
         assert_eq!(a["heard"], json!(["пятница"]));
         assert_eq!(p["assistants"]["listen"], true);
+        assert!(m.names_note().text.contains("Джарвис"));
+        assert_eq!(m.waits_for().as_deref(), Some("Джарвис"));
         // nobody is left to wait for
         let p = m.remove_agent("a");
         assert_eq!(p, json!({"assistants": {"listen": false, "list": []}}));
         assert_eq!(m.listen_for_names(false)["assistants"]["listen"], false);
+    }
+
+    #[test]
+    fn the_first_agent_is_listened_for_at_once() {
+        let mut m = SettingsModel::default();
+        assert_eq!((m.first_name(), m.waits_for()), ("Jarvis", None));
+        let data = json!({"voice": {"language": "ru"}});
+        m.apply_response(&Op::SettingsGet, &Response::Settings { data });
+        assert_eq!(m.first_name(), "Джарвис");
+        let p = m.first_agent("a", " Джарвис ");
+        assert_eq!(p["assistants"]["listen"], true);
+        assert_eq!(p["assistants"]["list"][0]["name"], "Джарвис");
     }
 
     #[test]

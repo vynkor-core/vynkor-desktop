@@ -271,6 +271,7 @@ export component AppWindow inherits Window {
                             root.chat-open(root.last-chat-id);
                         }
                         open-devices => { root.screen = 4; }
+                        set-up-name => { root.settings-group = 7; root.screen = 5; }
                     }
                 }
                 if root.screen == 1: Enter {

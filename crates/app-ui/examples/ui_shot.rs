@@ -50,6 +50,9 @@ struct Args {
     /// show empty lists (no devices yet, nothing installed)
     #[arg(long)]
     empty: bool,
+    /// nobody to call by name yet
+    #[arg(long)]
+    no_agents: bool,
     /// devices: the kernel can be reached from the local network
     #[arg(long)]
     lan: bool,
@@ -436,7 +439,9 @@ fn sample_agents(w: &AppWindow) {
         agent("b", "Friday".into(), String::new()),
     ]));
     st.set_agents_listen(true);
-    st.set_agents_note(tr("Listening for a name.").into());
+    let ready = "Ready. Say “{}”, wait for the sound and ask. Or in one go: “{}, what time is it?”";
+    let first = tr("Jarvis");
+    st.set_agents_note(trf(ready, &[&first, &first]).into());
     st.set_reflex_here(true);
     st.set_reflex_mode(1);
     st.set_reflex_status(tr("The model is in memory and ready.").into());
@@ -1108,6 +1113,13 @@ fn main() -> Result<()> {
     sample_voice(&w, &a.hotkey, a.servers);
     sample_access(&w);
     sample_agents(&w);
+    w.global::<SettingsState>().set_agents_here(true);
+    if a.no_agents {
+        let st = w.global::<SettingsState>();
+        st.set_agents(list(vec![]));
+        st.set_agents_listen(false);
+        st.set_agents_note("".into());
+    }
     if let Some(stage) = &a.account {
         w.set_settings_group(5);
         sample_account(&w, stage, a.error.as_deref(), a.hosted.as_deref())?;
@@ -1398,7 +1410,7 @@ fn the_window_answers_clicks_and_keys() -> Result<()> {
     ctrl("2");
     assert_eq!(heard.borrow().as_slice(), ["2"]);
     assert_eq!(window.get_screen(), 5, "the field kept the key to itself");
-    a_new_agent_is_saved(&software, &window, &mut frame, width as usize);
+    agents_are_made(&software, &window, &mut frame, width as usize);
     Ok(())
 }
 
@@ -1516,10 +1528,10 @@ fn a_phone_gets_a_name(
     st.set_lan(true);
 }
 
-/// Save always answers: it says that a name is missing, and saves once there is one. It used
-/// to be grey without a word, under a hint that read like a name already typed
+/// the first agent takes one button: its name is there already. Another one is typed in, and
+/// its Save always answers: it says that a name is missing, and saves once there is one
 #[cfg(test)]
-fn a_new_agent_is_saved(
+fn agents_are_made(
     software: &MinimalSoftwareWindow,
     window: &AppWindow,
     frame: &mut [Rgb8Pixel],
@@ -1528,16 +1540,23 @@ fn a_new_agent_is_saved(
     let st = window.global::<SettingsState>();
     let asked = Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = asked.clone();
+    st.on_agents_start(move |name| {
+        log.borrow_mut()
+            .push(("first".to_string(), name.to_string()));
+        SharedString::default()
+    });
+    let log = asked.clone();
     st.on_agent_save(move |id, name, heard, _| {
         log.borrow_mut().push((id.to_string(), name.to_string()));
         app_ui::settings::agent_problem(&name, &heard)
             .unwrap_or_default()
             .into()
     });
-    st.set_agents(list(vec![]));
-    window.set_screen(5);
-    window.set_settings_group(7);
-    advance(software, frame, stride, 600);
+    let log = asked.clone();
+    st.on_set_agents_listen(move |on| {
+        log.borrow_mut()
+            .push(("listen".to_string(), on.to_string()));
+    });
     let button = slint::platform::PointerEventButton::Left;
     let mut click = |x: f32, y: f32| {
         let position = slint::LogicalPosition::new(x, y);
@@ -1547,21 +1566,62 @@ fn a_new_agent_is_saved(
         software.dispatch_event(WindowEvent::PointerReleased { position, button });
         advance(software, frame, stride, 480);
     };
-    let last = || asked.borrow().last().cloned();
-    for name in ["Jarvis", "Friday"] {
-        click(420., 263.); // Add an agent
-        click(410., 583.); // Save
-        assert_eq!(last(), Some((String::new(), String::new())));
-        // the card is still there, its Save is lower by the line that says what is wrong
-        click(700., 315.);
-        for c in name.chars() {
-            let text = SharedString::from(c);
-            software.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-            software.dispatch_event(WindowEvent::KeyReleased { text });
-        }
-        click(410., 610.);
-        assert_eq!(last(), Some((String::new(), name.to_string())));
+    let said = |who: &str, what: &str| {
+        let last = asked.borrow().last().cloned();
+        assert_eq!(last, Some((who.to_string(), what.to_string())));
+    };
+    st.set_agents(list(vec![]));
+    st.set_agents_listen(false);
+    st.set_agents_note("".into());
+    st.set_agents_here(true);
+    window.set_screen(5);
+    window.set_settings_group(0);
+    click(870., 20.); // an empty corner, to let the page settle
+    window.set_settings_group(7);
+    click(870., 20.);
+    click(410., 365.); // Turn on
+    said("first", "Jarvis");
+
+    // Home turns the microphone on and off
+    st.set_agents(list(vec![AgentRow {
+        id: "a".into(),
+        name: "Jarvis".into(),
+        ..Default::default()
+    }]));
+    window.set_screen(0);
+    click(870., 20.);
+    click(200., 160.);
+    said("listen", "true");
+    st.set_agents_listen(true);
+    click(200., 160.);
+    said("listen", "false");
+
+    window.set_screen(5);
+    click(870., 20.);
+    let to_the_end = || {
+        let position = slint::LogicalPosition::new(600., 400.);
+        software.dispatch_event(WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.,
+            delta_y: -5000.,
+        });
+    };
+    to_the_end();
+    click(870., 20.);
+    click(420., 580.); // Add another agent
+    to_the_end();
+    click(870., 20.);
+    click(410., 540.); // Save
+    said("", "");
+    // the card is still there, its Save is lower by the line that says what is wrong
+    click(700., 281.);
+    for c in "Friday".chars() {
+        let text = SharedString::from(c);
+        software.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        software.dispatch_event(WindowEvent::KeyReleased { text });
     }
+    click(410., 580.);
+    said("", "Friday");
 }
 
 #[cfg(test)]

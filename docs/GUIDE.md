@@ -244,8 +244,12 @@ assistant can change permissions.
 
 ### Agents
 
+The first one takes one step: Settings → Agents (or **Call by name** on Home, or Settings →
+Voice), a name, **Turn on**. The button on Home then turns the microphone off and on, and the
+line under the greeting says which name it waits for.
+
 An agent has a name, a character in your own words and a conversation of its own; what it may
-do is the same for all. With **Wait for a name** on, say the name, hear a short sound and talk;
+do is the same for all. With **Answer to a name** on, say the name, hear a short sound and talk;
 "Jarvis, what time is it" in one breath works too. After an answer it listens a little longer
 without the name, then waits for the name again.
 

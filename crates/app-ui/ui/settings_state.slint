@@ -53,6 +53,12 @@ export global SettingsState {
     // the speech plugin is missing or too old
     in property <bool> agents-need-plugin;
     callback set-agents-listen(bool);
+    // this computer runs the assistant, so it can be called by name
+    in property <bool> agents-here;
+    // offered to somebody who has no agent yet
+    in property <string> agents-first-name: "Jarvis";
+    // the first agent and the microphone in one step; what is wrong, or empty
+    callback agents-start(string) -> string;
     // an empty id: a new one
     // what is wrong with it, or empty when it went to be saved
     callback agent-save(string, string, string, string) -> string;

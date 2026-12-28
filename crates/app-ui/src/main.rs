@@ -372,7 +372,7 @@ fn main() -> anyhow::Result<()> {
             let c = m.circle(t);
             w.set_circle_radius(c.radius);
             w.set_circle_wave(c.wave);
-            w.set_status(m.status_text().into());
+            w.set_status(m.status_text(setup_glue.waits_for().as_deref()).into());
             w.set_last_reply(m.last_reply.as_str().into());
             w.set_connected(m.connected);
             w.global::<Device>().set_connected(m.connected);

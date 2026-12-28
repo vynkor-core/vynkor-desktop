@@ -2437,20 +2437,11 @@ msgstr "Например: спокойный, краткий, чуть ирон�
 msgid "Call by name"
 msgstr "Позвать по имени"
 
-msgid "Say an agent's name, hear a short sound and talk. It answers to nothing but its name."
-msgstr "Назовите имя агента, дождитесь короткого сигнала и говорите. Он отзывается только на своё имя."
-
-msgid "Wait for a name"
-msgstr "Ждать имя"
-
 msgid "The microphone stays on. Names are looked for on this computer only: nothing is recorded or sent until one is heard."
 msgstr "Микрофон остаётся включён. Имя ищется только на этом компьютере: пока оно не прозвучало, ничего не записывается и не отправляется."
 
 msgid "Open the Store"
 msgstr "Открыть магазин"
-
-msgid "Add an agent"
-msgstr "Добавить агента"
 
 msgid "Each agent has its own conversation. What they may do is the same for all and is set in Permissions."
 msgstr "У каждого агента свой разговор. Что им можно делать, общее для всех и задаётся в «Правах»."
@@ -2500,9 +2491,6 @@ msgstr "30 мин"
 msgid "Never"
 msgstr "Никогда"
 
-msgid "Listening for a name."
-msgstr "Жду имя."
-
 msgid "Getting ready to listen…"
 msgstr "Готовлюсь слушать…"
 
@@ -2532,3 +2520,30 @@ msgstr "Рефлекс сейчас не отвечает."
 
 msgid "Since the start: took {} commands, passed {} on."
 msgstr "С запуска: взял команд — {}, передал дальше — {}."
+
+msgid "Talk without touching the computer: say the name, wait for a short sound, then ask."
+msgstr "Говорите, не трогая компьютер: назовите имя, дождитесь короткого сигнала и спросите."
+
+msgid "Any name of 4 letters or more. You can change it later."
+msgstr "Любое имя от 4 букв. Потом его можно поменять."
+
+msgid "The name is heard only when said in this language"
+msgstr "Имя слышно, только если сказать его на этом языке"
+
+msgid "Answer to a name"
+msgstr "Отзываться на имя"
+
+msgid "Add another agent"
+msgstr "Добавить ещё агента"
+
+msgid "Ready. Say “{}”, wait for the sound and ask. Or in one go: “{}, what time is it?”"
+msgstr "Готово. Скажите «{}», дождитесь сигнала и спросите. Или сразу: «{}, который час?»"
+
+msgid "Answers to its name"
+msgstr "Отзывается на имя"
+
+msgid "Say “{}” or tap the circle"
+msgstr "Скажите «{}» или нажмите на круг"
+
+msgid "Set up"
+msgstr "Настроить"
