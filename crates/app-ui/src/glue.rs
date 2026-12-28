@@ -11,6 +11,7 @@ use app_ui::access::AccessModel;
 use app_ui::account::{self as account_view, AccountModel, AccountOp, AccountView, UsageView};
 use app_ui::keys::{self, Held, Pressed};
 use app_ui::link;
+use app_ui::memory::MemoryModel;
 use app_ui::onboarding::{self, AiForm, OnboardingModel, Preset, Role};
 use app_ui::settings::{self, Op, SettingsModel, ThemeView};
 use ipc_local::{Event, Request, Response};
@@ -18,8 +19,8 @@ use serde_json::json;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
-    AccessGroup, AccessLog, AccessRow, AccountState, AgentRow, AppWindow, Device, OnboardingState,
-    SettingsState, UsageBarData, UsageRowData, UsageTotal,
+    AccessGroup, AccessLog, AccessRow, AccountState, AgentRow, AppWindow, Device, MemoryRow,
+    OnboardingState, SettingsState, UsageBarData, UsageRowData, UsageTotal,
 };
 
 /// settings are re-read this often while the screen is open
@@ -63,6 +64,9 @@ pub struct SetupGlue {
     usage_fetch: Cell<Option<Instant>>,
     usage_shown: RefCell<Option<UsageView>>,
     access: RefCell<AccessModel>,
+    memory: RefCell<MemoryModel>,
+    memory_shown: RefCell<Option<(app_ui::i18n::Lang, Vec<app_ui::memory::Fact>)>>,
+    memory_fetch: Cell<Option<Instant>>,
     access_shown: RefCell<Option<(app_ui::i18n::Lang, Vec<app_ui::access::Group>)>>,
     access_fetch: Cell<Option<Instant>>,
     agents_shown: RefCell<Option<Vec<settings::Agent>>>,
@@ -118,6 +122,9 @@ impl SetupGlue {
             usage_fetch: Cell::new(None),
             usage_shown: RefCell::new(None),
             access: RefCell::default(),
+            memory: RefCell::default(),
+            memory_shown: RefCell::new(None),
+            memory_fetch: Cell::new(None),
             access_shown: RefCell::new(None),
             access_fetch: Cell::new(None),
             agents_shown: RefCell::new(None),
@@ -126,6 +133,7 @@ impl SetupGlue {
         glue.wire_onboarding(window);
         glue.wire_account(window);
         glue.wire_access(window);
+        glue.wire_memory(window);
         glue.wire_agents(window);
         glue
     }
@@ -419,6 +427,74 @@ impl SetupGlue {
         st.on_access_reset(move || g.send(Op::Access, Request::AccessReset));
     }
 
+    fn wire_memory(self: &Rc<Self>, window: &AppWindow) {
+        let st = window.global::<SettingsState>();
+        let owner = |name, about, remember| Request::OwnerSet {
+            name,
+            about,
+            remember,
+        };
+        let g = self.clone();
+        st.on_owner_name_save(move |t| g.send(Op::Memory, owner(Some(t.into()), None, None)));
+        let g = self.clone();
+        st.on_owner_about_save(move |t| g.send(Op::Memory, owner(None, Some(t.into()), None)));
+        let g = self.clone();
+        st.on_set_memory_learn(move |on| g.send(Op::Memory, owner(None, None, Some(on))));
+        let g = self.clone();
+        st.on_memory_add(move |t| g.send(Op::Memory, Request::MemoryAdd { text: t.into() }));
+        let g = self.clone();
+        st.on_memory_edit(move |id, text| {
+            g.send(
+                Op::Memory,
+                Request::MemoryEdit {
+                    id: id.into(),
+                    text: text.into(),
+                },
+            )
+        });
+        let g = self.clone();
+        st.on_memory_remove(move |id| g.send(Op::Memory, Request::MemoryRemove { id: id.into() }));
+        let g = self.clone();
+        st.on_memory_clear(move || g.send(Op::Memory, Request::MemoryClear));
+        let g = self.clone();
+        st.on_memory_search(move |q| g.memory.borrow_mut().query = q.into());
+    }
+
+    fn render_memory(&self, w: &AppWindow) {
+        let st = w.global::<SettingsState>();
+        let m = self.memory.borrow();
+        st.set_memory_loaded(m.loaded());
+        st.set_memory_error(m.error.as_str().into());
+        st.set_memory_total(m.total() as i32);
+        st.set_memory_learn(m.remember());
+        // an unchanged text must not disturb what is being typed
+        if st.get_owner_name().as_str() != m.name() {
+            st.set_owner_name(m.name().into());
+        }
+        if st.get_owner_about().as_str() != m.about() {
+            st.set_owner_about(m.about().into());
+        }
+        let next = (
+            app_ui::i18n::current(),
+            m.facts(chrono::Utc::now().timestamp_millis()),
+        );
+        if self.memory_shown.borrow().as_ref() == Some(&next) {
+            return;
+        }
+        let rows: Vec<MemoryRow> = next
+            .1
+            .iter()
+            .map(|f| MemoryRow {
+                id: f.id.as_str().into(),
+                text: f.text.as_str().into(),
+                from: f.from.as_str().into(),
+                chat: f.chat.as_str().into(),
+            })
+            .collect();
+        st.set_memory_facts(ModelRc::new(VecModel::from(rows)));
+        *self.memory_shown.borrow_mut() = Some(next);
+    }
+
     fn wire_agents(self: &Rc<Self>, window: &AppWindow) {
         let st = window.global::<SettingsState>();
         let g = self.clone();
@@ -648,6 +724,10 @@ impl SetupGlue {
                 }
                 continue;
             }
+            if op == Op::Memory {
+                self.memory.borrow_mut().apply(&resp);
+                continue;
+            }
             if op == Op::AccessLog {
                 self.show_access_log(w, &resp);
                 continue;
@@ -736,6 +816,19 @@ impl SetupGlue {
             self.render_access(w);
         } else {
             self.access_fetch.set(None);
+        }
+        if screen == 5 && [9, 10].contains(&w.get_settings_group()) {
+            let due = self
+                .memory_fetch
+                .get()
+                .is_none_or(|t| t.elapsed() >= ACCESS_REFRESH);
+            if due {
+                self.memory_fetch.set(Some(Instant::now()));
+                self.send(Op::Memory, Request::MemoryGet);
+            }
+            self.render_memory(w);
+        } else {
+            self.memory_fetch.set(None);
         }
         self.render(w);
         self.render_account(w);

@@ -983,6 +983,19 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         voice.replies_watch(),
         setup.state_watch(),
     ));
+    {
+        let (hub, mut learned) = (hub.clone(), voice.link().learned());
+        tokio::spawn(async move {
+            use tokio::sync::broadcast::error::RecvError;
+            loop {
+                match learned.recv().await {
+                    Ok(facts) => hub.publish(ipc_local::Event::Remembered { facts }),
+                    Err(RecvError::Lagged(_)) => {}
+                    Err(RecvError::Closed) => return,
+                }
+            }
+        });
+    }
     tokio::spawn(ui_events::run_levels(
         hub.clone(),
         std::sync::Arc::new(voice.clone()),

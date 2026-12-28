@@ -16,6 +16,7 @@ pub mod keys;
 pub mod link;
 pub mod look;
 pub mod look_notice;
+pub mod memory;
 pub mod model;
 pub mod onboarding;
 pub mod palette;

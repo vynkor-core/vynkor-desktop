@@ -44,7 +44,32 @@ export struct AgentRow {
     character: string,
 }
 
+// one thing the assistant remembers
+export struct MemoryRow {
+    id: string,
+    text: string,
+    from: string,
+    // the conversation it was picked up in, or empty
+    chat: string,
+}
+
 export global SettingsState {
+    // what the person says about themselves, and what the assistant remembers
+    in property <bool> memory-loaded;
+    in property <string> memory-error;
+    in property <string> owner-name;
+    in property <string> owner-about;
+    in property <bool> memory-learn;
+    in property <int> memory-total;
+    in property <[MemoryRow]> memory-facts;
+    callback owner-name-save(string);
+    callback owner-about-save(string);
+    callback set-memory-learn(bool);
+    callback memory-add(string);
+    callback memory-edit(string, string);
+    callback memory-remove(string);
+    callback memory-clear();
+    callback memory-search(string);
     // the agents, and whether the microphone waits for their names
     in property <bool> agents-listen;
     in property <[AgentRow]> agents;

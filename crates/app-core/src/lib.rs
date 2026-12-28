@@ -21,6 +21,7 @@ pub mod kernel;
 pub mod local_settings;
 pub mod look_actions;
 pub mod look_cmd;
+pub mod memory;
 pub mod plugins_api;
 pub mod ptt;
 pub mod reflex;

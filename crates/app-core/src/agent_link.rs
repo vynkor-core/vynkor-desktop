@@ -112,13 +112,18 @@ struct Sound {
 struct Side {
     sound: mpsc::Receiver<Sound>,
     names: tokio::sync::broadcast::Sender<NameHeard>,
+    learned: tokio::sync::broadcast::Sender<Vec<String>>,
 }
+
+/// the agent picked up facts from a conversation
+const REMEMBERED: &str = "plugin.agent.remembered";
 
 #[derive(Clone)]
 pub struct AgentLink {
     tx: mpsc::Sender<Call>,
     sound: mpsc::Sender<Sound>,
     names: tokio::sync::broadcast::Sender<NameHeard>,
+    learned: tokio::sync::broadcast::Sender<Vec<String>>,
     connected: Arc<AtomicBool>,
     status: watch::Receiver<BridgeStatus>,
     /// chats session of each assistant's conversation, from its last goal_start reply
@@ -172,6 +177,7 @@ impl AgentLink {
         let provider: Arc<OnceLock<ActionHandler>> = Arc::default();
         let (sound, sound_rx) = mpsc::channel(64);
         let names = tokio::sync::broadcast::channel(8).0;
+        let learned = tokio::sync::broadcast::channel(8).0;
         tokio::spawn(link_task(
             socket_path,
             auth,
@@ -181,12 +187,14 @@ impl AgentLink {
             Side {
                 sound: sound_rx,
                 names: names.clone(),
+                learned: learned.clone(),
             },
         ));
         AgentLink {
             tx,
             sound,
             names,
+            learned,
             connected,
             status,
             sessions: Arc::default(),
@@ -265,6 +273,11 @@ impl AgentLink {
     /// (the session was deleted)
     pub fn forget_session(&self, id: &str) {
         self.sessions().retain(|_, s| s != id);
+    }
+
+    /// the facts the agent picks up from now on
+    pub fn learned(&self) -> tokio::sync::broadcast::Receiver<Vec<String>> {
+        self.learned.subscribe()
     }
 
     /// up to date with the names heard from now on
@@ -705,7 +718,10 @@ async fn serve(
     provider: &OnceLock<ActionHandler>,
     side: &mut Side,
 ) -> Option<String> {
-    if let Err(e) = client.subscribe(vec![NAME_HEARD.into()]).await {
+    if let Err(e) = client
+        .subscribe(vec![NAME_HEARD.into(), REMEMBERED.into()])
+        .await
+    {
         warn!(error = %e, "names will not be heard");
     }
     let mut ping = tokio::time::interval(PING_EVERY);
@@ -806,6 +822,15 @@ async fn serve(
                         }
                     }
                     Some(envelope::Payload::Event(ev)) => {
+                        if ev.event_type == REMEMBERED {
+                            #[derive(Deserialize)]
+                            struct Remembered {
+                                facts: Vec<String>,
+                            }
+                            if let Ok(r) = serde_json::from_slice::<Remembered>(&ev.payload_json) {
+                                let _ = side.learned.send(r.facts);
+                            }
+                        }
                         if ev.event_type == NAME_HEARD {
                             match serde_json::from_slice::<NameHeard>(&ev.payload_json) {
                                 Ok(n) => {

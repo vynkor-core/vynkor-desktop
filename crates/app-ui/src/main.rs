@@ -266,6 +266,9 @@ fn main() -> anyhow::Result<()> {
                     dev.borrow_mut().apply_event(ev);
                     setup_glue.apply_event(ev);
                     blocks_glue.apply_event(ev);
+                    if let Event::Remembered { facts } = ev {
+                        snack.borrow_mut().remembered(facts, Instant::now());
+                    }
                     if snack.borrow_mut().on_event(ev, Instant::now()) {
                         sound::play(Cue::Done);
                         show_look_changes(&w);
@@ -435,6 +438,7 @@ fn show_snack(w: &AppWindow, s: &Snackbar) {
                 w.set_snack_text(c.text.as_str().into());
             }
             w.set_snack_undo(c.undo.is_some());
+            w.set_snack_memory(c.memory);
             w.set_snack_shown(true);
         }
         None => w.set_snack_shown(false),
@@ -446,6 +450,14 @@ fn wire_look_changes(window: &AppWindow, snack: &Rc<RefCell<Snackbar>>) {
     window.on_snack_act({
         let (snack, weak) = (snack.clone(), window.as_weak());
         move || {
+            if snack.borrow().current().is_some_and(|c| c.memory) {
+                snack.borrow_mut().dismiss();
+                if let Some(w) = weak.upgrade() {
+                    w.set_settings_group(10);
+                    w.set_screen(5);
+                }
+                return;
+            }
             let files = theme::look_change::Files::config();
             match snack.borrow_mut().undo(&files, Instant::now()) {
                 Ok(()) => sound::play(Cue::Done),

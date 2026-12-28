@@ -53,7 +53,12 @@ impl MainModel {
                 self.last_reply = last_reply;
             }
             UiMsg::Event(Event::Levels { mic, out, bass }) => self.levels = (mic, out, bass),
-            UiMsg::Event(Event::Show | Event::Look { .. } | Event::BlockData { .. }) => {}
+            UiMsg::Event(
+                Event::Show
+                | Event::Look { .. }
+                | Event::Remembered { .. }
+                | Event::BlockData { .. },
+            ) => {}
         }
     }
 

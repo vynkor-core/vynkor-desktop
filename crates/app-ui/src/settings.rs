@@ -45,6 +45,8 @@ pub enum Op {
     Access,
     /// what it asked for lately
     AccessLog,
+    /// what it remembers, and about the person (answers go to the memory model only)
+    Memory,
     /// the Account card (its answers go to the account model only)
     Account(crate::account::AccountOp),
 }

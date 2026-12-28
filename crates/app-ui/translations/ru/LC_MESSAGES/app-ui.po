@@ -2547,3 +2547,87 @@ msgstr "Скажите «{}» или нажмите на круг"
 
 msgid "Set up"
 msgstr "Настроить"
+
+msgid "About me"
+msgstr "Обо мне"
+
+msgid "Every agent knows this in every conversation."
+msgstr "Это знают все агенты в каждом разговоре."
+
+msgid "What to call you"
+msgstr "Как к вам обращаться"
+
+msgid "Empty: the agent does without a name"
+msgstr "Пусто: агент обходится без имени"
+
+msgid "Worth knowing"
+msgstr "Что агенту стоит знать"
+
+msgid "Your city, work, habits: whatever you would tell a helper once"
+msgstr "Город, работа, привычки: то, что вы один раз сказали бы помощнику"
+
+msgid "For example: I live in Tashkent, I don't eat meat"
+msgstr "Например: живу в Ташкенте, не ем мясо"
+
+msgid "Remember from conversations"
+msgstr "Запоминать из разговоров"
+
+msgid "After an answer the agent notes lasting facts about you: people, places, tastes. It takes one more short request to the model."
+msgstr "После ответа агент отмечает то, что пригодится надолго: людей, места, вкусы. Это ещё один короткий запрос к модели."
+
+msgid "The facts are kept on the computer the agent runs on. They go to the model together with your requests, also when the switch is off. You can say “remember that…” and “forget that…”."
+msgstr "Факты хранятся на компьютере, где работает агент. К модели они уходят вместе с вашими просьбами, даже когда переключатель выключен. Можно сказать «запомни, что…» и «забудь, что…»."
+
+msgid "What it remembers: {}"
+msgstr "Что он помнит: {}"
+
+msgid "What it remembers"
+msgstr "Что он помнит"
+
+msgid "Add a fact: my sister's name is Laura"
+msgstr "Добавить факт: сестру зовут Лаура"
+
+msgid "Search the memory"
+msgstr "Искать в памяти"
+
+msgid "Nothing yet."
+msgstr "Пока ничего."
+
+msgid "Nothing found."
+msgstr "Ничего не найдено."
+
+msgid "Forget everything"
+msgstr "Забыть всё"
+
+msgid "Yes, forget all {}"
+msgstr "Да, забыть всё ({})"
+
+msgid "Edit"
+msgstr "Изменить"
+
+msgid "Forget"
+msgstr "Забыть"
+
+msgid "You wrote it, {}"
+msgstr "Вы написали, {}"
+
+msgid "You asked to remember it, {}"
+msgstr "Вы попросили запомнить, {}"
+
+msgid "From a conversation, {}"
+msgstr "Из разговора, {}"
+
+msgid "The agent plugin is too old for this. Update it in the Store."
+msgstr "Плагин агента слишком старый для этого. Обновите его в Магазине."
+
+msgid "Too long: keep one fact within 512 characters."
+msgstr "Слишком длинно: один факт не больше 512 символов."
+
+msgid "The memory is full. Delete something first."
+msgstr "Память заполнена. Сначала удалите что-нибудь."
+
+msgid "The assistant did not answer: {}"
+msgstr "Ассистент не ответил: {}"
+
+msgid "Remembered: {}"
+msgstr "Запомнил: {}"

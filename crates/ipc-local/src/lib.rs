@@ -101,6 +101,29 @@ pub enum Request {
     },
     /// back to the defaults; answers with `Access`
     AccessReset,
+    /// what the assistant remembers; this and the next ones answer with `Memory`
+    MemoryGet,
+    MemoryAdd {
+        text: String,
+    },
+    MemoryEdit {
+        id: String,
+        text: String,
+    },
+    MemoryRemove {
+        id: String,
+    },
+    MemoryClear,
+    /// what the person says about themselves; what is not given stays
+    OwnerSet {
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        about: Option<String>,
+        /// learn from conversations
+        #[serde(default)]
+        remember: Option<bool>,
+    },
     VoiceApproval,
     VoiceDecision {
         goal_id: String,
@@ -348,6 +371,8 @@ pub enum Event {
         #[serde(default)]
         undone: bool,
     },
+    /// the assistant picked these up from a conversation
+    Remembered { facts: Vec<String> },
     /// the current inputs of free block `id`: field name → value; `error` names a
     /// source that did not answer; `loading` until every source answered once
     BlockData {
@@ -480,6 +505,11 @@ pub enum Response {
     /// `{here, groups: [{id, name, actions: [{name, description, mode, critical}]}]}`;
     /// not `here`: the assistant runs on another computer
     Access {
+        data: serde_json::Value,
+    },
+    /// `{owner: {name, about, remember}, facts: [{id, text, ts, by, session_id}]}`,
+    /// newest first; `by` is `user|asked|chat`
+    Memory {
         data: serde_json::Value,
     },
     Models {

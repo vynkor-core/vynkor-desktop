@@ -712,6 +712,8 @@ export component Field inherits Rectangle {
     in property <string> placeholder-text;
     in property <InputType> input-type: InputType.text;
     in property <bool> enabled: true;
+    // what a screen reader says
+    in property <string> label;
     out property <bool> has-focus: input.has-focus;
     callback accepted(string);
     callback edited(string);
@@ -731,6 +733,7 @@ export component Field inherits Rectangle {
             y: (parent.height - self.height) / 2;
             text <=> root.text;
             input-type: root.input-type;
+            accessible-label: root.label != "" ? root.label : root.placeholder-text;
             enabled: root.enabled;
             single-line: true;
             vertical-alignment: center;

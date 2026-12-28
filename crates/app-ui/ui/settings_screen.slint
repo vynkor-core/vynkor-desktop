@@ -1,9 +1,9 @@
 import { Theme } from "theme.slint";
 import { Look } from "look.slint";
-import { Btn, Choice, Select, SettingRow, KeyCap, CopyBtn, Switch, Card, Hint, ErrorText, ScreenHeader, Notice, Field, Scroller, IconBtn } from "widgets.slint";
+import { Btn, Choice, Select, SettingRow, KeyCap, CopyBtn, Switch, Card, Hint, ErrorText, ScreenHeader, Notice, Field, Scroller, IconBtn, SearchField } from "widgets.slint";
 import { Blocks } from "blocks.slint";
 import { HomeGrid } from "home_grid.slint";
-import { SettingsState, AccessGroup, AgentRow } from "settings_state.slint";
+import { SettingsState, AccessGroup, AgentRow, MemoryRow } from "settings_state.slint";
 import { AccountCards, AccountState } from "account.slint";
 
 // a ready-made look: a small preview of its colors and shape
@@ -189,9 +189,13 @@ component SaveField inherits HorizontalLayout {
     in property <InputType> input-type: InputType.text;
     callback save(string);
     in-out property <string> draft: root.saved;
+    // takes the whole line
+    in property <bool> wide: false;
     spacing: 8px;
     Field {
-        width: 280px;
+        min-width: root.wide ? 80px : 280px;
+        max-width: root.wide ? 2000px : 280px;
+        horizontal-stretch: 1;
         text <=> root.draft;
         input-type: root.input-type;
         placeholder-text: root.placeholder-text;
@@ -455,6 +459,75 @@ component FirstName inherits VerticalLayout {
 }
 
 // one agent: its name and character, changed in place
+// one fact: read it, correct it, forget it
+component MemoryCard inherits Rectangle {
+    in property <MemoryRow> fact;
+    property <bool> editing: false;
+    property <string> draft;
+    height: box.preferred-height;
+    box := HorizontalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 8px;
+        if !root.editing: VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.fact.text;
+                font-size: Look.text-body - 1px;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.fact.from;
+                font-size: Look.text-caption;
+                color: Theme.on-surface-variant;
+                overflow: elide;
+            }
+        }
+        if !root.editing: VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 4px;
+                Btn {
+                    text: @tr("Edit");
+                    clicked => {
+                        root.draft = root.fact.text;
+                        root.editing = true;
+                    }
+                }
+                IconBtn {
+                    icon: @image-url("icons/delete.svg");
+                    label: @tr("Forget");
+                    clicked => { SettingsState.memory-remove(root.fact.id); }
+                }
+            }
+        }
+        if root.editing: Field {
+            horizontal-stretch: 1;
+            text <=> root.draft;
+            label: @tr("Edit");
+            accepted(t) => { root.save(); }
+        }
+        if root.editing: Btn {
+            text: @tr("Save");
+            filled: true;
+            clicked => { root.save(); }
+        }
+        if root.editing: Btn {
+            text: @tr("Cancel");
+            clicked => { root.editing = false; }
+        }
+    }
+    function save() {
+        if (root.draft != "" && root.draft != root.fact.text) {
+            SettingsState.memory-edit(root.fact.id, root.draft);
+        }
+        root.editing = false;
+    }
+}
+
 component AgentCard inherits Card {
     in property <AgentRow> agent;
     // it is being made: not saved yet
@@ -525,19 +598,21 @@ component AgentCard inherits Card {
 export component SettingsScreen inherits Rectangle {
     callback open-store();
     property <bool> adding-agent: false;
+    property <string> new-fact;
+    property <bool> clearing: false;
     background: Theme.surface;
     // what the person typed into the hex field
     property <string> seed-draft: SettingsState.seed;
     property <bool> custom-color: false;
     // 0 General, 1 Appearance, 2 Home, 3 Voice, 4 Shortcuts, 5 Account (shown on top),
-    // 6 Assistant, 7 Agents, 8 Reflex
+    // 6 Assistant, 7 Agents, 8 Reflex, 9 About me, 10 Memory
     in-out property <int> group: 0;
-    property <[string]> groups: [@tr("General"), @tr("Appearance"), @tr("Home"), @tr("Voice"), @tr("Agents"), @tr("Permissions"), @tr("Shortcuts"), @tr("Reflex")];
+    property <[string]> groups: [@tr("General"), @tr("Appearance"), @tr("Home"), @tr("Voice"), @tr("Agents"), @tr("About me"), @tr("Memory"), @tr("Permissions"), @tr("Shortcuts"), @tr("Reflex")];
     // the last page is there only with its plugin
-    property <int> group-count: SettingsState.reflex-here ? 8 : 7;
+    property <int> group-count: SettingsState.reflex-here ? 10 : 9;
     // which page each line of the list opens
-    property <[int]> group-ids: [0, 1, 2, 3, 7, 6, 4, 8];
-    property <[image]> group-icons: [@image-url("icons/tune.svg"), @image-url("icons/palette.svg"), @image-url("icons/home.svg"), @image-url("icons/mic.svg"), @image-url("icons/smart_toy.svg"), @image-url("icons/check_circle.svg"), @image-url("icons/keyboard.svg"), @image-url("icons/bolt.svg")];
+    property <[int]> group-ids: [0, 1, 2, 3, 7, 9, 10, 6, 4, 8];
+    property <[image]> group-icons: [@image-url("icons/tune.svg"), @image-url("icons/palette.svg"), @image-url("icons/home.svg"), @image-url("icons/mic.svg"), @image-url("icons/smart_toy.svg"), @image-url("icons/person.svg"), @image-url("icons/neurology.svg"), @image-url("icons/check_circle.svg"), @image-url("icons/keyboard.svg"), @image-url("icons/bolt.svg")];
     property <bool> narrow: root.width < 720px;
 
     VerticalLayout {
@@ -547,10 +622,10 @@ export component SettingsScreen inherits Rectangle {
         ScreenHeader {
             title: @tr("Settings");
             if root.narrow: Select {
-                property <[string]> most: [@tr("Account"), root.groups[0], root.groups[1], root.groups[2], root.groups[3], root.groups[4], root.groups[5], root.groups[6]];
-                property <[string]> all: [@tr("Account"), root.groups[0], root.groups[1], root.groups[2], root.groups[3], root.groups[4], root.groups[5], root.groups[6], root.groups[7]];
+                property <[string]> most: [@tr("Account"), root.groups[0], root.groups[1], root.groups[2], root.groups[3], root.groups[4], root.groups[5], root.groups[6], root.groups[7], root.groups[8]];
+                property <[string]> all: [@tr("Account"), root.groups[0], root.groups[1], root.groups[2], root.groups[3], root.groups[4], root.groups[5], root.groups[6], root.groups[7], root.groups[8], root.groups[9]];
                 labels: SettingsState.reflex-here ? self.all : self.most;
-                current: root.group == 5 ? 0 : root.group == 7 ? 5 : root.group == 6 ? 6 : root.group == 4 ? 7 : root.group == 8 ? 8 : root.group + 1;
+                current: root.group == 5 ? 0 : root.group == 7 ? 5 : root.group == 9 ? 6 : root.group == 10 ? 7 : root.group == 6 ? 8 : root.group == 4 ? 9 : root.group == 8 ? 10 : root.group + 1;
                 picked(i) => { root.group = i == 0 ? 5 : root.group-ids[i - 1]; }
             }
         }
@@ -1031,6 +1106,85 @@ export component SettingsScreen inherits Rectangle {
                         }
                     }
                     if root.group == 7 && SettingsState.agents.length > 0: Hint { text: @tr("Each agent has its own conversation. What they may do is the same for all and is set in Permissions."); }
+
+                    // ---- About me
+                    if (root.group == 9 || root.group == 10) && SettingsState.memory-error != "": ErrorText { text: SettingsState.memory-error; }
+                    if root.group == 9: Card {
+                        title: @tr("About me");
+                        Hint { text: @tr("Every agent knows this in every conversation."); }
+                        SettingRow {
+                            label: @tr("What to call you");
+                            hint: @tr("Empty: the agent does without a name");
+                            SaveField {
+                                saved: SettingsState.owner-name;
+                                save(t) => { SettingsState.owner-name-save(t); }
+                            }
+                        }
+                        Line { }
+                        SettingRow {
+                            label: @tr("Worth knowing");
+                            hint: @tr("Your city, work, habits: whatever you would tell a helper once");
+                        }
+                        SaveField {
+                            wide: true;
+                            saved: SettingsState.owner-about;
+                            placeholder-text: @tr("For example: I live in Tashkent, I don't eat meat");
+                            save(t) => { SettingsState.owner-about-save(t); }
+                        }
+                    }
+
+                    // ---- Memory
+                    if root.group == 10: Card {
+                        title: @tr("Memory");
+                        RowSwitch {
+                            label: @tr("Remember from conversations");
+                            hint: @tr("After an answer the agent notes lasting facts about you: people, places, tastes. It takes one more short request to the model.");
+                            on: SettingsState.memory-learn;
+                            toggled => { SettingsState.set-memory-learn(!SettingsState.memory-learn); }
+                        }
+                        Hint { text: @tr("The facts are kept on the computer the agent runs on. They go to the model together with your requests, also when the switch is off. You can say “remember that…” and “forget that…”."); }
+                    }
+                    if root.group == 10: Card {
+                        title: SettingsState.memory-total > 0 ? @tr("What it remembers: {}", SettingsState.memory-total) : @tr("What it remembers");
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Field {
+                                horizontal-stretch: 1;
+                                text <=> root.new-fact;
+                                placeholder-text: @tr("Add a fact: my sister's name is Laura");
+                                accepted(t) => { if (t != "") { SettingsState.memory-add(t); root.new-fact = ""; } }
+                            }
+                            if root.new-fact != "": Btn {
+                                text: @tr("Add");
+                                filled: true;
+                                clicked => { SettingsState.memory-add(root.new-fact); root.new-fact = ""; }
+                            }
+                        }
+                        if SettingsState.memory-total > 5: SearchField {
+                            hint: @tr("Search the memory");
+                            edited(t) => { SettingsState.memory-search(t); }
+                        }
+                        if SettingsState.memory-loaded && SettingsState.memory-total == 0: Hint { text: @tr("Nothing yet."); }
+                        if SettingsState.memory-total > 0 && SettingsState.memory-facts.length == 0: Hint { text: @tr("Nothing found."); }
+                        for f in SettingsState.memory-facts: MemoryCard { fact: f; }
+                    }
+                    if root.group == 10 && SettingsState.memory-total > 0: HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        if !root.clearing: Btn {
+                            text: @tr("Forget everything");
+                            clicked => { root.clearing = true; }
+                        }
+                        if root.clearing: Btn {
+                            text: @tr("Yes, forget all {}", SettingsState.memory-total);
+                            filled: true;
+                            clicked => { root.clearing = false; SettingsState.memory-clear(); }
+                        }
+                        if root.clearing: Btn {
+                            text: @tr("Cancel");
+                            clicked => { root.clearing = false; }
+                        }
+                    }
 
                     // ---- Reflex
                     if root.group == 8 && SettingsState.reflex-here: Card {

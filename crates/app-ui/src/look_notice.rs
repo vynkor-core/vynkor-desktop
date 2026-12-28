@@ -15,6 +15,8 @@ pub const SHOW_FOR: Duration = Duration::from_secs(8);
 pub struct Snack {
     /// the history entry «Undo» restores; `None`: no action
     pub undo: Option<u64>,
+    /// it is about a new memory: the action opens that page
+    pub memory: bool,
     pub text: String,
     until: Instant,
 }
@@ -33,6 +35,7 @@ impl Snackbar {
     fn show(&mut self, text: String, undo: Option<u64>, now: Instant) {
         self.cur = Some(Snack {
             undo,
+            memory: false,
             text,
             until: now + SHOW_FOR,
         });
@@ -54,6 +57,17 @@ impl Snackbar {
             self.show(trf("Look changed: {}", &[summary]), Some(*id), now);
         }
         true
+    }
+
+    /// the assistant picked something up: say what, so that nothing is kept in secret
+    pub fn remembered(&mut self, facts: &[String], now: Instant) {
+        if facts.is_empty() {
+            return;
+        }
+        self.show(trf("Remembered: {}", &[&facts.join("; ")]), None, now);
+        if let Some(c) = &mut self.cur {
+            c.memory = true;
+        }
     }
 
     /// hide once its time is up; true when it just went
@@ -162,6 +176,20 @@ mod tests {
         assert!(!s.tick(t0 + SHOW_FOR - Duration::from_millis(1)));
         assert!(s.tick(t0 + SHOW_FOR));
         assert!(s.current().is_none());
+    }
+
+    #[test]
+    fn a_new_memory_is_told() {
+        let mut s = Snackbar::default();
+        let t0 = Instant::now();
+        s.remembered(&[], t0);
+        assert!(s.current().is_none());
+        s.remembered(&["Has a cat".into(), "Likes jazz".into()], t0);
+        let c = s.current().unwrap();
+        assert_eq!(c.text, "Remembered: Has a cat; Likes jazz");
+        assert!(c.memory && c.undo.is_none());
+        s.on_event(&look_ev(1, "Rail", false), t0);
+        assert!(!s.current().unwrap().memory);
     }
 
     #[test]

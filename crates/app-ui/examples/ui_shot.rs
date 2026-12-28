@@ -424,6 +424,30 @@ fn sample_voice(w: &AppWindow, hotkey: &str, servers: bool) {
     }
 }
 
+/// what the person told, and what the assistant picked up
+fn sample_memory(w: &AppWindow) {
+    let st = w.global::<SettingsState>();
+    st.set_owner_name("Laura".into());
+    st.set_memory_loaded(true);
+    st.set_memory_learn(true);
+    let row = |text: &str, from: &str, ago: &str| MemoryRow {
+        id: text.into(),
+        text: app_ui::i18n::tr(text).into(),
+        from: app_ui::i18n::trf(from, &[&ago]).into(),
+        chat: "".into(),
+    };
+    st.set_memory_total(3);
+    st.set_memory_facts(list(vec![
+        row("The cat is called Whiskers", "From a conversation, {}", "2 h"),
+        row(
+            "Does not eat meat and is allergic to nuts, so recipes with either of them are of no use",
+            "You asked to remember it, {}",
+            "1 d",
+        ),
+        row("Lives in Tashkent", "You wrote it, {}", "5 d"),
+    ]));
+}
+
 /// agents called by name, and Reflex watching
 fn sample_agents(w: &AppWindow) {
     use app_ui::i18n::{tr, trf};
@@ -1113,6 +1137,7 @@ fn main() -> Result<()> {
     sample_voice(&w, &a.hotkey, a.servers);
     sample_access(&w);
     sample_agents(&w);
+    sample_memory(&w);
     w.global::<SettingsState>().set_agents_here(true);
     if a.no_agents {
         let st = w.global::<SettingsState>();
