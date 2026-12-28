@@ -1398,6 +1398,7 @@ fn the_window_answers_clicks_and_keys() -> Result<()> {
     ctrl("2");
     assert_eq!(heard.borrow().as_slice(), ["2"]);
     assert_eq!(window.get_screen(), 5, "the field kept the key to itself");
+    a_new_agent_is_saved(&software, &window, &mut frame, width as usize);
     Ok(())
 }
 
@@ -1513,6 +1514,54 @@ fn a_phone_gets_a_name(
         advance(software, frame, stride, 96);
     }
     st.set_lan(true);
+}
+
+/// Save always answers: it says that a name is missing, and saves once there is one. It used
+/// to be grey without a word, under a hint that read like a name already typed
+#[cfg(test)]
+fn a_new_agent_is_saved(
+    software: &MinimalSoftwareWindow,
+    window: &AppWindow,
+    frame: &mut [Rgb8Pixel],
+    stride: usize,
+) {
+    let st = window.global::<SettingsState>();
+    let asked = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = asked.clone();
+    st.on_agent_save(move |id, name, heard, _| {
+        log.borrow_mut().push((id.to_string(), name.to_string()));
+        app_ui::settings::agent_problem(&name, &heard)
+            .unwrap_or_default()
+            .into()
+    });
+    st.set_agents(list(vec![]));
+    window.set_screen(5);
+    window.set_settings_group(7);
+    advance(software, frame, stride, 600);
+    let button = slint::platform::PointerEventButton::Left;
+    let mut click = |x: f32, y: f32| {
+        let position = slint::LogicalPosition::new(x, y);
+        software.dispatch_event(WindowEvent::PointerMoved { position });
+        software.dispatch_event(WindowEvent::PointerPressed { position, button });
+        advance(software, frame, stride, 96);
+        software.dispatch_event(WindowEvent::PointerReleased { position, button });
+        advance(software, frame, stride, 480);
+    };
+    let last = || asked.borrow().last().cloned();
+    for name in ["Jarvis", "Friday"] {
+        click(420., 263.); // Add an agent
+        click(410., 583.); // Save
+        assert_eq!(last(), Some((String::new(), String::new())));
+        // the card is still there, its Save is lower by the line that says what is wrong
+        click(700., 315.);
+        for c in name.chars() {
+            let text = SharedString::from(c);
+            software.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            software.dispatch_event(WindowEvent::KeyReleased { text });
+        }
+        click(410., 610.);
+        assert_eq!(last(), Some((String::new(), name.to_string())));
+    }
 }
 
 #[cfg(test)]

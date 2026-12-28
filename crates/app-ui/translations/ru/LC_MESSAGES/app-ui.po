@@ -2407,8 +2407,14 @@ msgstr "Агенты"
 msgid "Reflex"
 msgstr "Рефлекс"
 
-msgid "Jarvis"
-msgstr "Джарвис"
+msgid "For example, Jarvis"
+msgstr "Например, Джарвис"
+
+msgid "Type a name first."
+msgstr "Сначала введите имя."
+
+msgid "“{}” is too short: a name needs 4 letters or more, or it is heard in other words."
+msgstr "Имя «{}» слишком короткое: нужно хотя бы 4 буквы, иначе оно слышится в других словах."
 
 msgid "Say it to call the agent. Longer names are heard better."
 msgstr "Скажите его, чтобы позвать агента. Длинные имена слышны лучше."
@@ -2425,8 +2431,8 @@ msgstr "Характер"
 msgid "In your own words: how it talks, what it is good at"
 msgstr "Своими словами: как говорит, в чём силён"
 
-msgid "Calm, brief, a little ironic"
-msgstr "Спокойный, краткий, чуть ироничный"
+msgid "For example: calm, brief, a little ironic"
+msgstr "Например: спокойный, краткий, чуть ироничный"
 
 msgid "Call by name"
 msgstr "Позвать по имени"

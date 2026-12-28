@@ -423,6 +423,8 @@ component AgentCard inherits Card {
     property <string> heard: root.agent.heard;
     property <string> character: root.agent.character;
     property <bool> changed-here: root.name != root.agent.name || root.heard != root.agent.heard || root.character != root.agent.character;
+    // why it was not saved
+    property <string> problem;
     title: root.new ? @tr("New agent") : root.agent.name;
     SettingRow {
         label: @tr("Name");
@@ -430,7 +432,7 @@ component AgentCard inherits Card {
         Field {
             width: 280px;
             text <=> root.name;
-            placeholder-text: @tr("Jarvis");
+            placeholder-text: @tr("For example, Jarvis");
         }
     }
     Line { }
@@ -449,19 +451,20 @@ component AgentCard inherits Card {
         Field {
             width: 280px;
             text <=> root.character;
-            placeholder-text: @tr("Calm, brief, a little ironic");
+            placeholder-text: @tr("For example: calm, brief, a little ironic");
         }
     }
+    if root.problem != "": ErrorText { text: root.problem; }
     if root.new || root.changed-here: HorizontalLayout {
         alignment: start;
         spacing: 8px;
         Btn {
             text: @tr("Save");
             filled: true;
-            enabled: root.name.character-count >= 4;
+            // never grey: it says what is missing
             clicked => {
-                SettingsState.agent-save(root.agent.id, root.name, root.heard, root.character);
-                root.done();
+                root.problem = SettingsState.agent-save(root.agent.id, root.name, root.heard, root.character);
+                if (root.problem == "") { root.done(); }
             }
         }
         if root.new: Btn {

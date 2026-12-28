@@ -428,6 +428,9 @@ impl SetupGlue {
         });
         let g = self.clone();
         st.on_agent_save(move |id, name, heard, character| {
+            if let Some(problem) = settings::agent_problem(&name, &heard) {
+                return problem.into();
+            }
             let id = if id.is_empty() {
                 format!("a{}", chrono::Utc::now().timestamp_millis())
             } else {
@@ -438,6 +441,7 @@ impl SetupGlue {
                 .borrow()
                 .save_agent(&id, &name, &heard, &character);
             g.set(patch);
+            SharedString::default()
         });
         let g = self.clone();
         st.on_agent_remove(move |id| {

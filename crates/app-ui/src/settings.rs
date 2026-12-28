@@ -450,6 +450,25 @@ pub fn reset_theme(path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// what keeps an agent from being saved, said next to its Save button; the app checks the
+/// rest (a name already taken, too much text)
+pub fn agent_problem(name: &str, heard: &str) -> Option<String> {
+    let short = |n: &str| n.chars().filter(|c| c.is_alphabetic()).count() < 4;
+    if name.trim().is_empty() {
+        return Some(tr("Type a name first."));
+    }
+    std::iter::once(name)
+        .chain(heard.split(',').filter(|h| !h.trim().is_empty()))
+        .map(str::trim)
+        .find(|n| short(n))
+        .map(|n| {
+            trf(
+                "“{}” is too short: a name needs 4 letters or more, or it is heard in other words.",
+                &[&n],
+            )
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -508,6 +527,15 @@ mod tests {
             },
         );
         assert_eq!(m.error, "invalid settings");
+    }
+
+    #[test]
+    fn an_agent_without_a_usable_name_is_told_so() {
+        assert!(agent_problem("Jarvis", "jarves, джарвис").is_none());
+        assert!(agent_problem(" Джарвис ", " ,").is_none());
+        for (name, heard) in [("", ""), ("Eva", ""), ("R2D2", ""), ("Jarvis", "jar")] {
+            assert!(agent_problem(name, heard).is_some(), "{name} / {heard}");
+        }
     }
 
     #[test]
