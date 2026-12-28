@@ -1268,6 +1268,8 @@ fn main() -> Result<()> {
     let st = w.global::<SettingsState>();
     st.set_reflex_files(a.reflex.as_str().into());
     st.set_reflex_percent(42);
+    st.set_reflex_done(235);
+    st.set_reflex_total(559);
     if a.no_agents {
         let st = w.global::<SettingsState>();
         st.set_agents(list(vec![]));

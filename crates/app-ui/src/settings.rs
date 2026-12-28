@@ -78,6 +78,9 @@ pub struct ReflexFiles {
     /// `missing`, `fetching`, `ready` or `unsupported`
     pub state: String,
     pub percent: i32,
+    /// megabytes
+    pub done: i32,
+    pub total: i32,
     pub error: String,
 }
 
@@ -406,6 +409,8 @@ impl SettingsModel {
         ReflexFiles {
             state: state.into(),
             percent: (count("done") * 100 / count("total").max(1)).min(100) as i32,
+            done: (count("done") / 1_000_000) as i32,
+            total: (count("total") / 1_000_000) as i32,
             error: files
                 .and_then(|f| f["error"].as_str())
                 .unwrap_or_default()
@@ -700,9 +705,12 @@ mod tests {
         assert_eq!(show(&mut m, Value::Null).state, "missing");
         let live =
             |files: Value| json!({"mode": "off", "live": {"model": "unloaded", "files": files}});
-        let half = live(json!({"state": "fetching", "done": 50, "total": 200, "error": null}));
+        let half = live(
+            json!({"state": "fetching", "done": 50_000_000, "total": 200_000_000, "error": null}),
+        );
         let half = show(&mut m, half);
         assert_eq!((half.state.as_str(), half.percent), ("fetching", 25));
+        assert_eq!((half.done, half.total), (50, 200));
         let broken = live(json!({"state": "missing", "done": 5, "total": 200, "error": "x"}));
         assert_eq!(show(&mut m, broken).error, "x");
         // the plugin is there and silent: nothing to download is known

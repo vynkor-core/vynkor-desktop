@@ -3052,5 +3052,8 @@ msgstr "Для такого компьютера Рефлекса пока не�
 msgid "Download, 560 MB"
 msgstr "Скачать, 560 МБ"
 
-msgid "Downloading: {}%"
-msgstr "Загрузка: {}%"
+msgid "Downloaded {} of {} MB. You can go on using Vynkor: a lost connection does not start it over."
+msgstr "Скачано {} из {} МБ. Vynkor можно пользоваться дальше: при обрыве связи загрузка не начнётся заново."
+
+msgid "Installing…"
+msgstr "Устанавливается…"

@@ -629,6 +629,8 @@ impl SetupGlue {
         let files = s.reflex_files();
         st.set_reflex_files(files.state.into());
         st.set_reflex_percent(files.percent);
+        st.set_reflex_done(files.done);
+        st.set_reflex_total(files.total);
         st.set_reflex_files_error(files.error.into());
         if let Some(r) = reflex {
             st.set_reflex_mode(r.mode);

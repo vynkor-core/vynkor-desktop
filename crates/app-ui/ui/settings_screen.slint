@@ -1322,7 +1322,7 @@ export component SettingsScreen inherits Rectangle {
                             }
                         }
                         if SettingsState.reflex-files == "missing" && SettingsState.reflex-files-error != "": ErrorText { text: SettingsState.reflex-files-error; }
-                        if SettingsState.reflex-files == "fetching": Hint { text: @tr("Downloading: {}%", SettingsState.reflex-percent); }
+                        if SettingsState.reflex-files == "fetching": Hint { text: SettingsState.reflex-total == 0 ? @tr("Installing…") : @tr("Downloaded {} of {} MB. You can go on using Vynkor: a lost connection does not start it over.", SettingsState.reflex-done, SettingsState.reflex-total); }
                         if SettingsState.reflex-files == "fetching": Rectangle {
                             height: 6px;
                             border-radius: 3px;

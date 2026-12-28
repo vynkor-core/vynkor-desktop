@@ -111,6 +111,9 @@ export global SettingsState {
     // missing, fetching, ready, unsupported
     in property <string> reflex-files: "ready";
     in property <int> reflex-percent;
+    // megabytes; no total: the plugin itself is being installed
+    in property <int> reflex-done;
+    in property <int> reflex-total;
     in property <string> reflex-files-error;
     callback reflex-fetch();
     // 0 off, 1 only watches, 2 on
