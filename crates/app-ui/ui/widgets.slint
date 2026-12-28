@@ -212,7 +212,8 @@ export component SearchField inherits Rectangle {
             horizontal-stretch: 1;
             q := TextInput {
                 width: parent.width;
-                y: (parent.height - self.height) / 2;
+                // it is as tall as the field
+                vertical-alignment: center;
                 font-size: Look.text-body - 1px;
                 color: Theme.on-surface;
                 selection-background-color: Theme.primary-container;

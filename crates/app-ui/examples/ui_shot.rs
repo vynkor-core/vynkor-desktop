@@ -15,6 +15,9 @@ use app_ui::ui::*;
 
 #[derive(Parser)]
 struct Args {
+    /// what is typed into the search field of the Plugins screen
+    #[arg(long)]
+    query: Option<String>,
     /// the services of the open plugin: a file with the data of `Response::Choices`
     #[arg(long)]
     services: Option<PathBuf>,
@@ -1243,6 +1246,9 @@ fn main() -> Result<()> {
                 .map(|p| app_ui::store::permission_label(p).into())
                 .to_vec(),
         ));
+    }
+    if let Some(q) = &a.query {
+        w.set_plugin_query(q.into());
     }
     if let Some(g) = a.group {
         w.set_settings_group(g);
