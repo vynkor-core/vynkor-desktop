@@ -709,6 +709,10 @@ impl Agent for LinkAgent {
         note_reply(&self.replies, &r);
         r
     }
+    fn prepare(&self) {
+        let (link, who) = (self.link.clone(), crate::ears::called(&self.called));
+        tokio::spawn(async move { link.prepare(who.as_ref()).await });
+    }
 }
 
 pub fn reply_of(t: TurnOutcome) -> AgentReply {

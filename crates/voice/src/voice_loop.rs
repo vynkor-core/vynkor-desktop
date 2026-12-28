@@ -23,6 +23,8 @@ pub trait Agent: Send + Sync {
         self.turn(text).await
     }
     async fn resume(&self, goal_id: &str, approve: bool) -> AgentReply;
+    /// the person has started to talk: get ready, without making anyone wait
+    fn prepare(&self) {}
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -449,7 +451,8 @@ impl State {
     }
 
     fn listen(&mut self, cap: Capture) {
-        // the models load while the person talks
+        // the models load and the agent gets ready while the person talks
+        self.deps.agent.prepare();
         let (stt, tts) = (self.deps.stt.clone(), self.deps.tts.clone());
         tokio::task::spawn_blocking(move || stt.warm());
         tokio::task::spawn_blocking(move || tts.warm());

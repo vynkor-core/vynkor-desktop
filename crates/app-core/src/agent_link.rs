@@ -344,6 +344,21 @@ impl AgentLink {
         }
     }
 
+    /// a turn is about to come: the agent opens its connection to the model.
+    /// An older agent does not know the call, and that is fine.
+    pub async fn prepare(&self, who: Option<&crate::assistants::Assistant>) {
+        if self.host_down().is_some() {
+            return;
+        }
+        let mut params = serde_json::json!({});
+        if let Some(ai) = who.and_then(|a| a.ai.as_ref()) {
+            params["agent_id"] = ai.clone().into();
+        }
+        if let Err(e) = self.call_classified("goal_prepare", params).await {
+            tracing::debug!("the agent did not get ready ahead: {}", e.message());
+        }
+    }
+
     /// client role: the agent lives on the host, so a down bridge would only
     /// surface as a 120s timeout
     fn host_down(&self) -> Option<TurnOutcome> {

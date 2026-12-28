@@ -161,6 +161,7 @@ struct FakeAgent {
     turns: Mutex<Vec<String>>,
     typed: Mutex<Vec<String>>,
     resumes: Mutex<Vec<(String, bool)>>,
+    prepared: AtomicUsize,
 }
 
 #[async_trait::async_trait]
@@ -176,6 +177,9 @@ impl Agent for FakeAgent {
     async fn resume(&self, goal_id: &str, approve: bool) -> AgentReply {
         self.resumes.lock().unwrap().push((goal_id.into(), approve));
         self.next()
+    }
+    fn prepare(&self) {
+        self.prepared.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -351,6 +355,7 @@ async fn the_engines_load_while_the_person_talks() {
     }
     assert_eq!(r.stt.warmed.load(Ordering::SeqCst), 1);
     assert_eq!(r.tts.warmed.load(Ordering::SeqCst), 1);
+    assert_eq!(r.agent.prepared.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
