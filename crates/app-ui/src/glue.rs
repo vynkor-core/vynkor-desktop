@@ -18,7 +18,7 @@ use serde_json::json;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
-    AccessGroup, AccessLog, AccessRow, AccountState, AppWindow, Device, OnboardingState,
+    AccessGroup, AccessLog, AccessRow, AccountState, AgentRow, AppWindow, Device, OnboardingState,
     SettingsState, UsageBarData, UsageRowData, UsageTotal,
 };
 
@@ -65,6 +65,7 @@ pub struct SetupGlue {
     access: RefCell<AccessModel>,
     access_shown: RefCell<Option<(app_ui::i18n::Lang, Vec<app_ui::access::Group>)>>,
     access_fetch: Cell<Option<Instant>>,
+    agents_shown: RefCell<Option<Vec<settings::Agent>>>,
 }
 
 fn preset(i: i32) -> Preset {
@@ -119,11 +120,13 @@ impl SetupGlue {
             access: RefCell::default(),
             access_shown: RefCell::new(None),
             access_fetch: Cell::new(None),
+            agents_shown: RefCell::new(None),
         });
         glue.wire_settings(window);
         glue.wire_onboarding(window);
         glue.wire_account(window);
         glue.wire_access(window);
+        glue.wire_agents(window);
         glue
     }
 
@@ -416,6 +419,79 @@ impl SetupGlue {
         st.on_access_reset(move || g.send(Op::Access, Request::AccessReset));
     }
 
+    fn wire_agents(self: &Rc<Self>, window: &AppWindow) {
+        let st = window.global::<SettingsState>();
+        let g = self.clone();
+        st.on_set_agents_listen(move |on| {
+            let patch = g.settings.borrow().listen_for_names(on);
+            g.set(patch);
+        });
+        let g = self.clone();
+        st.on_agent_save(move |id, name, heard, character| {
+            let id = if id.is_empty() {
+                format!("a{}", chrono::Utc::now().timestamp_millis())
+            } else {
+                id.to_string()
+            };
+            let patch = g
+                .settings
+                .borrow()
+                .save_agent(&id, &name, &heard, &character);
+            g.set(patch);
+        });
+        let g = self.clone();
+        st.on_agent_remove(move |id| {
+            let patch = g.settings.borrow().remove_agent(&id);
+            g.set(patch);
+        });
+        let g = self.clone();
+        st.on_set_reflex_mode(move |m| {
+            let mode = ["off", "shadow", "on"][m.clamp(0, 2) as usize];
+            g.set(json!({"reflex": {"mode": mode}}));
+        });
+        let g = self.clone();
+        st.on_set_reflex_sure(move |s| {
+            // an f32 of 0.9 is 0.8999999 as an f64
+            let sure = (f64::from(s) * 100.0).round() / 100.0;
+            g.set(json!({"reflex": {"sure": sure}}));
+        });
+        let g = self.clone();
+        st.on_set_reflex_idle(move |m| g.set(json!({"reflex": {"idle_min": m}})));
+    }
+
+    fn render_agents(&self, st: &SettingsState, s: &SettingsModel) {
+        st.set_agents_listen(s.flag(&["assistants", "listen"]));
+        let note = s.names_note();
+        st.set_agents_note(note.text.into());
+        st.set_agents_alert(note.alert);
+        st.set_agents_need_plugin(note.need_plugin);
+        // a new model drops what is being typed, so only when it differs
+        let agents = s.agents();
+        if self.agents_shown.borrow().as_ref() != Some(&agents) {
+            let rows: Vec<AgentRow> = agents
+                .iter()
+                .map(|a| AgentRow {
+                    id: a.id.as_str().into(),
+                    name: a.name.as_str().into(),
+                    heard: a.heard.as_str().into(),
+                    character: a.character.as_str().into(),
+                })
+                .collect();
+            st.set_agents(ModelRc::new(VecModel::from(rows)));
+            *self.agents_shown.borrow_mut() = Some(agents);
+        }
+        let reflex = s.reflex();
+        st.set_reflex_here(reflex.is_some());
+        if let Some(r) = reflex {
+            st.set_reflex_mode(r.mode);
+            st.set_reflex_sure(r.sure as f32);
+            st.set_reflex_idle(r.idle);
+            st.set_reflex_status(r.status.into());
+            st.set_reflex_counts(r.counts.into());
+            st.set_reflex_error(r.error.into());
+        }
+    }
+
     fn render_access(&self, w: &AppWindow) {
         let st = w.global::<SettingsState>();
         let m = self.access.borrow();
@@ -582,7 +658,7 @@ impl SetupGlue {
         let menu = w.global::<Device>().get_menu_open();
         let wizard = self.onb.borrow().open;
         // a new shortcut shows how it went right away
-        let every = if wizard || (screen == 5 && w.get_settings_group() == 4) {
+        let every = if wizard || (screen == 5 && [4, 7, 8].contains(&w.get_settings_group())) {
             REFRESH_KEYS
         } else {
             REFRESH
@@ -691,6 +767,7 @@ impl SetupGlue {
         st.set_role(s.role().into());
         st.set_restart_banner(s.restart_banner());
         self.render_voice(&st, &s);
+        self.render_agents(&st, &s);
         st.set_stt_provider(s.text(&["voice", "stt_provider"]).into());
         st.set_tts_provider(s.text(&["voice", "tts_provider"]).into());
         st.set_tts_server(s.text(&["voice", "tts_server"]).into());

@@ -202,8 +202,10 @@ Ctrl+,. The same menu has the account, the light and dark mode, pairing a phone 
 - **Appearance**: the theme, colors, sizes and the menu; what the assistant changed, with Undo
 - **Home**: the Today column, the voice button and the blocks
 - **Voice**: the language of speech, recognition and reading aloud, each on this computer or through a server
+- **Agents**: agents you call by name, see below
 - **Permissions**: what the assistant may do, see below
 - **Shortcuts**: push to talk, and the keys of the window
+- **Reflex**: the small model for short commands; only with its plugin installed
 
 The account is above them, with the e-mail and the credits left.
 
@@ -239,6 +241,23 @@ in the agent's tools file from it at every start, change and install, so do not 
 hand. A list written by hand before this existed is taken over once: what was not in it is off,
 except the app's own actions (the look and the blocks). Only the computer that runs the
 assistant can change permissions.
+
+### Agents
+
+An agent has a name, a character in your own words and a conversation of its own; what it may
+do is the same for all. With **Wait for a name** on, say the name, hear a short sound and talk;
+"Jarvis, what time is it" in one breath works too. After an answer it listens a little longer
+without the name, then waits for the name again.
+
+The names are looked for on this computer by the `speech` plugin (0.2.7 or later, from the
+Store) with a model the app downloads for the speech language (English 17 MB, Russian 24 MB;
+other languages get the English one, or the Russian one if they are written in Cyrillic). It
+hears a name said in that language. Until a name is heard, no sound is kept or sent anywhere. If
+the agent does not always answer, add spellings under **Also sounds like**. Names shorter than 4
+letters are refused.
+
+The microphone is cleaned of noise. On Linux the sound of the computer itself is taken out too,
+which needs `parec` (`pulseaudio-utils`) or `pw-cat` (`pipewire-bin`).
 
 ### Speech
 

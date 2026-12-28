@@ -14,6 +14,8 @@ tracing.workspace = true
 async-trait = "0.1"
 cpal = "0.18"
 rubato = "5"
+# echo cancellation and noise suppression (WebRTC, in Rust)
+sonora = "0.3"
 # the kernel already pulls reqwest 0.12 with rustls; same major keeps one copy
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "multipart"] }
 serde_json.workspace = true

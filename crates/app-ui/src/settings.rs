@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use ipc_local::{Event, Request, Response};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::i18n::{tr, trf};
 
@@ -47,6 +47,34 @@ pub enum Op {
     AccessLog,
     /// the Account card (its answers go to the account model only)
     Account(crate::account::AccountOp),
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Agent {
+    pub id: String,
+    pub name: String,
+    /// comma separated
+    pub heard: String,
+    pub character: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NamesNote {
+    pub text: String,
+    pub alert: bool,
+    /// the Store has what is missing
+    pub need_plugin: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reflex {
+    /// 0 off, 1 only watches, 2 on
+    pub mode: i32,
+    pub sure: f64,
+    pub idle: i32,
+    pub status: String,
+    pub counts: String,
+    pub error: String,
 }
 
 #[derive(Debug, Default)]
@@ -177,6 +205,127 @@ impl SettingsModel {
         (note, false)
     }
 
+    pub fn agents(&self) -> Vec<Agent> {
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        self.value(&["assistants", "list"])
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|a| Agent {
+                id: text(&a["id"]),
+                name: text(&a["name"]),
+                heard: a["heard"]
+                    .as_array()
+                    .map(|h| h.iter().map(text).collect::<Vec<_>>().join(", "))
+                    .unwrap_or_default(),
+                character: text(&a["character"]),
+            })
+            .collect()
+    }
+
+    /// the saved agents with `change` made to their list; what this screen does not show
+    /// stays as it is
+    fn agents_patch(&self, change: impl FnOnce(&mut Vec<Value>)) -> Value {
+        let mut list = self
+            .value(&["assistants", "list"])
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        change(&mut list);
+        let listen = self.flag(&["assistants", "listen"]) && !list.is_empty();
+        json!({"assistants": {"listen": listen, "list": list}})
+    }
+
+    /// `id` is a new one or a saved agent's
+    pub fn save_agent(&self, id: &str, name: &str, heard: &str, character: &str) -> Value {
+        let heard: Vec<&str> = heard
+            .split(',')
+            .map(str::trim)
+            .filter(|h| !h.is_empty())
+            .collect();
+        self.agents_patch(|list| {
+            let at = list.iter().position(|a| a["id"] == id).unwrap_or_else(|| {
+                list.push(json!({ "id": id }));
+                list.len() - 1
+            });
+            list[at]["name"] = name.trim().into();
+            list[at]["heard"] = json!(heard);
+            list[at]["character"] = character.trim().into();
+        })
+    }
+
+    pub fn remove_agent(&self, id: &str) -> Value {
+        self.agents_patch(|list| list.retain(|a| a["id"] != id))
+    }
+
+    pub fn listen_for_names(&self, on: bool) -> Value {
+        let mut p = self.agents_patch(|_| {});
+        p["assistants"]["listen"] = on.into();
+        p
+    }
+
+    /// how waiting for a name goes
+    pub fn names_note(&self) -> NamesNote {
+        let at = |k| self.text(&["assistants", "state", k]);
+        let (state, detail) = (at("state"), at("detail"));
+        let note = |text: String, alert, need_plugin| NamesNote {
+            text,
+            alert,
+            need_plugin,
+        };
+        match state.as_str() {
+            "waiting" => note(tr("Listening for a name."), false, false),
+            "preparing" if detail.is_empty() => note(tr("Getting ready to listen…"), false, false),
+            "preparing" => note(
+                trf("Downloading the model that hears names: {}%", &[&detail]),
+                false,
+                false,
+            ),
+            "no_plugin" => note(
+                tr("Names are heard by the speech plugin, and it is not installed."),
+                true,
+                true,
+            ),
+            "old_plugin" => note(
+                tr("The speech plugin is too old to hear names. Update it."),
+                true,
+                true,
+            ),
+            "failed" => note(trf("Not listening now: {}", &[&detail]), true, false),
+            _ => NamesNote::default(),
+        }
+    }
+
+    /// None: its plugin is not installed
+    pub fn reflex(&self) -> Option<Reflex> {
+        let r = self.value(&["reflex"]).filter(|r| r.is_object())?;
+        let live = &r["live"];
+        let count = |k: &str| live["counters"][k].as_u64().unwrap_or(0);
+        Some(Reflex {
+            mode: match r["mode"].as_str() {
+                Some("shadow") => 1,
+                Some("on") => 2,
+                _ => 0,
+            },
+            sure: r["sure"].as_f64().unwrap_or(0.95),
+            idle: r["idle_min"].as_u64().unwrap_or(10) as i32,
+            status: match live["model"].as_str() {
+                Some("loaded") => tr("The model is in memory and ready."),
+                Some("busy") => tr("The model is working on a command."),
+                Some(_) => tr("The model is not in memory. It loads with the next command."),
+                None => tr("Reflex does not answer now."),
+            },
+            counts: match (count("act"), count("pass")) {
+                (0, 0) => String::new(),
+                (act, pass) => trf(
+                    "Since the start: took {} commands, passed {} on.",
+                    &[&act, &pass],
+                ),
+            },
+            error: live["last_error"].as_str().unwrap_or_default().to_string(),
+        })
+    }
+
     pub fn set_request(patch: Value) -> Request {
         Request::SettingsSet { patch }
     }
@@ -304,7 +453,6 @@ pub fn reset_theme(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn state(role: &str) -> Event {
         Event::State {
@@ -360,6 +508,51 @@ mod tests {
             },
         );
         assert_eq!(m.error, "invalid settings");
+    }
+
+    #[test]
+    fn agents_are_changed_without_losing_what_is_not_shown() {
+        let mut m = SettingsModel::default();
+        let with = |assistants: Value| Response::Settings {
+            data: json!({ "assistants": assistants }),
+        };
+        let p = m.save_agent("a", " Джарвис ", "", "");
+        assert_eq!(p["assistants"]["list"][0]["name"], "Джарвис");
+        assert_eq!(p["assistants"]["listen"], false);
+        let saved = json!({"listen": true, "state": {"state": "waiting"}, "list": [
+            {"id": "a", "name": "Джарвис", "heard": ["джарвес", "жарвис"], "ai": "fast"},
+        ]});
+        m.apply_response(&Op::SettingsGet, &with(saved));
+        assert_eq!(m.agents()[0].heard, "джарвес, жарвис");
+        assert!(!m.names_note().alert);
+        let p = m.save_agent("a", "Пятница", "пятница,, ", "суше");
+        let a = &p["assistants"]["list"][0];
+        assert_eq!((&a["name"], &a["ai"]), (&json!("Пятница"), &json!("fast")));
+        assert_eq!(a["heard"], json!(["пятница"]));
+        assert_eq!(p["assistants"]["listen"], true);
+        // nobody is left to wait for
+        let p = m.remove_agent("a");
+        assert_eq!(p, json!({"assistants": {"listen": false, "list": []}}));
+        assert_eq!(m.listen_for_names(false)["assistants"]["listen"], false);
+    }
+
+    #[test]
+    fn reflex_shows_only_with_its_plugin() {
+        let mut m = SettingsModel::default();
+        let mut with = |reflex: Value| {
+            let data = json!({ "reflex": reflex });
+            m.apply_response(&Op::SettingsGet, &Response::Settings { data });
+            m.reflex()
+        };
+        assert_eq!(with(Value::Null), None);
+        let off = with(json!({"mode": "off", "sure": 0.95, "idle_min": 10})).unwrap();
+        assert_eq!((off.mode, off.counts.as_str()), (0, ""));
+        let live =
+            json!({"model": "loaded", "last_error": null, "counters": {"act": 5, "pass": 1}});
+        let on = with(json!({"mode": "shadow", "sure": 0.9, "idle_min": 0, "live": live}));
+        let on = on.unwrap();
+        assert_eq!((on.mode, on.idle), (1, 0));
+        assert!(on.counts.contains('5') && on.error.is_empty());
     }
 
     #[test]

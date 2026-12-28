@@ -35,7 +35,39 @@ export struct AccessLog {
     bad: bool,
 }
 
+// an agent the person made
+export struct AgentRow {
+    id: string,
+    name: string,
+    // other ways the name sounds, comma separated
+    heard: string,
+    character: string,
+}
+
 export global SettingsState {
+    // the agents, and whether the microphone waits for their names
+    in property <bool> agents-listen;
+    in property <[AgentRow]> agents;
+    in property <string> agents-note;
+    in property <bool> agents-alert;
+    // the speech plugin is missing or too old
+    in property <bool> agents-need-plugin;
+    callback set-agents-listen(bool);
+    // an empty id: a new one
+    callback agent-save(string, string, string, string);
+    callback agent-remove(string);
+    // Reflex, the small model for short commands; only when its plugin is installed
+    in property <bool> reflex-here;
+    // 0 off, 1 only watches, 2 on
+    in property <int> reflex-mode;
+    in property <float> reflex-sure: 0.95;
+    in property <int> reflex-idle: 10;
+    in property <string> reflex-status;
+    in property <string> reflex-counts;
+    in property <string> reflex-error;
+    callback set-reflex-mode(int);
+    callback set-reflex-sure(float);
+    callback set-reflex-idle(int);
     // what the assistant may do, by plugin; not `here`: it runs on another computer
     in property <bool> access-here: true;
     in property <bool> access-loaded;

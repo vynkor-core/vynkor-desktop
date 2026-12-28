@@ -40,6 +40,11 @@ pub struct Setup {
     )>,
     /// the running voice: it takes a change at once
     voice: Option<watch::Sender<Option<config::VoiceInput>>>,
+    /// the names the microphone waits for, and how the waiting goes
+    assistants: Option<(
+        watch::Sender<crate::assistants::AssistantsConfig>,
+        watch::Receiver<crate::ears::EarsState>,
+    )>,
     /// the actions the link does without asking
     always: crate::access::Always,
     /// what the running app started with, to tell whether a restart would change anything
@@ -85,6 +90,7 @@ impl Setup {
             updater: None,
             hotkey: None,
             voice: None,
+            assistants: None,
             always: Default::default(),
             started: Started {
                 role: cfg.desktop.role,
@@ -113,6 +119,16 @@ impl Setup {
     /// voice settings apply at once instead of after a restart
     pub fn with_voice(mut self, voice: watch::Sender<Option<config::VoiceInput>>) -> Self {
         self.voice = Some(voice);
+        self
+    }
+
+    /// a new name is waited for at once
+    pub fn with_assistants(
+        mut self,
+        assistants: watch::Sender<crate::assistants::AssistantsConfig>,
+        state: watch::Receiver<crate::ears::EarsState>,
+    ) -> Self {
+        self.assistants = Some((assistants, state));
         self
     }
 
@@ -351,7 +367,7 @@ impl Setup {
             Request::AccessGet | Request::AccessSet { .. } | Request::AccessReset => {
                 self.access(req).unwrap_or_else(err)
             }
-            Request::SettingsGet => self.settings_get(),
+            Request::SettingsGet => self.with_live_reflex(self.settings_get(), voice).await,
             Request::SettingsSet { patch } => self.settings_set(patch),
             Request::Restart => self.request_restart(),
             Request::Join { link, name } => self.join(link, name).await,
@@ -570,6 +586,13 @@ impl Setup {
     /// the new state after a save, for the window
     fn publish(&self, cfg: &LoadedConfig) {
         self.state.send_replace(state_of(cfg));
+        if let Some((tx, _)) = &self.assistants {
+            tx.send_if_modified(|cur| {
+                let new = *cur != cfg.desktop.assistants;
+                cur.clone_from(&cfg.desktop.assistants);
+                new
+            });
+        }
         if let Some(tx) = &self.voice {
             let next = config::voice_input(cfg);
             tx.send_if_modified(|cur| {
@@ -581,6 +604,49 @@ impl Setup {
                 *cur = next;
                 !same
             });
+        }
+    }
+
+    /// how Reflex is doing right now, if it is there and answers
+    async fn with_live_reflex(
+        &self,
+        mut resp: Response,
+        voice: &crate::voice::VoiceHandle,
+    ) -> Response {
+        if let Response::Settings { data } = &mut resp {
+            if data["reflex"].is_object() && voice.link().is_connected() {
+                let ask = voice.link().call_action("reflex_status", json!({}));
+                let wait = std::time::Duration::from_millis(700);
+                if let Ok(Ok(live)) = tokio::time::timeout(wait, ask).await {
+                    data["reflex"]["live"] = serde_json::from_slice(&live).unwrap_or_default();
+                }
+            }
+        }
+        resp
+    }
+
+    /// plugin settings, not the app's own: they go to `plugins.d`
+    fn reflex_set(&self, patch: &Value) -> Response {
+        let change = match serde_json::from_value(patch.clone()) {
+            Ok(c) => c,
+            Err(e) => return err(format!("invalid settings: {e}")),
+        };
+        let _w = self.writing();
+        let done = self
+            .current()
+            .map_err(|e| format!("{e:#}"))
+            .and_then(|cfg| crate::reflex::change(&cfg, &change));
+        match done {
+            Ok(()) if self.reload_plugins() => Response::Ok {
+                message: "applied".into(),
+            },
+            Ok(()) => {
+                self.owe_restart();
+                Response::Ok {
+                    message: "restart required".into(),
+                }
+            }
+            Err(e) => err(e),
         }
     }
 
@@ -597,19 +663,25 @@ impl Setup {
                         "detail": s.detail,
                     });
                 }
+                if let Some((_, state)) = &self.assistants {
+                    data["assistants"]["state"] = state.borrow().json();
+                }
                 Response::Settings { data }
             }
             Err(e) => err(format!("{e:#}")),
         }
     }
 
-    /// merges `patch` (any of `role`, `hotkey`, `voice`, `onboarding`) into
+    /// merges `patch` (any of `role`, `hotkey`, `voice`, `assistants`, `onboarding`) into
     /// the local file. Nothing is written unless the result loads
     pub fn settings_set(&self, patch: &Value) -> Response {
-        const KEYS: [&str; 4] = ["role", "hotkey", "voice", "onboarding"];
+        const KEYS: [&str; 5] = ["role", "hotkey", "voice", "assistants", "onboarding"];
         let Some(obj) = patch.as_object() else {
             return err("the patch must be an object");
         };
+        if let (Some(r), 1) = (obj.get("reflex"), obj.len()) {
+            return self.reflex_set(r);
+        }
         if let Some(k) = obj.keys().find(|k| !KEYS.contains(&k.as_str())) {
             return err(format!("`{k}` cannot be changed here"));
         }
@@ -636,6 +708,12 @@ impl Setup {
             }
             trigger = Some(h.trigger().to_string());
             next.hotkey = Some(h);
+        }
+        if let Some(a) = over.assistants.take() {
+            next.assistants = match a.checked() {
+                Ok(a) => Some(a),
+                Err(e) => return err(e),
+            };
         }
         if over.onboarding.is_some() {
             next.onboarding = over.onboarding.take();
@@ -777,6 +855,11 @@ pub fn settings_json(cfg: &LoadedConfig) -> Value {
             "conversation": v.conversation,
             "models": speech_models(cfg),
         },
+        "assistants": {
+            "listen": cfg.desktop.assistants.listen,
+            "list": cfg.desktop.assistants.list,
+        },
+        "reflex": crate::reflex::view(cfg),
         "onboarding": config::onboarding_step(cfg),
         "first_run": config::first_run(cfg),
         "versions": {
@@ -854,6 +937,30 @@ mod tests {
         // the main file is untouched
         let main = std::fs::read_to_string(s.main_path()).unwrap();
         assert_eq!(main, "port: 9999\n");
+    }
+
+    #[test]
+    fn a_new_name_is_waited_for_at_once() {
+        let (_d, s) = setup(None, None);
+        let (tx, rx) = watch::channel(Default::default());
+        let (_ears, state) = watch::channel(crate::ears::EarsState::Waiting);
+        let s = s.with_assistants(tx, state);
+        let set = |name: &str| {
+            s.settings_set(&json!({"assistants": {
+                "listen": true, "list": [{"id": "a", "name": name}],
+            }}))
+        };
+        assert_eq!(ok(set("Джарвис")), "applied");
+        assert!(rx.borrow().listen);
+        assert_eq!(rx.borrow().list[0].name, "Джарвис");
+        // too short to be told from other words
+        assert!(matches!(set("Ян"), Response::Error { .. }));
+        assert_eq!(rx.borrow().list[0].name, "Джарвис");
+        let Response::Settings { data } = s.settings_get() else {
+            panic!("no settings");
+        };
+        assert_eq!(data["assistants"]["state"]["state"], "waiting");
+        assert_eq!(data["assistants"]["list"][0]["name"], "Джарвис");
     }
 
     #[test]

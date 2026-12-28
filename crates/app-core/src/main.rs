@@ -873,11 +873,29 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
     ));
     let block_link = link.clone();
     let (voice_input, voice_input_rx) = watch::channel(app_core::config::voice_input(&cfg));
+    let (assistants, assistants_rx) = watch::channel(cfg.desktop.assistants.clone());
+    let ears = std::sync::Arc::new(watch::channel(app_core::ears::EarsState::Off).0);
     let voice = voice::start(
         voice_input_rx,
         voice::models_root(&kcfg),
         link,
         platform.clone(),
+        app_core::ears::Names {
+            assistants: assistants_rx,
+            state: ears.clone(),
+            config: cfg.path.clone(),
+            reload: kernel.reload.clone(),
+            no_beep: {
+                let hub = hub.clone();
+                std::sync::Arc::new(move || {
+                    let quiet = matches!(
+                        theme::look::read_look(&theme::config_look_path()),
+                        theme::look::LookState::Valid(f) if f.sounds == Some(false)
+                    );
+                    hub.subscribers() > 0 || quiet
+                })
+            },
+        },
     );
     tokio::spawn(status::run_tray(
         platform.clone(),
@@ -915,7 +933,8 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         .with_plugins(plugins.clone())
         .with_plugins_reload(kernel.reload.clone())
         .with_hotkey(trigger, hotkey.status)
-        .with_voice(voice_input);
+        .with_voice(voice_input)
+        .with_assistants(assistants, ears.subscribe());
     let updater = {
         let platform = platform.clone();
         std::sync::Arc::new(app_core::updates::Updater::new(

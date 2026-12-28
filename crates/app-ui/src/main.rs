@@ -355,6 +355,16 @@ fn main() -> anyhow::Result<()> {
                     _ => {}
                 }
             }
+            // a hidden window sounds too: an agent called by name starts to listen with it hidden
+            let listening = m.connected && m.listening;
+            if listening != w.get_listening() {
+                sound::play(if listening {
+                    Cue::ListenOn
+                } else {
+                    Cue::ListenOff
+                });
+            }
+            w.set_listening(listening);
             if !visible {
                 return;
             }
@@ -366,15 +376,6 @@ fn main() -> anyhow::Result<()> {
             w.set_last_reply(m.last_reply.as_str().into());
             w.set_connected(m.connected);
             w.global::<Device>().set_connected(m.connected);
-            let listening = m.connected && m.listening;
-            if listening != w.get_listening() {
-                sound::play(if listening {
-                    Cue::ListenOn
-                } else {
-                    Cue::ListenOff
-                });
-            }
-            w.set_listening(listening);
             w.set_speaking(m.connected && m.voice == "speaking");
             show_home(&w, &m, c, t);
             {

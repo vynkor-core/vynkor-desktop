@@ -221,8 +221,8 @@ pub enum Request {
     },
     /// what the settings screen shows; no secrets
     SettingsGet,
-    /// `patch` holds any of `role`, `hotkey` (applies at once), `voice`, `onboarding`;
-    /// the reply says whether a restart is needed
+    /// `patch` holds any of `role`, `hotkey` (applies at once), `voice`, `assistants`,
+    /// `onboarding`, or `reflex` alone; the reply says whether a restart is needed
     SettingsSet {
         patch: serde_json::Value,
     },

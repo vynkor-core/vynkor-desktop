@@ -15,6 +15,8 @@ use tracing::info;
 pub enum ModelKind {
     Stt,
     Tts,
+    /// waits for a name
+    Names,
 }
 
 impl ModelKind {
@@ -22,6 +24,7 @@ impl ModelKind {
         match self {
             ModelKind::Stt => "stt",
             ModelKind::Tts => "tts",
+            ModelKind::Names => "names",
         }
     }
 }
@@ -41,6 +44,28 @@ pub struct ModelSpec {
     /// size of the download
     pub mb: u32,
 }
+
+/// small streaming zipformer, Russian, int8: the `speech` plugin looks for names with it
+pub const NAMES_RU: ModelSpec = ModelSpec {
+    name: "sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16",
+    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16.tar.bz2",
+    sha256: "6ba68a01ff3c5445aaf2d61e9b97b026f1149dcc9049d11af3f44f55176341d8",
+    kind: ModelKind::Names,
+    engine: "names",
+    speaker: None,
+    mb: 24,
+};
+
+/// the same for English: a small zipformer made for this very search
+pub const NAMES_EN: ModelSpec = ModelSpec {
+    name: "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
+    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
+    sha256: "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a",
+    kind: ModelKind::Names,
+    engine: "names",
+    speaker: None,
+    mb: 17,
+};
 
 /// zipformer transducer, Russian, int8
 pub const STT_RU: ModelSpec = ModelSpec {
@@ -269,6 +294,15 @@ pub fn tts_for(language: &str) -> Option<&'static ModelSpec> {
         l if SUPERTONIC.contains(&l) => &TTS_MANY,
         _ => return None,
     })
+}
+
+/// what hears a name said in `language`: the Russian model where people write in Cyrillic (and
+/// for no language in particular, as `tts_for`), the English one elsewhere
+pub fn names_for(language: &str) -> &'static ModelSpec {
+    match base_language(language).as_str() {
+        "" | "ru" | "be" | "uk" | "kk" => &NAMES_RU,
+        _ => &NAMES_EN,
+    }
 }
 
 /// already on the disk

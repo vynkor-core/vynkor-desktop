@@ -2394,3 +2394,135 @@ msgstr "Стамбул"
 
 msgid "Dubai"
 msgstr "Дубай"
+
+msgid "New agent"
+msgstr "Новый агент"
+
+msgid "Name"
+msgstr "Имя"
+
+msgid "Agents"
+msgstr "Агенты"
+
+msgid "Reflex"
+msgstr "Рефлекс"
+
+msgid "Jarvis"
+msgstr "Джарвис"
+
+msgid "Say it to call the agent. Longer names are heard better."
+msgstr "Скажите его, чтобы позвать агента. Длинные имена слышны лучше."
+
+msgid "Also sounds like"
+msgstr "Как ещё звучит"
+
+msgid "If it does not always answer: other spellings, separated by commas"
+msgstr "Если отзывается не всегда: другие написания через запятую"
+
+msgid "Character"
+msgstr "Характер"
+
+msgid "In your own words: how it talks, what it is good at"
+msgstr "Своими словами: как говорит, в чём силён"
+
+msgid "Calm, brief, a little ironic"
+msgstr "Спокойный, краткий, чуть ироничный"
+
+msgid "Call by name"
+msgstr "Позвать по имени"
+
+msgid "Say an agent's name, hear a short sound and talk. It answers to nothing but its name."
+msgstr "Назовите имя агента, дождитесь короткого сигнала и говорите. Он отзывается только на своё имя."
+
+msgid "Wait for a name"
+msgstr "Ждать имя"
+
+msgid "The microphone stays on. Names are looked for on this computer only: nothing is recorded or sent until one is heard."
+msgstr "Микрофон остаётся включён. Имя ищется только на этом компьютере: пока оно не прозвучало, ничего не записывается и не отправляется."
+
+msgid "Open the Store"
+msgstr "Открыть магазин"
+
+msgid "Add an agent"
+msgstr "Добавить агента"
+
+msgid "Each agent has its own conversation. What they may do is the same for all and is set in Permissions."
+msgstr "У каждого агента свой разговор. Что им можно делать, общее для всех и задаётся в «Правах»."
+
+msgid "A small model on this computer that carries out short commands at once, without the big one: volume, brightness, Wi-Fi."
+msgstr "Маленькая модель на этом компьютере. Выполняет короткие команды сразу, без большой: громкость, яркость, Wi-Fi."
+
+msgid "Every request goes to the big model."
+msgstr "Все запросы идут большой модели."
+
+msgid "Only watch"
+msgstr "Только наблюдать"
+
+msgid "It writes down what it would do, and the big model answers. A safe way to see how often it is right."
+msgstr "Записывает, что сделал бы, а отвечает большая модель. Безопасный способ узнать, как часто он прав."
+
+msgid "On"
+msgstr "Включён"
+
+msgid "It carries out the commands it is sure about. The rest goes to the big model."
+msgstr "Выполняет команды, в которых уверен. Остальное идёт большой модели."
+
+msgid "How it is doing"
+msgstr "Как работает"
+
+msgid "How sure it must be"
+msgstr "Насколько должен быть уверен"
+
+msgid "Lower: it does more and errs more often"
+msgstr "Ниже: делает больше, но чаще ошибается"
+
+msgid "Free the memory"
+msgstr "Освобождать память"
+
+msgid "The model takes about 1 GB. After a pause it leaves, and the next command waits for it to load."
+msgstr "Модель занимает около 1 ГБ. После паузы она выгружается, и следующая команда ждёт загрузки."
+
+msgid "5 min"
+msgstr "5 мин"
+
+msgid "10 min"
+msgstr "10 мин"
+
+msgid "30 min"
+msgstr "30 мин"
+
+msgid "Never"
+msgstr "Никогда"
+
+msgid "Listening for a name."
+msgstr "Жду имя."
+
+msgid "Getting ready to listen…"
+msgstr "Готовлюсь слушать…"
+
+msgid "Downloading the model that hears names: {}%"
+msgstr "Скачиваю модель, которая слышит имена: {}%"
+
+msgid "Names are heard by the speech plugin, and it is not installed."
+msgstr "Имена слышит плагин speech, а он не установлен."
+
+msgid "The speech plugin is too old to hear names. Update it."
+msgstr "Плагин speech слишком старый и не слышит имён. Обновите его."
+
+msgid "Not listening now: {}"
+msgstr "Сейчас не слушаю: {}"
+
+msgid "The model is in memory and ready."
+msgstr "Модель в памяти и готова."
+
+msgid "The model is working on a command."
+msgstr "Модель обрабатывает команду."
+
+msgid "The model is not in memory. It loads with the next command."
+msgstr "Модели нет в памяти. Загрузится со следующей командой."
+
+msgid "Reflex does not answer now."
+msgstr "Рефлекс сейчас не отвечает."
+
+msgid "Since the start: took {} commands, passed {} on."
+msgstr "С запуска: взял команд — {}, передал дальше — {}."

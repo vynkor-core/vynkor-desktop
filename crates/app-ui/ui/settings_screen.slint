@@ -3,7 +3,7 @@ import { Look } from "look.slint";
 import { Btn, Choice, Select, SettingRow, KeyCap, CopyBtn, Switch, Card, Hint, ErrorText, ScreenHeader, Notice, Field, Scroller, IconBtn } from "widgets.slint";
 import { Blocks } from "blocks.slint";
 import { HomeGrid } from "home_grid.slint";
-import { SettingsState, AccessGroup } from "settings_state.slint";
+import { SettingsState, AccessGroup, AgentRow } from "settings_state.slint";
 import { AccountCards, AccountState } from "account.slint";
 
 // a ready-made look: a small preview of its colors and shape
@@ -413,18 +413,87 @@ component AccessCard inherits Rectangle {
     }
 }
 
+// one agent: its name and character, changed in place
+component AgentCard inherits Card {
+    in property <AgentRow> agent;
+    // it is being made: not saved yet
+    property <bool> new: root.agent.id == "";
+    callback done();
+    property <string> name: root.agent.name;
+    property <string> heard: root.agent.heard;
+    property <string> character: root.agent.character;
+    property <bool> changed-here: root.name != root.agent.name || root.heard != root.agent.heard || root.character != root.agent.character;
+    title: root.new ? @tr("New agent") : root.agent.name;
+    SettingRow {
+        label: @tr("Name");
+        hint: @tr("Say it to call the agent. Longer names are heard better.");
+        Field {
+            width: 280px;
+            text <=> root.name;
+            placeholder-text: @tr("Jarvis");
+        }
+    }
+    Line { }
+    SettingRow {
+        label: @tr("Also sounds like");
+        hint: @tr("If it does not always answer: other spellings, separated by commas");
+        Field {
+            width: 280px;
+            text <=> root.heard;
+        }
+    }
+    Line { }
+    SettingRow {
+        label: @tr("Character");
+        hint: @tr("In your own words: how it talks, what it is good at");
+        Field {
+            width: 280px;
+            text <=> root.character;
+            placeholder-text: @tr("Calm, brief, a little ironic");
+        }
+    }
+    if root.new || root.changed-here: HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        Btn {
+            text: @tr("Save");
+            filled: true;
+            enabled: root.name.character-count >= 4;
+            clicked => {
+                SettingsState.agent-save(root.agent.id, root.name, root.heard, root.character);
+                root.done();
+            }
+        }
+        if root.new: Btn {
+            text: @tr("Cancel");
+            clicked => { root.done(); }
+        }
+    }
+    if !root.new && !root.changed-here: HorizontalLayout {
+        alignment: start;
+        Btn {
+            text: @tr("Remove");
+            clicked => { SettingsState.agent-remove(root.agent.id); }
+        }
+    }
+}
+
 export component SettingsScreen inherits Rectangle {
+    callback open-store();
+    property <bool> adding-agent: false;
     background: Theme.surface;
     // what the person typed into the hex field
     property <string> seed-draft: SettingsState.seed;
     property <bool> custom-color: false;
     // 0 General, 1 Appearance, 2 Home, 3 Voice, 4 Shortcuts, 5 Account (shown on top),
-    // 6 Assistant
+    // 6 Assistant, 7 Agents, 8 Reflex
     in-out property <int> group: 0;
-    property <[string]> groups: [@tr("General"), @tr("Appearance"), @tr("Home"), @tr("Voice"), @tr("Permissions"), @tr("Shortcuts")];
+    property <[string]> groups: [@tr("General"), @tr("Appearance"), @tr("Home"), @tr("Voice"), @tr("Agents"), @tr("Permissions"), @tr("Shortcuts"), @tr("Reflex")];
+    // the last page is there only with its plugin
+    property <int> group-count: SettingsState.reflex-here ? 8 : 7;
     // which page each line of the list opens
-    property <[int]> group-ids: [0, 1, 2, 3, 6, 4];
-    property <[image]> group-icons: [@image-url("icons/tune.svg"), @image-url("icons/palette.svg"), @image-url("icons/home.svg"), @image-url("icons/mic.svg"), @image-url("icons/check_circle.svg"), @image-url("icons/keyboard.svg")];
+    property <[int]> group-ids: [0, 1, 2, 3, 7, 6, 4, 8];
+    property <[image]> group-icons: [@image-url("icons/tune.svg"), @image-url("icons/palette.svg"), @image-url("icons/home.svg"), @image-url("icons/mic.svg"), @image-url("icons/smart_toy.svg"), @image-url("icons/check_circle.svg"), @image-url("icons/keyboard.svg"), @image-url("icons/bolt.svg")];
     property <bool> narrow: root.width < 720px;
 
     VerticalLayout {
@@ -434,8 +503,10 @@ export component SettingsScreen inherits Rectangle {
         ScreenHeader {
             title: @tr("Settings");
             if root.narrow: Select {
-                labels: [@tr("Account"), root.groups[0], root.groups[1], root.groups[2], root.groups[3], root.groups[4], root.groups[5]];
-                current: root.group == 5 ? 0 : root.group == 6 ? 5 : root.group == 4 ? 6 : root.group + 1;
+                property <[string]> most: [@tr("Account"), root.groups[0], root.groups[1], root.groups[2], root.groups[3], root.groups[4], root.groups[5], root.groups[6]];
+                property <[string]> all: [@tr("Account"), root.groups[0], root.groups[1], root.groups[2], root.groups[3], root.groups[4], root.groups[5], root.groups[6], root.groups[7]];
+                labels: SettingsState.reflex-here ? self.all : self.most;
+                current: root.group == 5 ? 0 : root.group == 7 ? 5 : root.group == 6 ? 6 : root.group == 4 ? 7 : root.group == 8 ? 8 : root.group + 1;
                 picked(i) => { root.group = i == 0 ? 5 : root.group-ids[i - 1]; }
             }
         }
@@ -463,8 +534,8 @@ export component SettingsScreen inherits Rectangle {
                     clicked => { root.group = 5; }
                 }
                 Rectangle { height: 8px; }
-                for g[i] in root.groups: GroupItem {
-                    label: g;
+                for i in root.group-count: GroupItem {
+                    label: root.groups[i];
                     icon: root.group-icons[i];
                     selected: root.group == root.group-ids[i];
                     clicked => { root.group = root.group-ids[i]; }
@@ -861,6 +932,99 @@ export component SettingsScreen inherits Rectangle {
                                 saved: SettingsState.tts-server;
                                 placeholder-text: "http://localhost:8880/v1";
                                 save(t) => { SettingsState.set-tts-server(t); }
+                            }
+                        }
+                    }
+
+                    // ---- Agents
+                    if root.group == 7: Card {
+                        title: @tr("Call by name");
+                        Hint { text: @tr("Say an agent's name, hear a short sound and talk. It answers to nothing but its name."); }
+                        if SettingsState.agents.length > 0: RowSwitch {
+                            label: @tr("Wait for a name");
+                            hint: @tr("The microphone stays on. Names are looked for on this computer only: nothing is recorded or sent until one is heard.");
+                            on: SettingsState.agents-listen;
+                            toggled => { SettingsState.set-agents-listen(!SettingsState.agents-listen); }
+                        }
+                        if SettingsState.agents-note != "" && SettingsState.agents-alert: ErrorText { text: SettingsState.agents-note; }
+                        if SettingsState.agents-note != "" && !SettingsState.agents-alert: Hint { text: SettingsState.agents-note; }
+                        if SettingsState.agents-need-plugin: HorizontalLayout {
+                            alignment: start;
+                            Btn {
+                                text: @tr("Open the Store");
+                                tonal: true;
+                                clicked => { root.open-store(); }
+                            }
+                        }
+                    }
+                    if root.group == 7: VerticalLayout {
+                        spacing: 16px;
+                        for a in SettingsState.agents: AgentCard { agent: a; }
+                        if root.adding-agent: AgentCard {
+                            done => { root.adding-agent = false; }
+                        }
+                    }
+                    if root.group == 7 && !root.adding-agent && SettingsState.agents.length < 8: HorizontalLayout {
+                        alignment: start;
+                        Btn {
+                            text: @tr("Add an agent");
+                            tonal: true;
+                            clicked => { root.adding-agent = true; }
+                        }
+                    }
+                    if root.group == 7: Hint { text: @tr("Each agent has its own conversation. What they may do is the same for all and is set in Permissions."); }
+
+                    // ---- Reflex
+                    if root.group == 8 && SettingsState.reflex-here: Card {
+                        title: @tr("Reflex");
+                        Hint { text: @tr("A small model on this computer that carries out short commands at once, without the big one: volume, brightness, Wi-Fi."); }
+                        Option {
+                            icon: @image-url("icons/close.svg");
+                            title: @tr("Off");
+                            text: @tr("Every request goes to the big model.");
+                            selected: SettingsState.reflex-mode == 0;
+                            clicked => { if (!self.selected) { SettingsState.set-reflex-mode(0); } }
+                        }
+                        Option {
+                            icon: @image-url("icons/manage_search.svg");
+                            title: @tr("Only watch");
+                            text: @tr("It writes down what it would do, and the big model answers. A safe way to see how often it is right.");
+                            selected: SettingsState.reflex-mode == 1;
+                            clicked => { if (!self.selected) { SettingsState.set-reflex-mode(1); } }
+                        }
+                        Option {
+                            icon: @image-url("icons/bolt.svg");
+                            title: @tr("On");
+                            text: @tr("It carries out the commands it is sure about. The rest goes to the big model.");
+                            selected: SettingsState.reflex-mode == 2;
+                            clicked => { if (!self.selected) { SettingsState.set-reflex-mode(2); } }
+                        }
+                    }
+                    if root.group == 8 && SettingsState.reflex-here: Card {
+                        title: @tr("How it is doing");
+                        Hint { text: SettingsState.reflex-status; }
+                        if SettingsState.reflex-counts != "": Hint { text: SettingsState.reflex-counts; }
+                        if SettingsState.reflex-error != "": ErrorText { text: SettingsState.reflex-error; }
+                    }
+                    if root.group == 8 && SettingsState.reflex-here: Card {
+                        title: @tr("Details");
+                        SettingRow {
+                            label: @tr("How sure it must be");
+                            hint: @tr("Lower: it does more and errs more often");
+                            Choice {
+                                labels: ["90%", "95%", "99%"];
+                                current: SettingsState.reflex-sure < 0.925 ? 0 : SettingsState.reflex-sure < 0.97 ? 1 : 2;
+                                picked(i) => { SettingsState.set-reflex-sure(i == 0 ? 0.9 : i == 1 ? 0.95 : 0.99); }
+                            }
+                        }
+                        Line { }
+                        SettingRow {
+                            label: @tr("Free the memory");
+                            hint: @tr("The model takes about 1 GB. After a pause it leaves, and the next command waits for it to load.");
+                            Choice {
+                                labels: [@tr("5 min"), @tr("10 min"), @tr("30 min"), @tr("Never")];
+                                current: SettingsState.reflex-idle == 0 ? 3 : SettingsState.reflex-idle < 8 ? 0 : SettingsState.reflex-idle < 20 ? 1 : 2;
+                                picked(i) => { SettingsState.set-reflex-idle(i == 0 ? 5 : i == 1 ? 10 : i == 2 ? 30 : 0); }
                             }
                         }
                     }

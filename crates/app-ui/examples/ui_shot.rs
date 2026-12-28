@@ -100,7 +100,8 @@ struct Args {
     /// hosted server fixture: running, stopped, ready, or unavailable
     #[arg(long)]
     hosted: Option<String>,
-    /// the settings page: 0 General, 1 Appearance, 2 Home, 3 Voice, 4 Shortcuts, 5 Account
+    /// the settings page: 0 General, 1 Appearance, 2 Home, 3 Voice, 4 Shortcuts, 5 Account,
+    /// 6 Permissions, 7 Agents, 8 Reflex
     #[arg(long)]
     group: Option<i32>,
     /// the shortcut's state, as `HotkeyState::as_str` (Settings, Shortcuts)
@@ -418,6 +419,32 @@ fn sample_voice(w: &AppWindow, hotkey: &str, servers: bool) {
         st.set_stt_key(true);
         st.set_tts_ready(false);
     }
+}
+
+/// agents called by name, and Reflex watching
+fn sample_agents(w: &AppWindow) {
+    use app_ui::i18n::{tr, trf};
+    let st = w.global::<SettingsState>();
+    let agent = |id: &str, name: String, character: String| AgentRow {
+        id: id.into(),
+        name: name.into(),
+        character: character.into(),
+        ..Default::default()
+    };
+    st.set_agents(list(vec![
+        agent("a", tr("Jarvis"), tr("Calm, brief, a little ironic")),
+        agent("b", "Friday".into(), String::new()),
+    ]));
+    st.set_agents_listen(true);
+    st.set_agents_note(tr("Listening for a name.").into());
+    st.set_reflex_here(true);
+    st.set_reflex_mode(1);
+    st.set_reflex_status(tr("The model is in memory and ready.").into());
+    let counts = trf(
+        "Since the start: took {} commands, passed {} on.",
+        &[&14, &3],
+    );
+    st.set_reflex_counts(counts.into());
 }
 
 fn sample_errors(w: &AppWindow, raw: &str) {
@@ -1080,6 +1107,7 @@ fn main() -> Result<()> {
     w.global::<Device>().set_host(!a.client);
     sample_voice(&w, &a.hotkey, a.servers);
     sample_access(&w);
+    sample_agents(&w);
     if let Some(stage) = &a.account {
         w.set_settings_group(5);
         sample_account(&w, stage, a.error.as_deref(), a.hosted.as_deref())?;
