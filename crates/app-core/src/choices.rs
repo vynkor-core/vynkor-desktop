@@ -48,6 +48,9 @@ pub struct Wiring {
     pub check: Option<Check>,
     #[serde(default)]
     pub options: BTreeMap<String, Choice>,
+    /// it opens pages anywhere on the web, not only at the service in use
+    #[serde(default)]
+    pub reads_pages: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -280,7 +283,9 @@ pub fn open_host(cfg: &LoadedConfig, id: &str, wiring: &Wiring) -> Result<bool, 
         (None, Some(a)) => filled(a).and_then(|a| crate::ai_setup::allowed_host(a)),
         _ => None,
     });
-    host.map_or(Ok(false), |h| plugin_settings::let_through(cfg, &h, true))
+    let Some(host) = host else { return Ok(false) };
+    let pages = wiring.reads_pages && plugin_settings::let_read(cfg, id)?;
+    Ok(plugin_settings::let_through(cfg, &host, true)? || pages)
 }
 
 /// take the key or the address of `choice` out

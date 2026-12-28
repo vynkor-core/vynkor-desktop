@@ -414,6 +414,28 @@ pub(crate) fn let_through(cfg: &LoadedConfig, host: &str, open: bool) -> Result<
     Ok(true)
 }
 
+/// may the plugin read public pages, although there is a list of allowed hosts; the
+/// `network` plugin (0.1.3) keeps private addresses closed. False when nothing changed
+pub(crate) fn let_read(cfg: &LoadedConfig, id: &str) -> Result<bool, String> {
+    const READERS: &str = "NETWORK_PLUGIN_PUBLIC_CALLERS";
+    if !cfg.kernel.plugins.iter().any(|p| p.id == "network") {
+        return Ok(false);
+    }
+    let mut def = load_def(cfg, "network")?;
+    let mut env = def.env()?;
+    let mut readers = items(env_get(&env, READERS).unwrap_or_default());
+    if env_get(&env, "NETWORK_PLUGIN_ALLOWED_HOSTS").is_none_or(str::is_empty)
+        || readers.iter().any(|r| r == id)
+    {
+        return Ok(false);
+    }
+    readers.push(id.into());
+    env_set(&mut env, READERS, &readers.join(","));
+    def.edit(|e| *e = env)?;
+    save(&def)?;
+    Ok(true)
+}
+
 /// the settings of `choice`, and `value` as its key or address unless it is empty;
 /// false when nothing changed
 pub(crate) fn choose(
@@ -683,7 +705,7 @@ mod tests {
                 "FIND_PROVIDER": {"type": "string", "enum": ["one", "own"]},
                 "FIND_URL": {"type": "string"}
             },
-            "x-choices": {"list": "find", "options": {
+            "x-choices": {"list": "find", "reads_pages": true, "options": {
                 "one": {"set": {"FIND_PROVIDER": "one", "FIND_DEFAULT_KEY_ENV": "FIND_ONE_KEY"},
                         "secret": "FIND_ONE_KEY", "host": "api.one.com"},
                 "own": {"set": {"FIND_PROVIDER": "own"}, "address": "FIND_URL"},
@@ -736,6 +758,7 @@ mod tests {
         let mode = std::fs::metadata(&yaml).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
         assert!(open("127.0.0.1,a.b,api.one.com"));
+        assert!(open("NETWORK_PLUGIN_PUBLIC_CALLERS=find\n"));
         let text = std::fs::read_to_string(&yaml).unwrap();
         assert!(text.contains("FIND_ALLOWED_KEY_ENVS=FIND_ONE_KEY"));
         assert_eq!(see()["current"], "one");
