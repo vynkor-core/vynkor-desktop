@@ -27,9 +27,11 @@ pub mod plugins_api;
 pub mod ptt;
 pub mod reflex;
 pub mod relay;
+pub mod search_list;
 pub mod setup;
 #[cfg(test)]
 mod setup_tests;
+pub mod spending;
 pub mod status;
 pub mod store;
 pub mod theme_cmd;

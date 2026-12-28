@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use ipc_local::Response;
 use serde_json::{json, Value};
@@ -32,6 +33,9 @@ pub struct Setup {
     main_exists: bool,
     /// the Vynkor account (sign-in, balance, Vynkor AI)
     account: Arc<crate::account::Account>,
+    search: crate::search_list::SearchList,
+    /// when the search plugin was last told to start anew
+    search_changed: std::sync::Mutex<Option<Instant>>,
     updater: Option<Arc<crate::updates::Updater>>,
     /// the running shortcut: where a new key goes and how it is doing
     hotkey: Option<(
@@ -72,6 +76,25 @@ fn err(message: impl Into<String>) -> Response {
     }
 }
 
+/// the plugin stops and starts with its new settings for about this long; until then
+/// the old one answers, with the old settings
+const SEARCH_RESTART: std::time::Duration = std::time::Duration::from_secs(8);
+
+async fn search_test(voice: &crate::voice::VoiceHandle, changed: Option<Instant>) -> Response {
+    if let Some(at) = changed {
+        tokio::time::sleep_until((at + SEARCH_RESTART).into()).await;
+    }
+    let params = serde_json::json!({"query": "Vynkor", "count": 1});
+    let call = voice.link().call_action("web_search", params);
+    match tokio::time::timeout(std::time::Duration::from_secs(40), call).await {
+        Ok(Ok(_)) => Response::Ok {
+            message: "search works".into(),
+        },
+        Ok(Err(e)) => err(e),
+        Err(_) => err("the search did not answer in time"),
+    }
+}
+
 impl Setup {
     pub fn new(cfg: &LoadedConfig) -> Setup {
         Setup {
@@ -87,6 +110,8 @@ impl Setup {
             account: Arc::new(crate::account::Account::new(
                 &cfg.kernel.data_dir.join("desktop"),
             )),
+            search: crate::search_list::SearchList::new(&cfg.kernel.data_dir.join("desktop")),
+            search_changed: Default::default(),
             updater: None,
             hotkey: None,
             voice: None,
@@ -367,6 +392,17 @@ impl Setup {
             Request::AccessGet | Request::AccessSet { .. } | Request::AccessReset => {
                 self.access(req).unwrap_or_else(err)
             }
+            Request::SearchGet
+            | Request::SearchSet { .. }
+            | Request::SearchForget { .. }
+            | Request::SearchOpen { .. } => self.search(req).await.unwrap_or_else(err),
+            Request::SearchTest => {
+                let changed = *self
+                    .search_changed
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                search_test(voice, changed).await
+            }
             Request::PluginSettingsGet { id } => self.plugin_settings(id),
             Request::PluginSettingsSet { id, values } => self.plugin_settings_set(id, values),
             Request::SettingsGet => self.with_live_reflex(self.settings_get(), voice).await,
@@ -477,6 +513,38 @@ impl Setup {
             }
             Err(e) => err(e),
         }
+    }
+
+    async fn search(&self, req: &ipc_local::Request) -> Result<Response, String> {
+        use ipc_local::Request;
+        let list = self.search.get().await;
+        let _w = self.writing();
+        let cfg = self.current().map_err(|e| format!("{e:#}"))?;
+        let changed = match req {
+            Request::SearchSet { id, value } => crate::search_list::choose(&cfg, &list, id, value)?,
+            Request::SearchForget { id } => crate::search_list::forget(&cfg, &list, id)?,
+            Request::SearchOpen { id } => {
+                if let Some(s) = list.providers.iter().find(|s| s.id == *id) {
+                    crate::account::open_in_browser(&s.link);
+                }
+                false
+            }
+            _ => false,
+        };
+        if changed {
+            if self.reload_plugins() {
+                let mut at = self
+                    .search_changed
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                *at = Some(Instant::now());
+            } else {
+                self.owe_restart();
+            }
+        }
+        Ok(Response::Search {
+            data: crate::search_list::view(&cfg, &list),
+        })
     }
 
     fn plugin_settings(&self, id: &str) -> Response {

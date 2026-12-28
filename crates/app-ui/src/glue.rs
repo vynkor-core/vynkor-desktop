@@ -13,14 +13,17 @@ use app_ui::keys::{self, Held, Pressed};
 use app_ui::link;
 use app_ui::memory::MemoryModel;
 use app_ui::onboarding::{self, AiForm, OnboardingModel, Preset, Role};
+use app_ui::search_page::SearchModel;
 use app_ui::settings::{self, Op, SettingsModel, ThemeView};
+use app_ui::spending::SpendingModel;
 use ipc_local::{Event, Request, Response};
 use serde_json::json;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
     AccessGroup, AccessLog, AccessRow, AccountState, AgentRow, AppWindow, Device, MemoryRow,
-    OnboardingState, SettingsState, UsageBarData, UsageRowData, UsageTotal,
+    OnboardingState, SearchService, SettingsState, SpendingLine, UsageBarData, UsageRowData,
+    UsageTotal,
 };
 
 /// settings are re-read this often while the screen is open
@@ -36,6 +39,7 @@ const LINKING_REFRESH: Duration = Duration::from_secs(2);
 /// and this often otherwise while Settings or the wizard is open (it asks the server)
 const ACCOUNT_REFRESH: Duration = Duration::from_secs(30);
 const ACCESS_REFRESH: Duration = Duration::from_secs(10);
+const SPENDING_REFRESH: Duration = Duration::from_secs(30);
 
 pub struct SetupGlue {
     settings: RefCell<SettingsModel>,
@@ -67,6 +71,12 @@ pub struct SetupGlue {
     memory: RefCell<MemoryModel>,
     memory_shown: RefCell<Option<(app_ui::i18n::Lang, Vec<app_ui::memory::Fact>)>>,
     memory_fetch: Cell<Option<Instant>>,
+    search: RefCell<SearchModel>,
+    search_shown: RefCell<Option<(app_ui::i18n::Lang, Vec<app_ui::search_page::Service>)>>,
+    search_fetch: Cell<bool>,
+    spending: RefCell<SpendingModel>,
+    spending_shown: RefCell<Option<app_ui::spending::Shown>>,
+    spending_fetch: Cell<Option<Instant>>,
     access_shown: RefCell<Option<(app_ui::i18n::Lang, Vec<app_ui::access::Group>)>>,
     access_fetch: Cell<Option<Instant>>,
     agents_shown: RefCell<Option<Vec<settings::Agent>>>,
@@ -125,6 +135,12 @@ impl SetupGlue {
             memory: RefCell::default(),
             memory_shown: RefCell::new(None),
             memory_fetch: Cell::new(None),
+            search: RefCell::default(),
+            search_shown: RefCell::new(None),
+            search_fetch: Cell::new(false),
+            spending: RefCell::default(),
+            spending_shown: RefCell::new(None),
+            spending_fetch: Cell::new(None),
             access_shown: RefCell::new(None),
             access_fetch: Cell::new(None),
             agents_shown: RefCell::new(None),
@@ -134,6 +150,7 @@ impl SetupGlue {
         glue.wire_account(window);
         glue.wire_access(window);
         glue.wire_memory(window);
+        glue.wire_search(window);
         glue.wire_agents(window);
         glue
     }
@@ -460,6 +477,103 @@ impl SetupGlue {
         st.on_memory_search(move |q| g.memory.borrow_mut().query = q.into());
     }
 
+    fn wire_search(self: &Rc<Self>, window: &AppWindow) {
+        let st = window.global::<SettingsState>();
+        let g = self.clone();
+        st.on_search_use(move |id, value| {
+            g.search.borrow_mut().changing();
+            g.send(
+                Op::Search,
+                Request::SearchSet {
+                    id: id.into(),
+                    value: value.into(),
+                },
+            )
+        });
+        let g = self.clone();
+        st.on_search_forget(move |id| {
+            g.search.borrow_mut().changing();
+            g.send(Op::Search, Request::SearchForget { id: id.into() })
+        });
+        let g = self.clone();
+        st.on_search_open(move |id| g.send(Op::Search, Request::SearchOpen { id: id.into() }));
+        let g = self.clone();
+        st.on_search_check(move || {
+            {
+                let mut m = g.search.borrow_mut();
+                m.changing();
+                m.checking = true;
+            }
+            g.send(Op::SearchTest, Request::SearchTest)
+        });
+        let g = self.clone();
+        st.on_spending_pick(move |i| g.spending.borrow_mut().period = i.max(0) as usize);
+    }
+
+    fn render_search(&self, w: &AppWindow) {
+        let st = w.global::<SettingsState>();
+        let m = self.search.borrow();
+        st.set_search_loaded(m.loaded());
+        st.set_search_here(m.here());
+        st.set_search_error(m.error.as_str().into());
+        st.set_search_checked(m.checked.as_str().into());
+        st.set_search_checking(m.checking);
+        // the same rows must not be made anew: a key is being typed into them
+        let next = (app_ui::i18n::current(), m.services());
+        if self.search_shown.borrow().as_ref() == Some(&next) {
+            return;
+        }
+        let current = next.1.iter().find(|s| s.current);
+        st.set_search_current(current.map(|s| s.name.as_str()).unwrap_or_default().into());
+        let rows: Vec<SearchService> = next
+            .1
+            .iter()
+            .map(|s| SearchService {
+                id: s.id.as_str().into(),
+                name: s.name.as_str().into(),
+                text: s.text.as_str().into(),
+                address: s.address,
+                set: s.set,
+                known: s.known,
+                current: s.current,
+            })
+            .collect();
+        st.set_search_services(ModelRc::new(VecModel::from(rows)));
+        *self.search_shown.borrow_mut() = Some(next);
+    }
+
+    fn render_spending(&self, w: &AppWindow) {
+        let st = w.global::<SettingsState>();
+        let m = self.spending.borrow();
+        st.set_spending_error(m.error.as_str().into());
+        st.set_spending_period(m.period as i32);
+        let next = m.shown();
+        st.set_spending_loaded(next.is_some());
+        if *self.spending_shown.borrow() == next {
+            return;
+        }
+        if let Some(s) = &next {
+            let lines = |l: &[app_ui::spending::Line]| {
+                let l: Vec<SpendingLine> = l
+                    .iter()
+                    .map(|l| SpendingLine {
+                        label: l.label.as_str().into(),
+                        value: l.value.as_str().into(),
+                        part: l.part,
+                    })
+                    .collect();
+                ModelRc::new(VecModel::from(l))
+            };
+            let totals: Vec<SharedString> = s.totals.iter().map(SharedString::from).collect();
+            st.set_spending_totals(ModelRc::new(VecModel::from(totals)));
+            st.set_spending_summary(s.summary.as_str().into());
+            st.set_spending_unpriced(s.unpriced as i32);
+            st.set_spending_purposes(lines(&s.purposes));
+            st.set_spending_goals(lines(&s.goals));
+        }
+        *self.spending_shown.borrow_mut() = next;
+    }
+
     fn render_memory(&self, w: &AppWindow) {
         let st = w.global::<SettingsState>();
         let m = self.memory.borrow();
@@ -728,6 +842,21 @@ impl SetupGlue {
                 self.memory.borrow_mut().apply(&resp);
                 continue;
             }
+            match op {
+                Op::Search => {
+                    self.search.borrow_mut().apply(&resp);
+                    continue;
+                }
+                Op::SearchTest => {
+                    self.search.borrow_mut().apply_check(&resp);
+                    continue;
+                }
+                Op::Spending => {
+                    self.spending.borrow_mut().apply(&resp);
+                    continue;
+                }
+                _ => {}
+            }
             if op == Op::AccessLog {
                 self.show_access_log(w, &resp);
                 continue;
@@ -829,6 +958,28 @@ impl SetupGlue {
             self.render_memory(w);
         } else {
             self.memory_fetch.set(None);
+        }
+        // once each time the page is opened: the app looks for a new list then
+        let open = screen == 5 && w.get_settings_group() == 11;
+        if open && !self.search_fetch.get() {
+            self.send(Op::Search, Request::SearchGet);
+        }
+        self.search_fetch.set(open);
+        if open {
+            self.render_search(w);
+        }
+        if screen == 5 && w.get_settings_group() == 12 {
+            let due = self
+                .spending_fetch
+                .get()
+                .is_none_or(|t| t.elapsed() >= SPENDING_REFRESH);
+            if due {
+                self.spending_fetch.set(Some(Instant::now()));
+                self.send(Op::Spending, Request::SpendingGet);
+            }
+            self.render_spending(w);
+        } else {
+            self.spending_fetch.set(None);
         }
         self.render(w);
         self.render_account(w);

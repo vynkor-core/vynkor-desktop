@@ -53,7 +53,52 @@ export struct MemoryRow {
     chat: string,
 }
 
+// one service to search the web with
+export struct SearchService {
+    id: string,
+    name: string,
+    text: string,
+    // a server's address instead of a key
+    address: bool,
+    // has its key or address
+    set: bool,
+    // the installed plugin can use it
+    known: bool,
+    current: bool,
+}
+
+// a line of the spending page; `part` of the largest one, 0–1
+export struct SpendingLine {
+    label: string,
+    value: string,
+    part: float,
+}
+
 export global SettingsState {
+    // searching the web
+    in property <bool> search-loaded;
+    in property <bool> search-here: true;
+    // the name of the one in use, or empty
+    in property <string> search-current;
+    in property <string> search-error;
+    in property <string> search-checked;
+    in property <bool> search-checking;
+    in property <[SearchService]> search-services;
+    // the id and the key or address, empty: the one it has
+    callback search-use(string, string);
+    callback search-forget(string);
+    callback search-open(string);
+    callback search-check();
+    // what the models cost: today, seven days, thirty
+    in property <bool> spending-loaded;
+    in property <string> spending-error;
+    in property <[string]> spending-totals;
+    in property <int> spending-period;
+    in property <string> spending-summary;
+    in property <int> spending-unpriced;
+    in property <[SpendingLine]> spending-purposes;
+    in property <[SpendingLine]> spending-goals;
+    callback spending-pick(int);
     // what the person says about themselves, and what the assistant remembers
     in property <bool> memory-loaded;
     in property <string> memory-error;

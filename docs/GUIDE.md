@@ -219,6 +219,16 @@ out through a server needs its address (`desktop.voice.tts.base_url`); OpenAI it
 it shuts down its speech models on 2027-01-06. Recognition through OpenAI works and uses
 `gpt-transcribe`; its key goes into the secrets vault as `voice_stt_key`. Skipping recognition when a recording holds no
 speech is always on; `desktop.voice.vad: false` in the config turns it off.
+**Web search** picks the service the assistant searches the web with. The list of services is a
+small signed file, `https://dl.vynkor.win/desktop/search.json`, looked at when the page is opened,
+once a day at most; without it the app uses the list it came with. The key stays on this computer, in
+the settings of the `search` plugin, and choosing a service lets plugins reach that service's address
+and no other. To change the list: edit `crates/app-core/src/search_list.json`, merge, and run
+`packaging/publish-search.sh`.
+
+**Spending** shows what the models cost today, in 7 and in 30 days, and which requests took the most.
+It is counted on this computer by the `ai` plugin (0.1.12 or newer).
+
 `vynkor-desktop ctl settings` prints what the screen shows (no secrets).
 
 ### Permissions

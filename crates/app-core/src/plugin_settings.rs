@@ -355,6 +355,94 @@ pub(crate) fn set(cfg: &LoadedConfig, id: &str, values: &Value) -> Result<bool, 
     Ok(true)
 }
 
+/// is there a value, whichever provider is in use
+pub(crate) fn is_set(cfg: &LoadedConfig, id: &str, key: &str) -> bool {
+    load_def(cfg, id)
+        .and_then(|d| d.env())
+        .is_ok_and(|env| env_get(&env, key).is_some_and(|v| !v.is_empty()))
+}
+
+/// may plugins reach `host`; false when nothing changed. Without a list of allowed
+/// hosts the `network` plugin lets the whole internet through: there is nothing to add
+pub(crate) fn let_through(cfg: &LoadedConfig, host: &str, open: bool) -> Result<bool, String> {
+    const LIST: &str = "NETWORK_PLUGIN_ALLOWED_HOSTS";
+    if !cfg.kernel.plugins.iter().any(|p| p.id == "network") {
+        return Ok(false);
+    }
+    let mut def = load_def(cfg, "network")?;
+    let before = def.env()?;
+    let mut hosts = items(env_get(&before, LIST).unwrap_or_default());
+    if hosts.is_empty() || hosts.iter().any(|h| h == host) == open {
+        return Ok(false);
+    }
+    if open {
+        hosts.push(host.into());
+    } else {
+        hosts.retain(|h| h != host);
+        // an empty list would let everything through
+        if hosts.is_empty() {
+            return Ok(false);
+        }
+    }
+    let mut env = before;
+    env_set(&mut env, LIST, &hosts.join(","));
+    def.edit(|e| *e = env)?;
+    save(&def)?;
+    Ok(true)
+}
+
+/// `provider` with the name of its key, if it has one, and `value` under `setting`
+/// unless it is empty; false when nothing changed
+pub(crate) fn choose_search(
+    cfg: &LoadedConfig,
+    id: &str,
+    provider: &str,
+    key: Option<&str>,
+    setting: &str,
+    value: &str,
+) -> Result<bool, String> {
+    // one line of `env`
+    if value.len() > MAX_VALUE || value.chars().any(char::is_control) {
+        return Err("must be one line".into());
+    }
+    let mut def = load_def(cfg, id)?;
+    let before = def.env()?;
+    let mut env = before.clone();
+    env_set(&mut env, "SEARCH_PLUGIN_PROVIDER", provider);
+    if let Some(key) = key {
+        env_set(&mut env, "SEARCH_PLUGIN_DEFAULT_KEY_ENV", key);
+        let list = "SEARCH_PLUGIN_ALLOWED_KEY_ENVS";
+        let mut allowed = items(env_get(&env, list).unwrap_or_default());
+        if !allowed.iter().any(|a| a == key) {
+            allowed.push(key.into());
+            env_set(&mut env, list, &allowed.join(","));
+        }
+    }
+    if !value.is_empty() {
+        env_set(&mut env, setting, value);
+        def.mode = 0o600;
+    }
+    if env == before {
+        return Ok(false);
+    }
+    def.edit(|e| *e = env)?;
+    save(&def)?;
+    Ok(true)
+}
+
+pub(crate) fn remove(cfg: &LoadedConfig, id: &str, key: &str) -> Result<bool, String> {
+    let mut def = load_def(cfg, id)?;
+    let before = def.env()?;
+    let mut env = before.clone();
+    env.retain(|e| e.split('=').next() != Some(key));
+    if env == before {
+        return Ok(false);
+    }
+    def.edit(|e| *e = env)?;
+    save(&def)?;
+    Ok(true)
+}
+
 fn save(def: &Def) -> Result<(), String> {
     let body = serde_yaml::to_string(&def.doc).map_err(|e| e.to_string())?;
     write_atomic(&def.path, &body, def.mode)
@@ -555,5 +643,73 @@ mod tests {
             "AGENT_PLUGIN_ALLOWED_ACTIONS": {"type": "string"}
         }});
         assert!(fields("secrets", &schema, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_search_service_is_chosen_switched_and_forgotten() {
+        use crate::search_list::{choose, forget, view, List};
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("search");
+        std::fs::create_dir(&home).unwrap();
+        std::fs::create_dir(d.path().join("plugins.d")).unwrap();
+        let schema = json!({"properties": {
+            "SEARCH_PLUGIN_ALLOWED_KEY_ENVS": {"type": "string"},
+            "SEARCH_PLUGIN_DEFAULT_KEY_ENV": {"type": "string"},
+            "SEARCH_PLUGIN_PROVIDER": {"type": "string", "enum": ["brave", "searxng"]},
+            "SEARCH_PLUGIN_SEARXNG_URL": {"type": "string"}
+        }});
+        let manifest = json!({"plugin_id": "search", "config_schema": schema});
+        std::fs::write(home.join("plugin.json"), manifest.to_string()).unwrap();
+        let yaml = d.path().join("plugins.d/search.yaml");
+        let bin = home.join("search");
+        std::fs::write(&yaml, format!("id: search\nbinary: {}\n", bin.display())).unwrap();
+        let main = d.path().join("config.yaml");
+        std::fs::write(
+            &main,
+            format!("data_dir: {}\n", d.path().join("data").display()),
+        )
+        .unwrap();
+        let net = d.path().join("plugins.d/network.yaml");
+        let hosts = "env:\n- NETWORK_PLUGIN_ALLOWED_HOSTS=127.0.0.1,a.b\n";
+        std::fs::write(
+            &net,
+            format!("id: network\nbinary: {}\n{hosts}", bin.display()),
+        )
+        .unwrap();
+        let open = |host: &str| std::fs::read_to_string(&net).unwrap().contains(host);
+        let list: List = serde_json::from_str(include_str!("search_list.json")).unwrap();
+
+        // nothing is set: the plugin's own default does not count as chosen
+        let v = view(&cfg(&main), &list);
+        assert_eq!((&v["here"], &v["current"]), (&json!(true), &json!("")));
+        assert_eq!(v["services"][1]["known"], false);
+        assert!(choose(&cfg(&main), &list, "brave", "").is_err());
+        assert!(choose(&cfg(&main), &list, "brave", "a\nB=c").is_err());
+        assert_eq!(
+            choose(&cfg(&main), &list, "tavily", "k").unwrap_err(),
+            "search_plugin_too_old"
+        );
+        assert!(choose(&cfg(&main), &list, "searxng", "ftp://x").is_err());
+
+        assert!(choose(&cfg(&main), &list, "brave", " secret-1 ").unwrap());
+        let mode = std::fs::metadata(&yaml).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert!(open("127.0.0.1,a.b,api.search.brave.com"));
+        let v = view(&cfg(&main), &list);
+        assert_eq!(v["current"], "brave");
+        assert!(!v.to_string().contains("secret-1"));
+        assert!(choose(&cfg(&main), &list, "searxng", "http://localhost:8080").unwrap());
+        assert_eq!(view(&cfg(&main), &list)["current"], "searxng");
+        // back to the first one: its key is still there
+        assert!(choose(&cfg(&main), &list, "brave", "").unwrap());
+        assert!(!choose(&cfg(&main), &list, "brave", "").unwrap());
+        assert!(forget(&cfg(&main), &list, "brave").unwrap());
+        assert!(!open("brave") && open("127.0.0.1,a.b,localhost"));
+        let v = view(&cfg(&main), &list);
+        assert_eq!(
+            (&v["current"], &v["services"][0]["set"]),
+            (&json!(""), &json!(false))
+        );
+        assert!(!std::fs::read_to_string(&yaml).unwrap().contains("secret-1"));
     }
 }

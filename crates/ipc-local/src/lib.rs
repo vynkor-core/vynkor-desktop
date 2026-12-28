@@ -124,6 +124,25 @@ pub enum Request {
         #[serde(default)]
         remember: Option<bool>,
     },
+    /// what the models cost; answers with `Spending`
+    SpendingGet,
+    /// the services to search the web with; this and the next three answer with `Search`
+    SearchGet,
+    /// search with this one; an empty `value` keeps the key or the address it has
+    SearchSet {
+        id: String,
+        value: String,
+    },
+    /// take its key or address out
+    SearchForget {
+        id: String,
+    },
+    /// the page of the service in the browser
+    SearchOpen {
+        id: String,
+    },
+    /// one search, to see that it works; answers with `Ok`
+    SearchTest,
     VoiceApproval,
     VoiceDecision {
         goal_id: String,
@@ -524,6 +543,15 @@ pub enum Response {
     /// `{owner: {name, about, remember}, facts: [{id, text, ts, by, session_id}]}`,
     /// newest first; `by` is `user|asked|chat`
     Memory {
+        data: serde_json::Value,
+    },
+    /// `{today, week, month}`: each `{total, by_purpose, by_model, top_goals}`
+    Spending {
+        data: serde_json::Value,
+    },
+    /// `{here, current, services: [{id, name, kind, text: {en, ru}, link, set, known}]}`;
+    /// `known`: the installed `search` plugin can use it
+    Search {
         data: serde_json::Value,
     },
     Models {

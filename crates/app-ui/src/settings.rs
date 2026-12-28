@@ -47,6 +47,12 @@ pub enum Op {
     AccessLog,
     /// what it remembers, and about the person (answers go to the memory model only)
     Memory,
+    /// what the models cost
+    Spending,
+    /// the services to search the web with
+    Search,
+    /// one search, to see that it works
+    SearchTest,
     /// the Account card (its answers go to the account model only)
     Account(crate::account::AccountOp),
 }

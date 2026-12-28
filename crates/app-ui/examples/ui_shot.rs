@@ -489,6 +489,76 @@ fn sample_memory(w: &AppWindow) {
     ]));
 }
 
+/// a search service in use, and what the models cost
+fn sample_search_and_spending(w: &AppWindow) {
+    use serde_json::json;
+    let st = w.global::<SettingsState>();
+    let list_raw = include_str!("../../app-core/src/search_list.json");
+    let mut data: serde_json::Value = serde_json::from_str(list_raw).unwrap();
+    for (i, s) in data["providers"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        s["set"] = (i == 0).into();
+        s["known"] = true.into();
+    }
+    let mut m = app_ui::search_page::SearchModel::default();
+    m.apply(&ipc_local::Response::Search {
+        data: json!({"here": true, "current": "brave", "services": data["providers"]}),
+    });
+    st.set_search_loaded(true);
+    st.set_search_current("Brave Search".into());
+    let rows = m.services().into_iter().map(|s| SearchService {
+        id: s.id.into(),
+        name: s.name.into(),
+        text: s.text.into(),
+        address: s.address,
+        set: s.set,
+        known: s.known,
+        current: s.current,
+    });
+    st.set_search_services(list(rows.collect()));
+
+    let sum = |c: f64, r: i64, i: i64| {
+        json!({"cost_usd": c, "requests": r, "input_tokens": i,
+        "cached_input_tokens": i * 7 / 10, "output_tokens": i / 60, "unpriced_requests": 12})
+    };
+    let goal = |t: &str, c: f64| json!({"text": app_ui::i18n::tr(t), "cost_usd": c});
+    let part = |k: &str, c: f64, r: i64| json!({"key": k, "cost_usd": c, "requests": r});
+    let mut m = app_ui::spending::SpendingModel::default();
+    m.apply(&ipc_local::Response::Spending {
+        data: json!({
+            "today": {
+                "total": sum(0.0191, 45, 372_000),
+                "by_purpose": [part("goal_step", 0.0182, 30), part("memory_extract", 0.0009, 3), part("goal_query", 0.0, 12)],
+                "top_goals": [goal("What's on my list today?", 0.0036), goal("How much charge is left?", 0.0005)]
+            },
+            "week": {"total": sum(0.0702, 300, 1_900_000)},
+            "month": {"total": sum(0.0852, 675, 2_460_000)}
+        }),
+    });
+    let s = m.shown().unwrap();
+    let lines = |l: Vec<app_ui::spending::Line>| {
+        list(
+            l.into_iter()
+                .map(|l| SpendingLine {
+                    label: l.label.into(),
+                    value: l.value.into(),
+                    part: l.part,
+                })
+                .collect(),
+        )
+    };
+    st.set_spending_loaded(true);
+    st.set_spending_totals(list(s.totals.into_iter().map(Into::into).collect()));
+    st.set_spending_summary(s.summary.into());
+    st.set_spending_unpriced(s.unpriced as i32);
+    st.set_spending_purposes(lines(s.purposes));
+    st.set_spending_goals(lines(s.goals));
+}
+
 /// agents called by name, and Reflex watching
 fn sample_agents(w: &AppWindow) {
     use app_ui::i18n::{tr, trf};
@@ -1182,6 +1252,7 @@ fn main() -> Result<()> {
     sample_access(&w);
     sample_agents(&w);
     sample_memory(&w);
+    sample_search_and_spending(&w);
     w.global::<SettingsState>().set_agents_here(true);
     if a.no_agents {
         let st = w.global::<SettingsState>();

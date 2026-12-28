@@ -2925,3 +2925,129 @@ msgstr "Ассистент не ответил: {}"
 
 msgid "Remembered: {}"
 msgstr "Запомнил: {}"
+
+msgid "Web search"
+msgstr "Поиск в интернете"
+
+msgid "Spending"
+msgstr "Расход"
+
+msgid "It needs a newer Search plugin. Update it in the Store."
+msgstr "Нужен более новый плагин поиска. Обновите его в Магазине."
+
+msgid "The address: http://…"
+msgstr "Адрес: http://…"
+
+msgid "Paste the key here"
+msgstr "Вставьте ключ сюда"
+
+msgid "In use"
+msgstr "Используется"
+
+msgid "Use this one"
+msgstr "Использовать"
+
+msgid "Change the address"
+msgstr "Изменить адрес"
+
+msgid "Change the key"
+msgstr "Изменить ключ"
+
+msgid "How to set it up"
+msgstr "Как настроить"
+
+msgid "Get a key"
+msgstr "Получить ключ"
+
+msgid "To look things up on the web the assistant needs a search service. Pick one and paste its key. The key stays on this computer; what is searched for goes to that service."
+msgstr "Чтобы искать в интернете, помощнику нужен поисковый сервис. Выберите один и вставьте его ключ. Ключ остаётся на этом компьютере, а поисковые запросы уходят этому сервису."
+
+msgid "The Search plugin is not installed on this computer."
+msgstr "Плагин поиска не установлен на этом компьютере."
+
+msgid "Searches with {}"
+msgstr "Ищет через {}"
+
+msgid "Checking…"
+msgstr "Проверяю…"
+
+msgid "Check"
+msgstr "Проверить"
+
+msgid "Spent on models"
+msgstr "Потрачено на модели"
+
+msgid "7 days"
+msgstr "7 дней"
+
+msgid "30 days"
+msgstr "30 дней"
+
+msgid "Counted on this computer by the prices of the model. The provider's bill may differ a little."
+msgstr "Посчитано на этом компьютере по ценам модели. Счёт у провайдера может немного отличаться."
+
+msgid "What it went to"
+msgstr "На что ушло"
+
+msgid "The price of {} requests is not known: models on this computer and other providers."
+msgstr "Запросов без известной цены: {}. Это модели на этом компьютере и другие провайдеры."
+
+msgid "The most expensive requests"
+msgstr "Самые дорогие запросы"
+
+msgid "The first request of a conversation costs more: the model reads the tools and rules anew. The next ones take them from the cache."
+msgstr "Первый запрос разговора дороже: модель заново читает инструменты и правила. Следующие берут их из кеша."
+
+msgid "{}M"
+msgstr "{} млн"
+
+msgid "{}k"
+msgstr "{} тыс."
+
+msgid "Requests to the assistant"
+msgstr "Запросы к помощнику"
+
+msgid "Greetings and small talk"
+msgstr "Приветствия и болтовня"
+
+msgid "Remembering from conversations"
+msgstr "Запоминание из разговоров"
+
+msgid "Searching the memory and past chats"
+msgstr "Поиск по памяти и прошлым разговорам"
+
+msgid "The AI plugin is too old to count this. Update it in the Store."
+msgstr "Плагин ИИ слишком старый, чтобы это считать. Обновите его в Магазине."
+
+msgid "A deleted conversation"
+msgstr "Удалённый разговор"
+
+msgid "{} requests. Read {} tokens, {}% of them from the cache, wrote {}."
+msgstr "Запросов: {}. Прочитано токенов: {}, из кеша {}%, написано: {}"
+
+msgid "Search works."
+msgstr "Поиск работает."
+
+msgid "This service needs a newer Search plugin. Update it in the Store."
+msgstr "Этому сервису нужен более новый плагин поиска. Обновите его в Магазине."
+
+msgid "The address must start with http:// or https://"
+msgstr "Адрес должен начинаться с http:// или https://"
+
+msgid "The service does not accept this key."
+msgstr "Сервис не принимает этот ключ."
+
+msgid "The service says the limit of requests is used up."
+msgstr "Сервис сообщает, что лимит запросов исчерпан."
+
+msgid "The search did not work: {}"
+msgstr "Поиск не сработал: {}"
+
+msgid "How much charge is left?"
+msgstr "Сколько осталось заряда?"
+
+msgid "What's on my list today?"
+msgstr "Что у меня сегодня в списке?"
+
+msgid "The service cannot be reached. Check the internet connection and the address."
+msgstr "Сервис недоступен. Проверьте интернет и адрес."

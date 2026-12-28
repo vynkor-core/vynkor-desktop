@@ -475,6 +475,10 @@ async fn handle(
             Ok(data) => Response::Memory { data },
             Err(message) => Response::Error { message },
         },
+        Ok(Request::SpendingGet) => match crate::spending::get(voice.link()).await {
+            Ok(data) => Response::Spending { data },
+            Err(message) => Response::Error { message },
+        },
         Ok(Request::ApprovalHistory) => match tokio::time::timeout(
             std::time::Duration::from_secs(18),
             crate::approval_history::recent(voice.link()),
@@ -596,6 +600,11 @@ async fn handle(
             req @ (Request::SettingsGet
             | Request::PluginSettingsGet { .. }
             | Request::PluginSettingsSet { .. }
+            | Request::SearchGet
+            | Request::SearchSet { .. }
+            | Request::SearchForget { .. }
+            | Request::SearchOpen { .. }
+            | Request::SearchTest
             | Request::SettingsSet { .. }
             | Request::Join { .. }
             | Request::AiProbe { .. }
@@ -837,7 +846,11 @@ pub fn render(r: &Response) -> (String, bool) {
             )
         }
         Response::Plugins { scope, rows } => (render_plugins(scope, rows), false),
-        Response::Settings { data } | Response::Access { data } | Response::Memory { data } => (
+        Response::Settings { data }
+        | Response::Access { data }
+        | Response::Memory { data }
+        | Response::Spending { data }
+        | Response::Search { data } => (
             serde_json::to_string_pretty(data).unwrap_or_default(),
             false,
         ),
