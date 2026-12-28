@@ -467,6 +467,7 @@ impl Setup {
                 version,
                 kept_dropin,
                 missing,
+                helpful,
             }) => {
                 self.sync_access();
                 let mut live = self.reload_plugins();
@@ -487,6 +488,9 @@ impl Setup {
                 }
                 if !missing.is_empty() {
                     message.push_str(&format!(". It also needs: {}", missing.join(", ")));
+                }
+                if !helpful.is_empty() {
+                    message.push_str(&format!(". It does more with: {}", helpful.join(", ")));
                 }
                 Response::Ok { message }
             }

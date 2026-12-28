@@ -66,6 +66,7 @@ fn plugin_tree(
         "permissions": permissions,
         "binary": slug,
         "requires": requires,
+        "uses": ["sound", "tts@1"],
         "kernel_compatibility_range": {"min": "0.1.0", "max": "*"},
     });
     std::fs::write(dir.join("plugin.json"), manifest.to_string()).unwrap();
@@ -204,6 +205,7 @@ async fn store_catalog_install_update_remove() {
             version: "0.1.0".into(),
             kept_dropin: false,
             missing: vec!["database".into()],
+            helpful: vec!["sound".into()],
         }
     );
     let body = std::fs::read_to_string(&dropin).unwrap();
@@ -222,6 +224,7 @@ async fn store_catalog_install_update_remove() {
             version: "0.1.0".into(),
             kept_dropin: true,
             missing: vec!["database".into()],
+            helpful: vec!["sound".into()],
         }
     } else {
         Installed::Current {
