@@ -1,0 +1,139 @@
+import { Theme } from "theme.slint";
+import { Look } from "look.slint";
+import { DetailSection } from "plugin_parts.slint";
+import { Btn, ErrorText, Field, Hint, IconBtn, Select, Switch } from "widgets.slint";
+
+export struct PluginFieldData {
+    key: string,
+    label: string,
+    hint: string,
+    // 0 text, 1 number, 2 on/off, 3 a choice, 4 a secret
+    kind: int,
+    value: string,
+    placeholder: string,
+    on: bool,
+    options: [string],
+    current: int,
+    // needed and still empty
+    missing: bool,
+    // a secret that is saved
+    set: bool,
+}
+
+// the settings of the open plugin
+export global PluginForm {
+    in property <[PluginFieldData]> fields;
+    in property <[PluginFieldData]> more;
+    in-out property <bool> more-open;
+    in property <bool> incomplete;
+    in property <bool> changed;
+    in property <bool> saving;
+    in property <string> error;
+    // what came of the last save
+    in property <string> note;
+    callback edited(string, string);
+    callback toggled(string);
+    callback chosen(string, int);
+    callback forgotten(string);
+    callback save();
+}
+
+component FieldRow inherits VerticalLayout {
+    in property <PluginFieldData> item;
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Text {
+                    text: root.item.label;
+                    color: Theme.on-surface;
+                    font-size: Look.text-body - 1px;
+                    font-weight: 500;
+                    wrap: word-wrap;
+                }
+                if root.item.missing: Text {
+                    text: @tr("Needed");
+                    color: Theme.primary;
+                    font-size: Look.text-caption;
+                    vertical-alignment: center;
+                }
+            }
+            if root.item.hint != "": Hint {
+                text: root.item.hint;
+                font-size: Look.text-caption;
+            }
+        }
+        if root.item.kind == 2: Switch {
+            y: (parent.height - self.height) / 2;
+            on: root.item.on;
+            label: root.item.label;
+            toggled => { PluginForm.toggled(root.item.key); }
+        }
+        if root.item.kind == 3: Select {
+            y: (parent.height - self.height) / 2;
+            labels: root.item.options;
+            current: root.item.current;
+            picked(i) => { PluginForm.chosen(root.item.key, i); }
+        }
+    }
+    if root.item.kind != 2 && root.item.kind != 3: HorizontalLayout {
+        spacing: 6px;
+        Field {
+            horizontal-stretch: 1;
+            text: root.item.value;
+            placeholder-text: root.item.placeholder;
+            input-type: root.item.kind == 4 ? InputType.password : InputType.text;
+            label: root.item.label;
+            edited(text) => { PluginForm.edited(root.item.key, text); }
+            accepted => { PluginForm.save(); }
+        }
+        if root.item.kind == 4 && root.item.set: IconBtn {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/delete.svg");
+            label: @tr("Remove");
+            clicked => { PluginForm.forgotten(root.item.key); }
+        }
+    }
+}
+
+export component PluginSettings inherits DetailSection {
+    title: @tr("Settings");
+    spacing: 16px;
+    if PluginForm.incomplete: Hint {
+        text: @tr("It can't work until you fill in what is needed.");
+        color: Theme.primary;
+    }
+    for item in PluginForm.fields: FieldRow { item: item; }
+    if PluginForm.more.length > 0: HorizontalLayout {
+        alignment: start;
+        Btn {
+            text: PluginForm.more-open ? @tr("Fewer settings") : @tr("More settings");
+            clicked => { PluginForm.more-open = !PluginForm.more-open; }
+        }
+    }
+    if PluginForm.more-open: VerticalLayout {
+        spacing: 16px;
+        for item in PluginForm.more: FieldRow { item: item; }
+    }
+    if PluginForm.error != "": ErrorText { text: PluginForm.error; }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 14px;
+        Btn {
+            text: PluginForm.saving ? @tr("Saving…") : @tr("Save");
+            filled: true;
+            enabled: PluginForm.changed && !PluginForm.saving;
+            clicked => { PluginForm.save(); }
+        }
+        if PluginForm.note != "": Hint {
+            text: PluginForm.note;
+            vertical-alignment: center;
+        }
+    }
+}

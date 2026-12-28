@@ -5,7 +5,7 @@
 use ipc_local::{Request, Response};
 use serde::Deserialize;
 
-use crate::groups;
+use crate::{groups, sets};
 
 /// one catalog entry as app-core sends it (`Response::Store`)
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -188,6 +188,17 @@ pub fn plugin_copy(slug: &str, fallback: &str, description: &str) -> (String, St
             Some("Notifications"),
             "Desktop alerts, spoken alerts and pushes to your phone",
         ),
+        "timers" => (Some("Timers"), "Timers and alarms that ring on time"),
+        "maps" => (Some("Maps"), "Places, driving routes and what is nearby"),
+        "money" => (Some("Money"), "Spending, budgets and exchange rates"),
+        "youtube" => (None, "Finds videos and reads what is said in them"),
+        "pdf" => (None, "Reads, joins and splits PDF files"),
+        "backup" => (
+            Some("Snapshots"),
+            "Copies the assistant's data on a schedule",
+        ),
+        "docker" => (None, "Containers: state, logs, start and stop"),
+        "mcp" => (None, "Connects tools of outside MCP servers"),
         "cloud-sync" => (Some("Backup"), "Encrypted backups to WebDAV or S3"),
         "automations" => (Some("Automations"), "When this happens, do that"),
         "scheduler" => (Some("Scheduler"), "Timers and repeating jobs"),
@@ -336,11 +347,15 @@ pub struct StoreModel {
     pub confirm_remove: Option<String>,
     /// «Update all» at work
     pub batch: Option<Batch>,
+    /// the set whose permissions are on show, not accepted yet
+    pub asked_set: Option<&'static str>,
 }
 
 /// every plugin with an update, one after another
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Batch {
+    /// the set being installed; empty for «Update all»
+    pub set: &'static str,
     waiting: std::collections::VecDeque<String>,
     updated: usize,
     /// what went wrong, a sentence for each plugin
@@ -546,19 +561,81 @@ impl StoreModel {
             return None;
         }
         if let Some(slug) = self.batch.as_mut()?.waiting.pop_front() {
-            return Some(self.start_install(&slug, Vec::new()));
+            let set = self.batch.as_ref().is_some_and(|b| !b.set.is_empty());
+            // the set's dialog showed exactly these; more than that asks again
+            let accepted = match self.items.iter().find(|i| i.slug == slug) {
+                Some(item) if set => item.permissions.clone(),
+                _ => Vec::new(),
+            };
+            return Some(self.start_install(&slug, accepted));
         }
         let done = self.batch.take()?;
         self.error = done.failed.join("\n");
         self.notice = if done.updated == 0 {
             String::new()
+        } else if !done.set.is_empty() {
+            crate::i18n::trf("Plugins installed: {}", &[&done.updated])
         } else {
             crate::i18n::trf("Plugins updated: {}", &[&done.updated])
         };
         None
     }
 
+    /// the set's own plugins that this store has
+    pub fn set_items(&self, set: &sets::Set) -> Vec<&Item> {
+        set.plugins
+            .iter()
+            .filter_map(|slug| self.items.iter().find(|i| i.slug == *slug))
+            .filter(|i| i.status != "deprecated")
+            .collect()
+    }
+
+    /// what installing the set adds, the foundations first
+    fn set_missing(&self, set: &sets::Set) -> Vec<&Item> {
+        set.needs
+            .iter()
+            .filter_map(|slug| self.items.iter().find(|i| i.slug == *slug))
+            .chain(self.set_items(set))
+            .filter(|i| i.installed.is_none())
+            .collect()
+    }
+
+    /// the sets worth offering: a set of one is just a plugin
+    pub fn sets(&self) -> impl Iterator<Item = &'static sets::Set> + '_ {
+        sets::ALL.iter().filter(|set| self.set_items(set).len() > 1)
+    }
+
+    /// «Install» on a set: one dialog with every permission its plugins ask for
+    pub fn press_set(&mut self, id: &str) {
+        if self.busy.is_some() || self.batch.is_some() {
+            return;
+        }
+        let Some(set) = sets::find(id) else { return };
+        let missing = self.set_missing(set);
+        if missing.is_empty() {
+            return;
+        }
+        let mut permissions: Vec<String> = Vec::new();
+        for p in missing.iter().flat_map(|i| &i.permissions) {
+            if !permissions.contains(p) {
+                permissions.push(p.clone());
+            }
+        }
+        self.asked_set = Some(set.id);
+        self.consent = Some((set.id.to_string(), permissions));
+    }
+
     pub fn accept_consent(&mut self) -> Option<Request> {
+        if let Some(set) = self.asked_set.take().and_then(sets::find) {
+            self.consent = None;
+            let missing = self.set_missing(set);
+            self.batch = Some(Batch {
+                set: set.id,
+                waiting: missing.iter().map(|i| i.slug.clone()).collect(),
+                ..Batch::default()
+            });
+            return self.next_update();
+        }
         let (slug, permissions) = self.consent.take()?;
         Some(self.start_install(&slug, permissions))
     }
@@ -586,6 +663,7 @@ impl StoreModel {
 
     pub fn cancel_dialog(&mut self) {
         self.consent = None;
+        self.asked_set = None;
         self.confirm_remove = None;
     }
 
@@ -676,6 +754,51 @@ mod tests {
             ],
         });
         m
+    }
+
+    #[test]
+    fn a_set_asks_once_and_installs_what_is_missing() {
+        let item = |slug: &str, installed: bool, permissions: &[&str]| Item {
+            installed: installed.then(|| "0.1.0".to_string()),
+            ..serde_json::from_value(json!({"slug": slug, "name": slug, "version": "0.1.0",
+                "permissions": permissions}))
+            .unwrap()
+        };
+        let mut m = StoreModel {
+            items: vec![
+                item("tasks", false, &["STORAGE", "NOTIFY"]),
+                item("notes", true, &["STORAGE"]),
+                item("contacts", false, &["STORAGE"]),
+                item("database", false, &["STORAGE"]),
+                item("github", false, &["NETWORK"]),
+            ],
+            ..StoreModel::default()
+        };
+        // a set with a single plugin in this store is not offered
+        assert_eq!(m.sets().map(|s| s.id).collect::<Vec<_>>(), ["organizer"]);
+
+        m.press_set("organizer");
+        let (name, permissions) = m.consent.clone().unwrap();
+        assert_eq!(name, "organizer");
+        assert_eq!(permissions, ["STORAGE", "NOTIFY"]);
+        m.cancel_dialog();
+        assert!(m.next_update().is_none() && m.accept_consent().is_none());
+
+        m.press_set("organizer");
+        let mut request = m.accept_consent();
+        let mut seen = Vec::new();
+        while let Some(Request::StoreInstall { slug, accept }) = request {
+            assert!(m.next_update().is_none(), "one at a time");
+            seen.push((slug, accept.len()));
+            m.apply_op(Response::Ok {
+                message: "installed".into(),
+            });
+            request = m.next_update();
+        }
+        let want = [("database", 1), ("tasks", 2), ("contacts", 1)];
+        assert_eq!(seen, want.map(|(s, n)| (s.to_string(), n)));
+        assert!(m.batch.is_none());
+        assert_eq!(m.notice, "Plugins installed: 3");
     }
 
     #[test]

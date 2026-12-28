@@ -22,6 +22,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 mod blocks_glue;
 mod glue;
+mod plugin_form_glue;
 mod store_glue;
 
 use app_ui::ui::*;
@@ -756,6 +757,7 @@ struct PluginsGlue {
     rx: mpsc::Receiver<PluginsMsg>,
     /// the plugin whose logs are open
     logs_for: Rc<RefCell<Option<(String, String)>>>,
+    form: plugin_form_glue::FormGlue,
     detail_request: Rc<std::cell::Cell<u64>>,
     /// the tab and the search words the list was drawn for
     filter: RefCell<(i32, String)>,
@@ -779,6 +781,7 @@ impl PluginsGlue {
     fn new(window: &AppWindow, handle: tokio::runtime::Handle, socket: PathBuf) -> PluginsGlue {
         let (tx, rx) = mpsc::channel();
         let g = PluginsGlue {
+            form: plugin_form_glue::FormGlue::new(window, handle.clone(), socket.clone()),
             model: Rc::new(RefCell::new(plugins::PluginsModel::new(false))),
             handle,
             socket,
@@ -947,6 +950,11 @@ impl PluginsGlue {
                     w.set_plugin_logs_text(text.into());
                 }
             }
+        }
+        let shown = self.logs_for.borrow().clone();
+        if self.form.poll(w, shown.as_ref()) {
+            // the plugin starts again with the new settings
+            request_list(&self.handle, &self.socket, &self.tx, plugins::LOCAL);
         }
         let filter = (w.get_plugin_filter(), w.get_plugin_query().to_string());
         if *self.filter.borrow() != filter {

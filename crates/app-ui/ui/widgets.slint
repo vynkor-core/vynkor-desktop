@@ -803,6 +803,60 @@ export component Reveal inherits Rectangle {
     }
 }
 
+// where a list will be: grey tiles that breathe while it loads, still when animations are off
+export component Waiting inherits Rectangle {
+    in property <int> count: 6;
+    in property <length> tile-h: 70px;
+    in property <length> two-from: 660px;
+    // what a screen reader says
+    in property <string> label;
+    property <int> cols: self.width >= root.two-from ? 2 : 1;
+    property <length> gap: 8px;
+    property <length> tile-w: (self.width - (self.cols - 1) * self.gap) / self.cols;
+    property <bool> dim;
+    height: ceil(root.count / root.cols) * (root.tile-h + root.gap) - root.gap;
+    accessible-role: text;
+    accessible-label: root.label;
+    opacity: root.dim ? 0.45 : 1;
+    animate opacity { duration: Look.anim * 5; easing: ease-in-out; }
+    Timer {
+        interval: 900ms;
+        running: Look.anim > 0ms;
+        triggered => { root.dim = !root.dim; }
+    }
+    for i in root.count: Rectangle {
+        x: mod(i, root.cols) * (root.tile-w + root.gap);
+        y: floor(i / root.cols) * (root.tile-h + root.gap);
+        width: root.tile-w;
+        height: root.tile-h;
+        border-radius: Look.r-tile + 4px;
+        background: Theme.surface-container-low;
+        Rectangle {
+            x: 14px;
+            width: 44px;
+            height: 44px;
+            border-radius: 14px;
+            background: Theme.surface-container-high;
+        }
+        Rectangle {
+            x: 72px;
+            y: parent.height / 2 - 14px;
+            width: (parent.width - 72px) * 0.4;
+            height: 10px;
+            border-radius: 5px;
+            background: Theme.surface-container-high;
+        }
+        Rectangle {
+            x: 72px;
+            y: parent.height / 2 + 5px;
+            width: (parent.width - 72px) * 0.7;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.surface-container-high;
+        }
+    }
+}
+
 // a scrolled column whose bar lies in the screen's margin, not on the cards.
 // The parent keeps at least 18px free on the right.
 export component Scroller inherits Rectangle {
