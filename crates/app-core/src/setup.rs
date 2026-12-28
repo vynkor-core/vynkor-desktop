@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use ipc_local::Response;
 use serde_json::{json, Value};
@@ -32,6 +33,9 @@ pub struct Setup {
     main_exists: bool,
     /// the Vynkor account (sign-in, balance, Vynkor AI)
     account: Arc<crate::account::Account>,
+    choices: crate::choices::Lists,
+    /// when a plugin was last told to start anew with another service
+    choice_changed: std::sync::Mutex<Option<Instant>>,
     updater: Option<Arc<crate::updates::Updater>>,
     /// the running shortcut: where a new key goes and how it is doing
     hotkey: Option<(
@@ -40,6 +44,11 @@ pub struct Setup {
     )>,
     /// the running voice: it takes a change at once
     voice: Option<watch::Sender<Option<config::VoiceInput>>>,
+    /// the names the microphone waits for, and how the waiting goes
+    assistants: Option<(
+        watch::Sender<crate::assistants::AssistantsConfig>,
+        watch::Receiver<crate::ears::EarsState>,
+    )>,
     /// the actions the link does without asking
     always: crate::access::Always,
     /// what the running app started with, to tell whether a restart would change anything
@@ -67,6 +76,10 @@ fn err(message: impl Into<String>) -> Response {
     }
 }
 
+/// a plugin stops and starts with its new settings for about this long; until then
+/// the old one answers, with the old settings
+const PLUGIN_RESTART: std::time::Duration = std::time::Duration::from_secs(8);
+
 impl Setup {
     pub fn new(cfg: &LoadedConfig) -> Setup {
         Setup {
@@ -82,9 +95,12 @@ impl Setup {
             account: Arc::new(crate::account::Account::new(
                 &cfg.kernel.data_dir.join("desktop"),
             )),
+            choices: crate::choices::Lists::new(&cfg.kernel.data_dir.join("desktop")),
+            choice_changed: Default::default(),
             updater: None,
             hotkey: None,
             voice: None,
+            assistants: None,
             always: Default::default(),
             started: Started {
                 role: cfg.desktop.role,
@@ -113,6 +129,16 @@ impl Setup {
     /// voice settings apply at once instead of after a restart
     pub fn with_voice(mut self, voice: watch::Sender<Option<config::VoiceInput>>) -> Self {
         self.voice = Some(voice);
+        self
+    }
+
+    /// a new name is waited for at once
+    pub fn with_assistants(
+        mut self,
+        assistants: watch::Sender<crate::assistants::AssistantsConfig>,
+        state: watch::Receiver<crate::ears::EarsState>,
+    ) -> Self {
+        self.assistants = Some((assistants, state));
         self
     }
 
@@ -351,7 +377,14 @@ impl Setup {
             Request::AccessGet | Request::AccessSet { .. } | Request::AccessReset => {
                 self.access(req).unwrap_or_else(err)
             }
-            Request::SettingsGet => self.settings_get(),
+            Request::ChoicesGet { .. }
+            | Request::ChoicesSet { .. }
+            | Request::ChoicesForget { .. }
+            | Request::ChoicesOpen { .. } => self.choices(req).await.unwrap_or_else(err),
+            Request::ChoicesCheck { id } => self.choices_check(id, voice).await,
+            Request::PluginSettingsGet { id } => self.plugin_settings(id),
+            Request::PluginSettingsSet { id, values } => self.plugin_settings_set(id, values),
+            Request::SettingsGet => self.with_live_reflex(self.settings_get(), voice).await,
             Request::SettingsSet { patch } => self.settings_set(patch),
             Request::Restart => self.request_restart(),
             Request::Join { link, name } => self.join(link, name).await,
@@ -434,6 +467,7 @@ impl Setup {
                 version,
                 kept_dropin,
                 missing,
+                helpful,
             }) => {
                 self.sync_access();
                 let mut live = self.reload_plugins();
@@ -455,8 +489,122 @@ impl Setup {
                 if !missing.is_empty() {
                     message.push_str(&format!(". It also needs: {}", missing.join(", ")));
                 }
+                if !helpful.is_empty() {
+                    message.push_str(&format!(". It does more with: {}", helpful.join(", ")));
+                }
                 Response::Ok { message }
             }
+            Err(e) => err(e),
+        }
+    }
+
+    fn wiring(&self, id: &str) -> Result<crate::choices::Wiring, String> {
+        let cfg = self.current().map_err(|e| format!("{e:#}"))?;
+        crate::plugin_settings::wiring(&cfg, id)
+    }
+
+    async fn choices(&self, req: &ipc_local::Request) -> Result<Response, String> {
+        use ipc_local::Request;
+        let (Request::ChoicesGet { id }
+        | Request::ChoicesSet { id, .. }
+        | Request::ChoicesForget { id, .. }
+        | Request::ChoicesOpen { id, .. }) = req
+        else {
+            return Err("not a request about choices".into());
+        };
+        let wiring = self.wiring(id)?;
+        let list = self.choices.get(id, &wiring.list).await;
+        let _w = self.writing();
+        let cfg = self.current().map_err(|e| format!("{e:#}"))?;
+        let changed = match req {
+            Request::ChoicesSet { choice, value, .. } => {
+                crate::choices::choose(&cfg, id, &wiring, choice, value)?
+            }
+            Request::ChoicesForget { choice, .. } => {
+                crate::choices::forget(&cfg, id, &wiring, choice)?
+            }
+            Request::ChoicesOpen { choice, .. } => {
+                if let Some(i) = list.items.iter().find(|i| i.id == *choice) {
+                    crate::account::open_in_browser(&i.link);
+                }
+                false
+            }
+            _ => false,
+        };
+        if changed {
+            self.plugin_changed();
+        }
+        Ok(Response::Choices {
+            data: crate::choices::view(&cfg, id, &wiring, &list),
+        })
+    }
+
+    /// true: it starts anew by itself
+    fn plugin_changed(&self) -> bool {
+        let reloads = self.reload_plugins();
+        if reloads {
+            let mut at = self
+                .choice_changed
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *at = Some(Instant::now());
+        } else {
+            self.owe_restart();
+        }
+        reloads
+    }
+
+    async fn choices_check(&self, id: &str, voice: &crate::voice::VoiceHandle) -> Response {
+        let check = match self.wiring(id) {
+            Ok(w) => w.check,
+            Err(e) => return err(e),
+        };
+        let Some(check) = check else {
+            return err("this plugin has nothing to check");
+        };
+        let changed = *self
+            .choice_changed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = changed {
+            tokio::time::sleep_until((at + PLUGIN_RESTART).into()).await;
+        }
+        let call = voice.link().call_action(&check.action, check.params);
+        match tokio::time::timeout(std::time::Duration::from_secs(40), call).await {
+            Ok(Ok(_)) => Response::Ok {
+                message: "it works".into(),
+            },
+            Ok(Err(e)) => err(e),
+            Err(_) => err("no answer in time"),
+        }
+    }
+
+    fn plugin_settings(&self, id: &str) -> Response {
+        self.current()
+            .map_err(|e| format!("{e:#}"))
+            .and_then(|cfg| crate::plugin_settings::get(&cfg, id))
+            .map_or_else(err, |data| Response::PluginSettings { data })
+    }
+
+    fn plugin_settings_set(&self, id: &str, values: &serde_json::Value) -> Response {
+        let _w = self.writing();
+        let changed = self
+            .current()
+            .map_err(|e| format!("{e:#}"))
+            .and_then(|cfg| {
+                let changed = crate::plugin_settings::set(&cfg, id, values)?;
+                let wiring = crate::plugin_settings::wiring(&cfg, id)?;
+                Ok(crate::choices::open_host(&cfg, id, &wiring)? || changed)
+            });
+        match changed {
+            Ok(changed) => Response::Ok {
+                // the reload restarts a plugin whose definition changed
+                message: if !changed || self.plugin_changed() {
+                    "saved".into()
+                } else {
+                    "restart required".into()
+                },
+            },
             Err(e) => err(e),
         }
     }
@@ -570,6 +718,13 @@ impl Setup {
     /// the new state after a save, for the window
     fn publish(&self, cfg: &LoadedConfig) {
         self.state.send_replace(state_of(cfg));
+        if let Some((tx, _)) = &self.assistants {
+            tx.send_if_modified(|cur| {
+                let new = *cur != cfg.desktop.assistants;
+                cur.clone_from(&cfg.desktop.assistants);
+                new
+            });
+        }
         if let Some(tx) = &self.voice {
             let next = config::voice_input(cfg);
             tx.send_if_modified(|cur| {
@@ -581,6 +736,49 @@ impl Setup {
                 *cur = next;
                 !same
             });
+        }
+    }
+
+    /// how Reflex is doing right now, if it is there and answers
+    async fn with_live_reflex(
+        &self,
+        mut resp: Response,
+        voice: &crate::voice::VoiceHandle,
+    ) -> Response {
+        if let Response::Settings { data } = &mut resp {
+            if data["reflex"].is_object() && voice.link().is_connected() {
+                let ask = voice.link().call_action("reflex_status", json!({}));
+                let wait = std::time::Duration::from_millis(700);
+                if let Ok(Ok(live)) = tokio::time::timeout(wait, ask).await {
+                    data["reflex"]["live"] = serde_json::from_slice(&live).unwrap_or_default();
+                }
+            }
+        }
+        resp
+    }
+
+    /// plugin settings, not the app's own: they go to `plugins.d`
+    fn reflex_set(&self, patch: &Value) -> Response {
+        let change = match serde_json::from_value(patch.clone()) {
+            Ok(c) => c,
+            Err(e) => return err(format!("invalid settings: {e}")),
+        };
+        let _w = self.writing();
+        let done = self
+            .current()
+            .map_err(|e| format!("{e:#}"))
+            .and_then(|cfg| crate::reflex::change(&cfg, &change));
+        match done {
+            Ok(()) if self.reload_plugins() => Response::Ok {
+                message: "applied".into(),
+            },
+            Ok(()) => {
+                self.owe_restart();
+                Response::Ok {
+                    message: "restart required".into(),
+                }
+            }
+            Err(e) => err(e),
         }
     }
 
@@ -597,19 +795,25 @@ impl Setup {
                         "detail": s.detail,
                     });
                 }
+                if let Some((_, state)) = &self.assistants {
+                    data["assistants"]["state"] = state.borrow().json();
+                }
                 Response::Settings { data }
             }
             Err(e) => err(format!("{e:#}")),
         }
     }
 
-    /// merges `patch` (any of `role`, `hotkey`, `voice`, `onboarding`) into
+    /// merges `patch` (any of `role`, `hotkey`, `voice`, `assistants`, `onboarding`) into
     /// the local file. Nothing is written unless the result loads
     pub fn settings_set(&self, patch: &Value) -> Response {
-        const KEYS: [&str; 4] = ["role", "hotkey", "voice", "onboarding"];
+        const KEYS: [&str; 5] = ["role", "hotkey", "voice", "assistants", "onboarding"];
         let Some(obj) = patch.as_object() else {
             return err("the patch must be an object");
         };
+        if let (Some(r), 1) = (obj.get("reflex"), obj.len()) {
+            return self.reflex_set(r);
+        }
         if let Some(k) = obj.keys().find(|k| !KEYS.contains(&k.as_str())) {
             return err(format!("`{k}` cannot be changed here"));
         }
@@ -636,6 +840,12 @@ impl Setup {
             }
             trigger = Some(h.trigger().to_string());
             next.hotkey = Some(h);
+        }
+        if let Some(a) = over.assistants.take() {
+            next.assistants = match a.checked() {
+                Ok(a) => Some(a),
+                Err(e) => return err(e),
+            };
         }
         if over.onboarding.is_some() {
             next.onboarding = over.onboarding.take();
@@ -777,6 +987,11 @@ pub fn settings_json(cfg: &LoadedConfig) -> Value {
             "conversation": v.conversation,
             "models": speech_models(cfg),
         },
+        "assistants": {
+            "listen": cfg.desktop.assistants.listen,
+            "list": cfg.desktop.assistants.list,
+        },
+        "reflex": crate::reflex::view(cfg),
         "onboarding": config::onboarding_step(cfg),
         "first_run": config::first_run(cfg),
         "versions": {
@@ -854,6 +1069,30 @@ mod tests {
         // the main file is untouched
         let main = std::fs::read_to_string(s.main_path()).unwrap();
         assert_eq!(main, "port: 9999\n");
+    }
+
+    #[test]
+    fn a_new_name_is_waited_for_at_once() {
+        let (_d, s) = setup(None, None);
+        let (tx, rx) = watch::channel(Default::default());
+        let (_ears, state) = watch::channel(crate::ears::EarsState::Waiting);
+        let s = s.with_assistants(tx, state);
+        let set = |name: &str| {
+            s.settings_set(&json!({"assistants": {
+                "listen": true, "list": [{"id": "a", "name": name}],
+            }}))
+        };
+        assert_eq!(ok(set("Джарвис")), "applied");
+        assert!(rx.borrow().listen);
+        assert_eq!(rx.borrow().list[0].name, "Джарвис");
+        // too short to be told from other words
+        assert!(matches!(set("Ян"), Response::Error { .. }));
+        assert_eq!(rx.borrow().list[0].name, "Джарвис");
+        let Response::Settings { data } = s.settings_get() else {
+            panic!("no settings");
+        };
+        assert_eq!(data["assistants"]["state"]["state"], "waiting");
+        assert_eq!(data["assistants"]["list"][0]["name"], "Джарвис");
     }
 
     #[test]

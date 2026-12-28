@@ -13,6 +13,8 @@ pub trait SttSession: Send {
 pub trait SttProvider: Send + Sync {
     /// blocking: may load the model first
     fn start(&self, language: &str) -> anyhow::Result<Box<dyn SttSession>>;
+    /// a phrase is coming: load the model now, not when it is over. Blocking
+    fn warm(&self) {}
     /// drops the loaded model; the next `start` loads it again
     fn unload(&self);
 }
@@ -21,6 +23,8 @@ pub trait TtsProvider: Send + Sync {
     /// blocking; calls `sink` once per synthesized sentence, in order; `sink`
     /// returning false aborts
     fn synthesize(&self, text: &str, sink: &mut dyn FnMut(Pcm) -> bool) -> anyhow::Result<()>;
+    /// an answer is coming: load the voice now. Blocking
+    fn warm(&self) {}
     fn unload(&self);
     /// false: there is no voice, answers are shown instead
     fn speaks(&self) -> bool {

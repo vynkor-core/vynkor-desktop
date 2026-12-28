@@ -464,6 +464,21 @@ async fn handle(
             }
             reply_response(voice.resume(&goal_id, approve).await)
         }
+        Ok(
+            req @ (Request::MemoryGet
+            | Request::MemoryAdd { .. }
+            | Request::MemoryEdit { .. }
+            | Request::MemoryRemove { .. }
+            | Request::MemoryClear
+            | Request::OwnerSet { .. }),
+        ) => match crate::memory::handle(voice.link(), &req).await {
+            Ok(data) => Response::Memory { data },
+            Err(message) => Response::Error { message },
+        },
+        Ok(Request::SpendingGet) => match crate::spending::get(voice.link()).await {
+            Ok(data) => Response::Spending { data },
+            Err(message) => Response::Error { message },
+        },
         Ok(Request::ApprovalHistory) => match tokio::time::timeout(
             std::time::Duration::from_secs(18),
             crate::approval_history::recent(voice.link()),
@@ -583,6 +598,13 @@ async fn handle(
         },
         Ok(
             req @ (Request::SettingsGet
+            | Request::PluginSettingsGet { .. }
+            | Request::PluginSettingsSet { .. }
+            | Request::ChoicesGet { .. }
+            | Request::ChoicesSet { .. }
+            | Request::ChoicesForget { .. }
+            | Request::ChoicesOpen { .. }
+            | Request::ChoicesCheck { .. }
             | Request::SettingsSet { .. }
             | Request::Join { .. }
             | Request::AiProbe { .. }
@@ -824,7 +846,11 @@ pub fn render(r: &Response) -> (String, bool) {
             )
         }
         Response::Plugins { scope, rows } => (render_plugins(scope, rows), false),
-        Response::Settings { data } | Response::Access { data } => (
+        Response::Settings { data }
+        | Response::Access { data }
+        | Response::Memory { data }
+        | Response::Spending { data }
+        | Response::Choices { data } => (
             serde_json::to_string_pretty(data).unwrap_or_default(),
             false,
         ),
@@ -843,6 +869,7 @@ pub fn render(r: &Response) -> (String, bool) {
             true,
         ),
         Response::Lines { lines } => (printable(&lines.join("\n")), false),
+        Response::PluginSettings { data } => (printable(&data.to_string()), false),
         Response::Error { message } => (printable(message), true),
     }
 }

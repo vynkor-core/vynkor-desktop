@@ -15,6 +15,12 @@ use app_ui::ui::*;
 
 #[derive(Parser)]
 struct Args {
+    /// what is typed into the search field of the Plugins screen
+    #[arg(long)]
+    query: Option<String>,
+    /// the services of the open plugin: a file with the data of `Response::Choices`
+    #[arg(long)]
+    services: Option<PathBuf>,
     /// the app's own update: a state of `Response::Update`, on Settings, About
     #[arg(long)]
     update: Option<String>,
@@ -42,6 +48,9 @@ struct Args {
     /// show a sample plugin detail on screen 2 or 3
     #[arg(long)]
     plugin_detail: bool,
+    /// with `--plugin-detail` on screen 2: the plugin has settings
+    #[arg(long)]
+    plugin_form: bool,
     #[arg(long)]
     approval: bool,
     /// store: 0 the catalog, 1 installed, 2 updates
@@ -50,6 +59,9 @@ struct Args {
     /// show empty lists (no devices yet, nothing installed)
     #[arg(long)]
     empty: bool,
+    /// nobody to call by name yet
+    #[arg(long)]
+    no_agents: bool,
     /// devices: the kernel can be reached from the local network
     #[arg(long)]
     lan: bool,
@@ -100,7 +112,8 @@ struct Args {
     /// hosted server fixture: running, stopped, ready, or unavailable
     #[arg(long)]
     hosted: Option<String>,
-    /// the settings page: 0 General, 1 Appearance, 2 Home, 3 Voice, 4 Shortcuts, 5 Account
+    /// the settings page: 0 General, 1 Appearance, 2 Home, 3 Voice, 4 Shortcuts, 5 Account,
+    /// 6 Permissions, 7 Agents, 8 Reflex
     #[arg(long)]
     group: Option<i32>,
     /// the shortcut's state, as `HotkeyState::as_str` (Settings, Shortcuts)
@@ -252,9 +265,71 @@ fn sample_store(w: &AppWindow, empty: bool, view: i32) {
         items: list(items),
     });
     st.set_sections(list(sections.collect()));
+    let sets = app_ui::sets::ALL.iter().enumerate().map(|(n, set)| {
+        let names = set
+            .plugins
+            .iter()
+            .map(|slug| store::plugin_copy(slug, slug, "").0);
+        StoreSet {
+            id: set.id.into(),
+            title: app_ui::sets::title(set.id).into(),
+            contents: names.collect::<Vec<_>>().join(", ").into(),
+            have: [0, 2, 4, 0, 0][n],
+            total: set.plugins.len() as i32,
+            busy: n == 3,
+        }
+    });
+    st.set_sets(list(sets.collect()));
     st.set_view(view);
     st.set_phase(1);
     st.set_base_missing(if empty { 7 } else { 0 });
+}
+
+/// the settings of the email plugin, half filled in
+fn sample_plugin_form(w: &AppWindow) {
+    use app_ui::plugin_form::{rows, Form};
+    let setting = |key: &str, kind: &str, value: &str| serde_json::json!({"key": key, "kind": kind, "value": value});
+    let mut fields = vec![
+        serde_json::json!({"key": "EMAIL_SECRET", "kind": "secret", "required": true}),
+        serde_json::json!({"key": "WORK_PASSWORD", "kind": "secret", "set": true}),
+        setting("EMAIL_PLUGIN_DEFAULT_ACCOUNT", "text", "anna@example.com"),
+        setting("EMAIL_PLUGIN_DEFAULT_IMAP_HOST", "text", "imap.example.com"),
+        setting("EMAIL_PLUGIN_DEFAULT_IMAP_PORT", "integer", ""),
+        setting("CALENDAR_PLUGIN_NOTIFY", "bool", "true"),
+        setting("MAPS_PLUGIN_KIND", "choice", ""),
+        setting("EMAIL_PLUGIN_TIMEOUT_MS", "integer", ""),
+    ];
+    fields[6]["options"] = serde_json::json!(["one", "two"]);
+    let form = Form::parse("email", &serde_json::json!({ "fields": fields }));
+    let (fields, more) = rows(&form);
+    let g = w.global::<PluginForm>();
+    g.set_fields(ModelRc::from(fields));
+    g.set_more(ModelRc::from(more));
+    g.set_incomplete(form.incomplete());
+}
+
+/// a plugin that works with one of several services; `file` is what the app sends
+fn sample_services(w: &AppWindow, file: &std::path::Path) -> Result<()> {
+    let data = serde_json::from_str(&std::fs::read_to_string(file)?)?;
+    let c = app_ui::choices::Choices::parse(&data, app_ui::i18n::current());
+    let g = w.global::<PluginForm>();
+    g.set_fields(list(vec![]));
+    g.set_more(list(vec![]));
+    g.set_incomplete(false);
+    g.set_can_check(c.check);
+    g.set_services_title(c.title.into());
+    g.set_services_text(c.text.into());
+    let rows = c.items.into_iter().map(|s| PluginServiceData {
+        id: s.id.into(),
+        name: s.name.into(),
+        text: s.text.into(),
+        address: s.address,
+        set: s.set,
+        known: s.known,
+        current: s.current,
+    });
+    g.set_services(list(rows.collect()));
+    Ok(())
 }
 
 fn sample_plugins(w: &AppWindow) {
@@ -418,6 +493,100 @@ fn sample_voice(w: &AppWindow, hotkey: &str, servers: bool) {
         st.set_stt_key(true);
         st.set_tts_ready(false);
     }
+}
+
+/// what the person told, and what the assistant picked up
+fn sample_memory(w: &AppWindow) {
+    let st = w.global::<SettingsState>();
+    st.set_owner_name("Laura".into());
+    st.set_memory_loaded(true);
+    st.set_memory_learn(true);
+    let row = |text: &str, from: &str, ago: &str| MemoryRow {
+        id: text.into(),
+        text: app_ui::i18n::tr(text).into(),
+        from: app_ui::i18n::trf(from, &[&ago]).into(),
+        chat: "".into(),
+    };
+    st.set_memory_total(3);
+    st.set_memory_facts(list(vec![
+        row("The cat is called Whiskers", "From a conversation, {}", "2 h"),
+        row(
+            "Does not eat meat and is allergic to nuts, so recipes with either of them are of no use",
+            "You asked to remember it, {}",
+            "1 d",
+        ),
+        row("Lives in Tashkent", "You wrote it, {}", "5 d"),
+    ]));
+}
+
+/// what the models cost
+fn sample_spending(w: &AppWindow) {
+    use serde_json::json;
+    let st = w.global::<SettingsState>();
+    let sum = |c: f64, r: i64, i: i64| {
+        json!({"cost_usd": c, "requests": r, "input_tokens": i,
+        "cached_input_tokens": i * 7 / 10, "output_tokens": i / 60, "unpriced_requests": 12})
+    };
+    let goal = |t: &str, c: f64| json!({"text": app_ui::i18n::tr(t), "cost_usd": c});
+    let part = |k: &str, c: f64, r: i64| json!({"key": k, "cost_usd": c, "requests": r});
+    let mut m = app_ui::spending::SpendingModel::default();
+    m.apply(&ipc_local::Response::Spending {
+        data: json!({
+            "today": {
+                "total": sum(0.0191, 45, 372_000),
+                "by_purpose": [part("goal_step", 0.0182, 30), part("memory_extract", 0.0009, 3), part("goal_query", 0.0, 12)],
+                "top_goals": [goal("What's on my list today?", 0.0036), goal("How much charge is left?", 0.0005)]
+            },
+            "week": {"total": sum(0.0702, 300, 1_900_000)},
+            "month": {"total": sum(0.0852, 675, 2_460_000)}
+        }),
+    });
+    let s = m.shown().unwrap();
+    let lines = |l: Vec<app_ui::spending::Line>| {
+        list(
+            l.into_iter()
+                .map(|l| SpendingLine {
+                    label: l.label.into(),
+                    value: l.value.into(),
+                    part: l.part,
+                })
+                .collect(),
+        )
+    };
+    st.set_spending_loaded(true);
+    st.set_spending_totals(list(s.totals.into_iter().map(Into::into).collect()));
+    st.set_spending_summary(s.summary.into());
+    st.set_spending_unpriced(s.unpriced as i32);
+    st.set_spending_purposes(lines(s.purposes));
+    st.set_spending_goals(lines(s.goals));
+}
+
+/// agents called by name, and Reflex watching
+fn sample_agents(w: &AppWindow) {
+    use app_ui::i18n::{tr, trf};
+    let st = w.global::<SettingsState>();
+    let agent = |id: &str, name: String, character: String| AgentRow {
+        id: id.into(),
+        name: name.into(),
+        character: character.into(),
+        ..Default::default()
+    };
+    st.set_agents(list(vec![
+        agent("a", tr("Jarvis"), tr("Calm, brief, a little ironic")),
+        agent("b", "Friday".into(), String::new()),
+    ]));
+    st.set_agents_listen(true);
+    let ready = "Ready. Say “{}”, wait for the sound and ask. Or in one go: “{}, what time is it?”";
+    let first = tr("Jarvis");
+    st.set_agents_note(trf(ready, &[&first, &first]).into());
+    st.set_reflex_here(true);
+    st.set_reflex_mode(1);
+    st.set_reflex_status(tr("The model is in memory and ready.").into());
+    let counts = trf(
+        "Since the start: took {} commands, passed {} on.",
+        &[&14, &3],
+    );
+    st.set_reflex_counts(counts.into());
 }
 
 fn sample_errors(w: &AppWindow, raw: &str) {
@@ -1051,6 +1220,12 @@ fn main() -> Result<()> {
         w.set_plugin_logs_text("12:03:12  Registered notes\n12:05:01  Notes index loaded".into());
         w.set_plugin_logs_open(true);
     }
+    if a.plugin_form {
+        sample_plugin_form(&w);
+        if let Some(file) = &a.services {
+            sample_services(&w, file)?;
+        }
+    }
     if a.plugin_detail && a.screen == "3" {
         let store = w.global::<StoreState>();
         let (name, summary) = app_ui::store::plugin_copy("weather", "", "");
@@ -1072,6 +1247,9 @@ fn main() -> Result<()> {
                 .to_vec(),
         ));
     }
+    if let Some(q) = &a.query {
+        w.set_plugin_query(q.into());
+    }
     if let Some(g) = a.group {
         w.set_settings_group(g);
     }
@@ -1080,6 +1258,16 @@ fn main() -> Result<()> {
     w.global::<Device>().set_host(!a.client);
     sample_voice(&w, &a.hotkey, a.servers);
     sample_access(&w);
+    sample_agents(&w);
+    sample_memory(&w);
+    sample_spending(&w);
+    w.global::<SettingsState>().set_agents_here(true);
+    if a.no_agents {
+        let st = w.global::<SettingsState>();
+        st.set_agents(list(vec![]));
+        st.set_agents_listen(false);
+        st.set_agents_note("".into());
+    }
     if let Some(stage) = &a.account {
         w.set_settings_group(5);
         sample_account(&w, stage, a.error.as_deref(), a.hosted.as_deref())?;
@@ -1370,6 +1558,7 @@ fn the_window_answers_clicks_and_keys() -> Result<()> {
     ctrl("2");
     assert_eq!(heard.borrow().as_slice(), ["2"]);
     assert_eq!(window.get_screen(), 5, "the field kept the key to itself");
+    agents_are_made(&software, &window, &mut frame, width as usize);
     Ok(())
 }
 
@@ -1485,6 +1674,102 @@ fn a_phone_gets_a_name(
         advance(software, frame, stride, 96);
     }
     st.set_lan(true);
+}
+
+/// the first agent takes one button: its name is there already. Another one is typed in, and
+/// its Save always answers: it says that a name is missing, and saves once there is one
+#[cfg(test)]
+fn agents_are_made(
+    software: &MinimalSoftwareWindow,
+    window: &AppWindow,
+    frame: &mut [Rgb8Pixel],
+    stride: usize,
+) {
+    let st = window.global::<SettingsState>();
+    let asked = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = asked.clone();
+    st.on_agents_start(move |name| {
+        log.borrow_mut()
+            .push(("first".to_string(), name.to_string()));
+        SharedString::default()
+    });
+    let log = asked.clone();
+    st.on_agent_save(move |id, name, heard, _| {
+        log.borrow_mut().push((id.to_string(), name.to_string()));
+        app_ui::settings::agent_problem(&name, &heard)
+            .unwrap_or_default()
+            .into()
+    });
+    let log = asked.clone();
+    st.on_set_agents_listen(move |on| {
+        log.borrow_mut()
+            .push(("listen".to_string(), on.to_string()));
+    });
+    let button = slint::platform::PointerEventButton::Left;
+    let mut click = |x: f32, y: f32| {
+        let position = slint::LogicalPosition::new(x, y);
+        software.dispatch_event(WindowEvent::PointerMoved { position });
+        software.dispatch_event(WindowEvent::PointerPressed { position, button });
+        advance(software, frame, stride, 96);
+        software.dispatch_event(WindowEvent::PointerReleased { position, button });
+        advance(software, frame, stride, 480);
+    };
+    let said = |who: &str, what: &str| {
+        let last = asked.borrow().last().cloned();
+        assert_eq!(last, Some((who.to_string(), what.to_string())));
+    };
+    st.set_agents(list(vec![]));
+    st.set_agents_listen(false);
+    st.set_agents_note("".into());
+    st.set_agents_here(true);
+    window.set_screen(5);
+    window.set_settings_group(0);
+    click(870., 20.); // an empty corner, to let the page settle
+    window.set_settings_group(7);
+    click(870., 20.);
+    click(410., 365.); // Turn on
+    said("first", "Jarvis");
+
+    // Home turns the microphone on and off
+    st.set_agents(list(vec![AgentRow {
+        id: "a".into(),
+        name: "Jarvis".into(),
+        ..Default::default()
+    }]));
+    window.set_screen(0);
+    click(870., 20.);
+    click(200., 160.);
+    said("listen", "true");
+    st.set_agents_listen(true);
+    click(200., 160.);
+    said("listen", "false");
+
+    window.set_screen(5);
+    click(870., 20.);
+    let to_the_end = || {
+        let position = slint::LogicalPosition::new(600., 400.);
+        software.dispatch_event(WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.,
+            delta_y: -5000.,
+        });
+    };
+    to_the_end();
+    click(870., 20.);
+    click(420., 580.); // Add another agent
+    to_the_end();
+    click(870., 20.);
+    click(410., 540.); // Save
+    said("", "");
+    // the card is still there, its Save is lower by the line that says what is wrong
+    click(700., 281.);
+    for c in "Friday".chars() {
+        let text = SharedString::from(c);
+        software.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        software.dispatch_event(WindowEvent::KeyReleased { text });
+    }
+    click(410., 580.);
+    said("", "Friday");
 }
 
 #[cfg(test)]

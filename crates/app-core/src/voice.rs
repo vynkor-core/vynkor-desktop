@@ -332,6 +332,7 @@ pub fn start(
     models_root: PathBuf,
     link: AgentLink,
     platform: Arc<dyn Platform>,
+    names: crate::ears::Names,
 ) -> VoiceHandle {
     let (status_tx, status) = watch::channel(VoiceStatus::Preparing(None));
     let (cmds_tx, cmds) = watch::channel(None);
@@ -401,11 +402,14 @@ pub fn start(
                 }
             };
             told = None;
+            let audio = Arc::new(CpalAudio::with_meter(meter.clone()));
+            let called = crate::ears::Called::default();
             let (tx, phase) = VoiceLoop::spawn(
-                Arc::new(CpalAudio::with_meter(meter.clone())),
+                audio.clone(),
                 stt,
                 tts,
                 Arc::new(LinkAgent {
+                    called: called.clone(),
                     link: link.clone(),
                     replies: replies.clone(),
                 }),
@@ -423,9 +427,20 @@ pub fn start(
                 },
             );
             info!(language = %cfg.stt.language, "voice ready");
-            cmds_tx.send_replace(Some(tx));
+            cmds_tx.send_replace(Some(tx.clone()));
+            let ears = crate::ears::Ears {
+                link: link.clone(),
+                audio,
+                cmds: tx,
+                phase: phase.clone(),
+                called,
+                models_root: models_root.clone(),
+                model: voice::models::names_for(&cfg.stt.language),
+                names: names.clone(),
+            };
             tokio::select! {
                 _ = mirror_phase(phase, status_tx.clone()) => {}
+                _ = ears.run() => {}
                 _ = input.changed() => {}
             }
             // the loop ends with its last sender
@@ -648,6 +663,8 @@ async fn fetch(spec: &ModelSpec, engines: &Engines<'_>) -> anyhow::Result<PathBu
 }
 
 pub struct LinkAgent {
+    /// the assistant called by name; None: the plain one (a key, a typed turn)
+    pub called: crate::ears::Called,
     pub link: AgentLink,
     pub replies: Arc<watch::Sender<String>>,
 }
@@ -656,6 +673,7 @@ impl LinkAgent {
     /// answers are not mirrored anywhere
     pub fn new(link: AgentLink) -> LinkAgent {
         LinkAgent {
+            called: Default::default(),
             link,
             replies: Arc::new(watch::channel(String::new()).0),
         }
@@ -672,7 +690,12 @@ fn note_reply(replies: &watch::Sender<String>, r: &AgentReply) {
 #[async_trait::async_trait]
 impl Agent for LinkAgent {
     async fn turn(&self, text: &str) -> AgentReply {
-        let r = reply_of(self.link.turn(text, TurnSource::Voice).await);
+        let who = crate::ears::called(&self.called);
+        let r = reply_of(
+            self.link
+                .turn_with(text, TurnSource::Voice, who.as_ref())
+                .await,
+        );
         note_reply(&self.replies, &r);
         r
     }
@@ -685,6 +708,10 @@ impl Agent for LinkAgent {
         let r = reply_of(self.link.resume(goal_id, approve).await);
         note_reply(&self.replies, &r);
         r
+    }
+    fn prepare(&self) {
+        let (link, who) = (self.link.clone(), crate::ears::called(&self.called));
+        tokio::spawn(async move { link.prepare(who.as_ref()).await });
     }
 }
 

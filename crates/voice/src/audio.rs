@@ -12,8 +12,10 @@ use cpal::{SampleFormat, StreamConfig};
 use tokio::sync::mpsc;
 use tracing::warn;
 
+use crate::clean::{Cleaner, FarEnd};
 use crate::levels::LevelMeter;
 use crate::pcm::{downmix, resample, Pcm, StreamResampler, STT_RATE};
+use crate::speakers::Speakers;
 
 pub trait AudioIo: Send + Sync {
     /// starts the microphone; chunks arrive as 16 kHz mono
@@ -154,6 +156,9 @@ fn capture_thread(
         stream.play().context("starting the microphone")?;
         Ok((stream, rs))
     });
+    let far = FarEnd::default();
+    let _speakers = Speakers::listen(far.clone());
+    let mut cleaner = Cleaner::new(far);
     let (stream, mut rs) = match opened {
         Ok(v) => {
             let _ = ready.send(Ok(()));
@@ -167,7 +172,7 @@ fn capture_thread(
     while !stop.load(Ordering::SeqCst) {
         match raw_rx.recv_timeout(Duration::from_millis(50)) {
             Ok(chunk) => {
-                let out = rs.push(&chunk);
+                let out = cleaner.push(&rs.push(&chunk));
                 if !out.is_empty() {
                     meter.push_mic(&out);
                     if tx.send(out).is_err() {
@@ -184,9 +189,10 @@ fn capture_thread(
     meter.clear_mic();
     let mut tail = Vec::new();
     while let Ok(chunk) = raw_rx.try_recv() {
-        tail.extend(rs.push(&chunk));
+        tail.extend(cleaner.push(&rs.push(&chunk)));
     }
-    tail.extend(rs.finish());
+    tail.extend(cleaner.push(&rs.finish()));
+    tail.extend(cleaner.finish());
     if !tail.is_empty() {
         let _ = tx.send(tail);
     }

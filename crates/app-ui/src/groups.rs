@@ -16,11 +16,12 @@ pub const ALL: [&str; 6] = [EVERYDAY, HOME, COMPUTER, ASSISTANT, BASE, OTHER];
 pub fn of(slug: &str, category: &str) -> &'static str {
     match slug {
         "calendar" | "tasks" | "notes" | "contacts" | "email" | "weather" | "rss" | "search"
-        | "telegram" | "telegram-bot" | "github" => EVERYDAY,
+        | "telegram" | "telegram-bot" | "github" | "timers" | "maps" | "money" | "youtube"
+        | "docker" | "mcp" => EVERYDAY,
         "home" | "presence" | "mqtt" | "media" | "library" => HOME,
         "system" | "launcher" | "window" | "filesystem" | "clipboard" | "browser"
         | "connectivity" | "hotkey" | "input" | "a11y" | "capture" | "notify" | "metrics"
-        | "uptime" | "cloud-sync" => COMPUTER,
+        | "uptime" | "cloud-sync" | "backup" | "pdf" => COMPUTER,
         "ai" | "agent" | "speech" | "daemon" | "automations" | "scheduler" | "indexer"
         | "chats" => ASSISTANT,
         "database" | "vector-db" | "secrets" | "network" | "mic" | "sound" | "sync"

@@ -87,6 +87,7 @@ impl AudioIo for FakeAudio {
 struct FakeStt {
     transcripts: Mutex<VecDeque<String>>,
     fed: Arc<AtomicUsize>,
+    warmed: AtomicUsize,
     unloads: AtomicUsize,
 }
 
@@ -117,6 +118,9 @@ impl SttProvider for FakeStt {
             fed: self.fed.clone(),
         }))
     }
+    fn warm(&self) {
+        self.warmed.fetch_add(1, Ordering::SeqCst);
+    }
     fn unload(&self) {
         self.unloads.fetch_add(1, Ordering::SeqCst);
     }
@@ -125,6 +129,7 @@ impl SttProvider for FakeStt {
 #[derive(Default)]
 struct FakeTts {
     spoken: Mutex<Vec<String>>,
+    warmed: AtomicUsize,
     unloads: AtomicUsize,
 }
 
@@ -142,6 +147,9 @@ impl TtsProvider for FakeTts {
         }
         Ok(())
     }
+    fn warm(&self) {
+        self.warmed.fetch_add(1, Ordering::SeqCst);
+    }
     fn unload(&self) {
         self.unloads.fetch_add(1, Ordering::SeqCst);
     }
@@ -153,6 +161,7 @@ struct FakeAgent {
     turns: Mutex<Vec<String>>,
     typed: Mutex<Vec<String>>,
     resumes: Mutex<Vec<(String, bool)>>,
+    prepared: AtomicUsize,
 }
 
 #[async_trait::async_trait]
@@ -168,6 +177,9 @@ impl Agent for FakeAgent {
     async fn resume(&self, goal_id: &str, approve: bool) -> AgentReply {
         self.resumes.lock().unwrap().push((goal_id.into(), approve));
         self.next()
+    }
+    fn prepare(&self) {
+        self.prepared.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -274,6 +286,94 @@ async fn ptt_cycle_speaks_answer() {
     assert_eq!(r.stt.fed.load(Ordering::SeqCst), HALF_SECOND);
     assert_eq!(r.spoken(), vec!["Солнечно.", "Плюс десять."]);
     assert_eq!(r.audio.played.lock().unwrap().len(), 2);
+}
+
+/// a microphone that heard a name: `pcm` comes after the hand-over, then quiet
+fn woken_mic(pcm: Vec<f32>) -> CaptureHandle {
+    let (tx, rx) = mpsc::unbounded_channel();
+    for c in pcm.chunks(1_600) {
+        tx.send(c.to_vec()).unwrap();
+    }
+    CaptureHandle::new(rx, move || drop(tx))
+}
+
+fn tone(ms: usize) -> Vec<f32> {
+    (0..16 * ms)
+        .map(|i| 0.2 * (std::f32::consts::TAU * 200.0 * i as f32 / 16_000.0).sin())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_request_in_one_breath_with_the_name_is_answered() {
+    let mut r = rig();
+    // else the phase may pass before a busy machine sees it
+    r.audio.hold.store(true, Ordering::SeqCst);
+    r.hear("привет");
+    r.reply(AgentReply::Answer("Привет.".into()));
+    // the word was over before the name was recognised
+    let before = [vec![0.0; 16 * 100], tone(400)].concat();
+    let mic = woken_mic(vec![0.0; 16 * 2_000]);
+    r.tx.send(VoiceCmd::Wake { mic, before }).await.unwrap();
+    r.wait(VoicePhase::Speaking).await;
+    assert_eq!(*r.agent.turns.lock().unwrap(), vec!["привет"]);
+}
+
+#[tokio::test]
+async fn the_sound_of_listening_is_not_a_request() {
+    let mut r = rig();
+    // else the phase may pass before a busy machine sees it
+    r.audio.hold.store(true, Ordering::SeqCst);
+    // the beep, then the person thinks for three seconds, then talks
+    let pcm = [
+        tone(300),
+        vec![0.0; 16 * 3_000],
+        tone(600),
+        vec![0.0; 16 * 2_000],
+    ];
+    let all: usize = pcm.iter().map(Vec::len).sum();
+    r.hear("включи свет");
+    r.reply(AgentReply::Answer("Готово.".into()));
+    let mic = woken_mic(pcm.concat());
+    let before = vec![0.0; 16 * 200];
+    r.tx.send(VoiceCmd::Wake { mic, before }).await.unwrap();
+    r.wait(VoicePhase::Speaking).await;
+    assert_eq!(*r.agent.turns.lock().unwrap(), vec!["включи свет"]);
+    assert_eq!(r.stt.fed.load(Ordering::SeqCst), all + 16 * 200);
+}
+
+#[tokio::test]
+async fn the_engines_load_while_the_person_talks() {
+    let mut r = rig();
+    let mic = woken_mic(vec![0.0; 16 * 9_000]);
+    let before = Vec::new();
+    r.tx.send(VoiceCmd::Wake { mic, before }).await.unwrap();
+    let left_idle = tokio::time::timeout(Duration::from_secs(5), r.phase.changed());
+    left_idle.await.unwrap().unwrap();
+    r.wait(VoicePhase::Idle).await;
+    // nothing was said, so nothing else has called them
+    for _ in 0..50 {
+        if r.stt.warmed.load(Ordering::SeqCst) + r.tts.warmed.load(Ordering::SeqCst) == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(r.stt.warmed.load(Ordering::SeqCst), 1);
+    assert_eq!(r.tts.warmed.load(Ordering::SeqCst), 1);
+    assert_eq!(r.agent.prepared.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_name_and_then_silence_ends_quietly() {
+    let mut r = rig();
+    let mic = woken_mic(vec![0.0; 16 * 9_000]);
+    let before = Vec::new();
+    r.tx.send(VoiceCmd::Wake { mic, before }).await.unwrap();
+    // all the sound is there at once: the listening may be over before anyone looks
+    let left_idle = tokio::time::timeout(Duration::from_secs(5), r.phase.changed());
+    left_idle.await.unwrap().unwrap();
+    r.wait(VoicePhase::Idle).await;
+    assert!(r.agent.turns.lock().unwrap().is_empty());
+    assert!(r.notes().is_empty());
 }
 
 #[tokio::test]

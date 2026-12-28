@@ -1,0 +1,277 @@
+import { Theme } from "theme.slint";
+import { Look } from "look.slint";
+import { DetailSection } from "plugin_parts.slint";
+import { Btn, ErrorText, Field, Hint, IconBtn, Select, Switch } from "widgets.slint";
+
+export struct PluginFieldData {
+    key: string,
+    label: string,
+    hint: string,
+    // 0 text, 1 number, 2 on/off, 3 a choice, 4 a secret
+    kind: int,
+    value: string,
+    placeholder: string,
+    on: bool,
+    options: [string],
+    current: int,
+    // needed and still empty
+    missing: bool,
+    // a secret that is saved
+    set: bool,
+}
+
+// a service the plugin can work with
+export struct PluginServiceData {
+    id: string,
+    name: string,
+    text: string,
+    // a server's address instead of a key
+    address: bool,
+    // has its key or address
+    set: bool,
+    // the installed plugin can work with it
+    known: bool,
+    current: bool,
+}
+
+// the settings of the open plugin
+export global PluginForm {
+    in property <[PluginFieldData]> fields;
+    in property <[PluginFieldData]> more;
+    in-out property <bool> more-open;
+    in property <bool> incomplete;
+    in property <bool> changed;
+    in property <bool> saving;
+    in property <string> error;
+    // what came of the last save
+    in property <string> note;
+    // the services it can work with, and what the page says about them
+    in property <[PluginServiceData]> services;
+    in property <string> services-title;
+    in property <string> services-text;
+    in property <string> services-error;
+    // the plugin can be tried; what came of it
+    in property <bool> can-check;
+    in property <bool> checking;
+    in property <string> checked;
+    // the id and the key or address, empty: the one it has
+    callback service-use(string, string);
+    callback service-forget(string);
+    callback service-open(string);
+    callback check();
+    callback edited(string, string);
+    callback toggled(string);
+    callback chosen(string, int);
+    callback forgotten(string);
+    callback save();
+}
+
+component FieldRow inherits VerticalLayout {
+    in property <PluginFieldData> item;
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Text {
+                    text: root.item.label;
+                    color: Theme.on-surface;
+                    font-size: Look.text-body - 1px;
+                    font-weight: 500;
+                    wrap: word-wrap;
+                }
+                if root.item.missing: Text {
+                    text: @tr("Needed");
+                    color: Theme.primary;
+                    font-size: Look.text-caption;
+                    vertical-alignment: center;
+                }
+            }
+            if root.item.hint != "": Hint {
+                text: root.item.hint;
+                font-size: Look.text-caption;
+            }
+        }
+        if root.item.kind == 2: Switch {
+            y: (parent.height - self.height) / 2;
+            on: root.item.on;
+            label: root.item.label;
+            toggled => { PluginForm.toggled(root.item.key); }
+        }
+        if root.item.kind == 3: Select {
+            y: (parent.height - self.height) / 2;
+            labels: root.item.options;
+            current: root.item.current;
+            picked(i) => { PluginForm.chosen(root.item.key, i); }
+        }
+    }
+    if root.item.kind != 2 && root.item.kind != 3: HorizontalLayout {
+        spacing: 6px;
+        Field {
+            horizontal-stretch: 1;
+            text: root.item.value;
+            placeholder-text: root.item.placeholder;
+            input-type: root.item.kind == 4 ? InputType.password : InputType.text;
+            label: root.item.label;
+            edited(text) => { PluginForm.edited(root.item.key, text); }
+            accepted => { PluginForm.save(); }
+        }
+        if root.item.kind == 4 && root.item.set: IconBtn {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/delete.svg");
+            label: @tr("Remove");
+            clicked => { PluginForm.forgotten(root.item.key); }
+        }
+    }
+}
+
+// a service the plugin can work with
+component ServiceCard inherits Rectangle {
+    in property <PluginServiceData> service;
+    property <bool> editing: false;
+    property <string> draft;
+    height: box.preferred-height;
+    border-radius: Look.r-tile;
+    border-width: 1px;
+    border-color: root.service.current ? Theme.primary : Theme.outline-variant;
+    function save() {
+        if (root.draft != "") {
+            PluginForm.service-use(root.service.id, root.draft);
+            root.draft = "";
+            root.editing = false;
+        }
+    }
+    box := VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+        Text {
+            text: root.service.name;
+            color: Theme.on-surface;
+            font-size: Look.text-body;
+            font-weight: 600;
+        }
+        Hint { text: root.service.text; }
+        if !root.service.known: Hint { text: @tr("The plugin is too old for this service. Update it in the Store."); }
+        if root.service.known && (root.editing || !root.service.set): HorizontalLayout {
+            spacing: 8px;
+            Field {
+                horizontal-stretch: 1;
+                text <=> root.draft;
+                // a key is not shown to whoever looks at the screen
+                input-type: root.service.address ? InputType.text : InputType.password;
+                placeholder-text: root.service.address ? @tr("The address: http://…") : @tr("Paste the key here");
+                accepted(t) => { root.save(); }
+            }
+            if root.draft != "": Btn {
+                text: @tr("Save");
+                filled: true;
+                clicked => { root.save(); }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            if root.service.current: Rectangle {
+                width: used.preferred-width;
+                used := HorizontalLayout {
+                    spacing: 6px;
+                    padding-right: 8px;
+                    Image {
+                        source: @image-url("icons/check_circle.svg");
+                        width: 20px;
+                        height: 20px;
+                        y: 10px;
+                        colorize: Theme.primary;
+                    }
+                    Text {
+                        text: @tr("In use");
+                        color: Theme.primary;
+                        font-size: Look.text-small;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            if root.service.set && !root.service.current && root.service.known: Btn {
+                text: @tr("Use this one");
+                filled: true;
+                clicked => { PluginForm.service-use(root.service.id, ""); }
+            }
+            if root.service.set && !root.editing: Btn {
+                text: root.service.address ? @tr("Change the address") : @tr("Change the key");
+                clicked => { root.editing = true; }
+            }
+            if root.editing: Btn {
+                text: @tr("Cancel");
+                clicked => { root.editing = false; root.draft = ""; }
+            }
+            if root.service.set: Btn {
+                text: @tr("Remove");
+                clicked => { PluginForm.service-forget(root.service.id); }
+            }
+            if !root.service.set: Btn {
+                text: root.service.address ? @tr("How to set it up") : @tr("Get a key");
+                clicked => { PluginForm.service-open(root.service.id); }
+            }
+        }
+    }
+}
+
+export component PluginSettings inherits DetailSection {
+    title: @tr("Settings");
+    spacing: 16px;
+    if PluginForm.incomplete: Hint {
+        text: @tr("It can't work until you fill in what is needed.");
+        color: Theme.primary;
+    }
+    if PluginForm.services.length > 0 && PluginForm.services-title != "": Text {
+        text: PluginForm.services-title;
+        color: Theme.on-surface;
+        font-size: Look.text-body;
+        font-weight: 600;
+    }
+    if PluginForm.services.length > 0 && PluginForm.services-text != "": Hint { text: PluginForm.services-text; }
+    for s in PluginForm.services: ServiceCard { service: s; }
+    for item in PluginForm.fields: FieldRow { item: item; }
+    if PluginForm.more.length > 0: HorizontalLayout {
+        alignment: start;
+        Btn {
+            text: PluginForm.more-open ? @tr("Fewer settings") : @tr("More settings");
+            clicked => { PluginForm.more-open = !PluginForm.more-open; }
+        }
+    }
+    if PluginForm.more-open: VerticalLayout {
+        spacing: 16px;
+        for item in PluginForm.more: FieldRow { item: item; }
+    }
+    if PluginForm.error != "": ErrorText { text: PluginForm.error; }
+    if PluginForm.services-error != "": ErrorText { text: PluginForm.services-error; }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 14px;
+        if PluginForm.fields.length + PluginForm.more.length > 0: Btn {
+            text: PluginForm.saving ? @tr("Saving…") : @tr("Save");
+            filled: true;
+            enabled: PluginForm.changed && !PluginForm.saving;
+            clicked => { PluginForm.save(); }
+        }
+        if PluginForm.can-check: Btn {
+            text: PluginForm.checking ? @tr("Checking…") : @tr("Check");
+            enabled: !PluginForm.checking && !PluginForm.changed;
+            clicked => { PluginForm.check(); }
+        }
+        if PluginForm.checked != "": Hint {
+            text: PluginForm.checked;
+            vertical-alignment: center;
+        }
+        if PluginForm.note != "": Hint {
+            text: PluginForm.note;
+            vertical-alignment: center;
+        }
+    }
+}

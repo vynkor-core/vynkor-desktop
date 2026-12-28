@@ -3,6 +3,7 @@ import { Look } from "look.slint";
 import { CookieOrb, SphereOrb } from "orb.slint";
 import { HomeGrid, Cells, EditLayer, EditBar } from "home_grid.slint";
 import { IconBtn } from "widgets.slint";
+import { SettingsState } from "settings_state.slint";
 import { Blocks, BlockSlot, BlockCard, BrokenBlockCard, MissingPluginCard } from "blocks.slint";
 
 component CardTitle inherits Text {
@@ -296,7 +297,60 @@ component ArrangeButton inherits IconBtn {
     clicked => { HomeGrid.start(); }
 }
 
+// calling by name, on or off: also shows that the microphone is on
+component NameButton inherits Rectangle {
+    in property <bool> short;
+    callback set-up();
+    property <bool> on: SettingsState.agents-listen;
+    property <bool> trouble: root.on && SettingsState.agents-alert;
+    property <string> says: root.on ? @tr("Answers to its name") : @tr("Call by name");
+    function press() {
+        if (SettingsState.agents.length == 0 || root.trouble) {
+            root.set-up();
+        } else {
+            SettingsState.set-agents-listen(!root.on);
+        }
+    }
+    accessible-role: button;
+    accessible-label: root.says;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.press(); }
+    height: 40px;
+    min-width: 40px;
+    border-radius: 20px;
+    background: root.on ? Theme.secondary-container : ta.has-hover ? Theme.surface-container-high : transparent;
+    border-width: root.on ? 0px : 1px;
+    border-color: Theme.outline-variant;
+    animate background { duration: Look.anim; }
+    HorizontalLayout {
+        padding-left: root.short ? 9px : 14px;
+        padding-right: root.short ? 9px : 16px;
+        spacing: 8px;
+        Image {
+            source: root.trouble ? @image-url("icons/warning.svg") : @image-url("icons/record_voice_over.svg");
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            colorize: root.trouble ? Theme.error : root.on ? Theme.on-secondary-container : Theme.on-surface-variant;
+        }
+        if !root.short: Text {
+            text: root.says;
+            font-size: Look.text-small + 1px;
+            font-weight: 500;
+            color: root.on ? Theme.on-secondary-container : Theme.on-surface-variant;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.press(); }
+        mouse-cursor: pointer;
+    }
+}
+
 export component HomeScreen inherits Rectangle {
+    // the settings page about calling by name
+    callback set-up-name();
     in property <string> greeting;
     in property <string> status;
     in property <string> orb-path;
@@ -353,6 +407,10 @@ export component HomeScreen inherits Rectangle {
                 color: root.connected ? Theme.on-surface-variant : Theme.error;
                 horizontal-alignment: root.split ? left : center;
             }
+            if SettingsState.agents-here: HorizontalLayout {
+                alignment: root.split ? start : center;
+                NameButton { set-up => { root.set-up-name(); } }
+            }
         }
 
         property <length> orb-side: min(440px, self.width - 64px, self.height - 220px);
@@ -408,7 +466,7 @@ export component HomeScreen inherits Rectangle {
                         font-family: Look.font-display;
                         font-weight: 500;
                         // a narrow place takes smaller letters, not fewer
-                        font-size: clamp((it.wide - 80px) / (max(1, root.greeting.character-count) * 0.62), Look.text-heading, Look.text-display);
+                        font-size: clamp((it.wide - (!SettingsState.agents-here ? 80px : it.wide < 500px ? 124px : 270px)) / (max(1, root.greeting.character-count) * 0.62), Look.text-heading, Look.text-display);
                         color: Theme.on-surface;
                         overflow: elide;
                     }
@@ -416,12 +474,20 @@ export component HomeScreen inherits Rectangle {
                         text: root.status;
                         font-size: Look.text-body;
                         color: root.connected ? Theme.on-surface-variant : Theme.error;
-                        overflow: elide;
+                        wrap: word-wrap;
                     }
                 }
                 VerticalLayout {
                     alignment: center;
-                    ArrangeButton { visible: !HomeGrid.editing; }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        if SettingsState.agents-here && !HomeGrid.editing: NameButton {
+                            // the greeting comes first
+                            short: it.wide < 500px;
+                            set-up => { root.set-up-name(); }
+                        }
+                        ArrangeButton { visible: !HomeGrid.editing; }
+                    }
                 }
             }
             if it.name == "orb": HomeOrb {

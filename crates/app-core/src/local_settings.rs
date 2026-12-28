@@ -25,6 +25,9 @@ pub struct LocalSettings {
     /// merged into `desktop.voice` key by key
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<serde_yaml::Value>,
+    /// replaces `desktop.assistants` whole
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assistants: Option<crate::assistants::AssistantsConfig>,
     /// a kernel `bridge:` section; replaces the main config's
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bridge: Option<serde_yaml::Value>,
@@ -42,6 +45,8 @@ pub fn local_path(main: &Path) -> PathBuf {
 }
 
 /// what is on disk
+// read once and taken apart at once: a box would save nothing
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Local {
     Absent,
@@ -172,7 +177,11 @@ pub fn overlay_desktop(
         over.insert("voice".into(), v.clone());
     }
     merge(&mut d, &serde_yaml::Value::Mapping(over));
-    serde_yaml::from_value(d)
+    let mut d: crate::config::DesktopConfig = serde_yaml::from_value(d)?;
+    if let Some(a) = &local.assistants {
+        d.assistants = a.clone();
+    }
+    Ok(d)
 }
 
 #[cfg(test)]

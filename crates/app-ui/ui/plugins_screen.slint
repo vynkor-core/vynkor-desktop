@@ -1,7 +1,8 @@
 import { PluginStyle, PluginIcon, PluginPage, GroupTitle, DetailSection, DetailText, Fact, PermissionList } from "plugin_parts.slint";
+import { PluginForm, PluginSettings } from "plugin_form.slint";
 import { Theme } from "theme.slint";
 import { Look } from "look.slint";
-import { Btn, Hint, IconBtn, ScreenHeader, SearchField, Scroller, Segments, Notice } from "widgets.slint";
+import { Btn, Hint, IconBtn, ScreenHeader, SearchField, Scroller, Segments, Notice, Waiting } from "widgets.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export struct PluginRowData {
@@ -321,9 +322,9 @@ export component PluginsScreen inherits Rectangle {
                     title: @tr("Plugins can't be listed");
                     raw: section.message;
                 }
-                if section.status == 0 || (section.status == 1 && section.groups.length == 0): Hint {
-                    text: section.status == 0 ? @tr("Loading…")
-                        : root.filter != 0 || root.query != "" ? @tr("Nothing matches. Try other words or another tab.")
+                if section.status == 0: Waiting { label: @tr("Loading…"); }
+                if section.status == 1 && section.groups.length == 0: Hint {
+                    text: root.filter != 0 || root.query != "" ? @tr("Nothing matches. Try other words or another tab.")
                         : @tr("No plugins here yet. Add some in the Store.");
                 }
                 for group in section.groups: VerticalLayout {
@@ -371,6 +372,7 @@ export component PluginsScreen inherits Rectangle {
                 horizontal-stretch: 1;
                 spacing: 28px;
                 alignment: start;
+                if root.detail-scope == "local" && PluginForm.fields.length + PluginForm.more.length + PluginForm.services.length > 0: PluginSettings { }
                 if root.detail-actions.length > 0: DetailSection {
                     title: @tr("What it can do");
                     for action in root.detail-actions: VerticalLayout {

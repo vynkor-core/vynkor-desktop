@@ -101,6 +101,56 @@ pub enum Request {
     },
     /// back to the defaults; answers with `Access`
     AccessReset,
+    /// what the assistant remembers; this and the next ones answer with `Memory`
+    MemoryGet,
+    MemoryAdd {
+        text: String,
+    },
+    MemoryEdit {
+        id: String,
+        text: String,
+    },
+    MemoryRemove {
+        id: String,
+    },
+    MemoryClear,
+    /// what the person says about themselves; what is not given stays
+    OwnerSet {
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        about: Option<String>,
+        /// learn from conversations
+        #[serde(default)]
+        remember: Option<bool>,
+    },
+    /// what the models cost; answers with `Spending`
+    SpendingGet,
+    /// the services plugin `id` can work with; this and the next three answer with
+    /// `Choices`
+    ChoicesGet {
+        id: String,
+    },
+    /// work with `choice`; an empty `value` keeps the key or the address it has
+    ChoicesSet {
+        id: String,
+        choice: String,
+        value: String,
+    },
+    /// take its key or address out
+    ChoicesForget {
+        id: String,
+        choice: String,
+    },
+    /// the page of the service in the browser
+    ChoicesOpen {
+        id: String,
+        choice: String,
+    },
+    /// one try, to see that the plugin works; answers with `Ok`
+    ChoicesCheck {
+        id: String,
+    },
     VoiceApproval,
     VoiceDecision {
         goal_id: String,
@@ -219,10 +269,19 @@ pub enum Request {
         id: String,
         action: String,
     },
+    /// the settings a plugin on this computer offers; no secrets
+    PluginSettingsGet {
+        id: String,
+    },
+    /// `values` is `{KEY: text}`, an empty text clears; the plugin starts again with them
+    PluginSettingsSet {
+        id: String,
+        values: serde_json::Value,
+    },
     /// what the settings screen shows; no secrets
     SettingsGet,
-    /// `patch` holds any of `role`, `hotkey` (applies at once), `voice`, `onboarding`;
-    /// the reply says whether a restart is needed
+    /// `patch` holds any of `role`, `hotkey` (applies at once), `voice`, `assistants`,
+    /// `onboarding`, or `reflex` alone; the reply says whether a restart is needed
     SettingsSet {
         patch: serde_json::Value,
     },
@@ -348,6 +407,8 @@ pub enum Event {
         #[serde(default)]
         undone: bool,
     },
+    /// the assistant picked these up from a conversation
+    Remembered { facts: Vec<String> },
     /// the current inputs of free block `id`: field name → value; `error` names a
     /// source that did not answer; `loading` until every source answered once
     BlockData {
@@ -473,6 +534,11 @@ pub enum Response {
     Lines {
         lines: Vec<String>,
     },
+    /// `{fields: [{key, kind, title, description, required, set, value, default,
+    /// options}]}`; `kind` is `text|integer|number|bool|choice|secret`, a secret has no value
+    PluginSettings {
+        data: serde_json::Value,
+    },
     /// the settings, as `{role, hotkey, voice, onboarding, first_run, versions}`
     Settings {
         data: serde_json::Value,
@@ -480,6 +546,21 @@ pub enum Response {
     /// `{here, groups: [{id, name, actions: [{name, description, mode, critical}]}]}`;
     /// not `here`: the assistant runs on another computer
     Access {
+        data: serde_json::Value,
+    },
+    /// `{owner: {name, about, remember}, facts: [{id, text, ts, by, session_id}]}`,
+    /// newest first; `by` is `user|asked|chat`
+    Memory {
+        data: serde_json::Value,
+    },
+    /// `{today, week, month}`: each `{total, by_purpose, by_model, top_goals}`
+    Spending {
+        data: serde_json::Value,
+    },
+    /// `{title, text, check, covers, current, items: [{id, name, text, link, address, set,
+    /// known, host}]}`; texts are by language, `covers` lists the settings that need no
+    /// line of their own, `known`: the installed plugin can work with it
+    Choices {
         data: serde_json::Value,
     },
     Models {

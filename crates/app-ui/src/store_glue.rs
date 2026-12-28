@@ -8,12 +8,13 @@ use std::sync::mpsc;
 
 use app_ui::groups;
 use app_ui::link;
+use app_ui::sets;
 use app_ui::sound;
 use app_ui::store::{self, StoreModel};
 use ipc_local::{Request, Response};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use crate::{AppWindow, StoreGroup, StoreItemData, StoreSectionData, StoreState};
+use crate::{AppWindow, StoreGroup, StoreItemData, StoreSectionData, StoreSet, StoreState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Op {
@@ -106,6 +107,8 @@ impl StoreGlue {
                 g.send(Op::Change, req);
             }
         });
+        let g = self.clone();
+        st.on_press_set(move |id| g.model.borrow_mut().press_set(&id));
         let g = self.clone();
         st.on_accept_consent(move || {
             let req = g.model.borrow_mut().accept_consent();
@@ -250,6 +253,24 @@ impl StoreGlue {
             })
             .collect();
         st.set_sections(ModelRc::new(VecModel::from(sections)));
+        let working_set = m.batch.as_ref().map_or("", |b| b.set);
+        let sets: Vec<StoreSet> = m
+            .sets()
+            .map(|set| {
+                let items = m.set_items(set);
+                let names: Vec<String> = items.iter().map(|i| store::catalog_copy(i).0).collect();
+                let have = items.iter().filter(|i| i.installed.is_some()).count();
+                StoreSet {
+                    id: set.id.into(),
+                    title: sets::title(set.id).into(),
+                    contents: names.join(", ").into(),
+                    have: have as i32,
+                    total: items.len() as i32,
+                    busy: working_set == set.id,
+                }
+            })
+            .collect();
+        st.set_sets(ModelRc::new(VecModel::from(sets)));
         let chips = m.groups();
         let in_view: usize = chips.iter().map(|(_, n)| n).sum();
         st.set_groups(ModelRc::new(VecModel::from(
@@ -291,7 +312,7 @@ impl StoreGlue {
         st.set_restart_needed(m.restart_needed);
         let (cname, cperms) = match &m.consent {
             Some((slug, perms)) => (
-                m.name_of(slug),
+                m.asked_set.map_or_else(|| m.name_of(slug), sets::title),
                 perms
                     .iter()
                     .map(|p| SharedString::from(store::permission_label(p)))

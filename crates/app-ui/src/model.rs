@@ -53,7 +53,12 @@ impl MainModel {
                 self.last_reply = last_reply;
             }
             UiMsg::Event(Event::Levels { mic, out, bass }) => self.levels = (mic, out, bass),
-            UiMsg::Event(Event::Show | Event::Look { .. } | Event::BlockData { .. }) => {}
+            UiMsg::Event(
+                Event::Show
+                | Event::Look { .. }
+                | Event::Remembered { .. }
+                | Event::BlockData { .. },
+            ) => {}
         }
     }
 
@@ -84,11 +89,15 @@ impl MainModel {
     }
 
     /// the line under the circle
-    pub fn status_text(&self) -> String {
+    /// `name`: the one the microphone waits for
+    pub fn status_text(&self, name: Option<&str>) -> String {
         if !self.connected {
             return tr("Reconnecting…");
         }
         match self.voice.as_str() {
+            "" | "idle" if name.is_some() => {
+                trf("Say “{}” or tap the circle", &[&name.unwrap_or_default()])
+            }
             "" | "idle" => tr("Tap the circle or press Space to talk"),
             "listening" => tr("Listening… Esc to cancel"),
             "thinking" => tr("Thinking…"),
@@ -173,24 +182,35 @@ mod tests {
     }
 
     #[test]
+    fn at_rest_it_says_the_name_to_call() {
+        let mut m = MainModel::default();
+        m.apply(UiMsg::Connected(true));
+        m.apply(state(false, "idle", ""));
+        assert!(m.status_text(Some("Jarvis")).contains("Jarvis"));
+        assert!(!m.status_text(None).contains("Jarvis"));
+        m.apply(state(true, "listening", ""));
+        assert!(!m.status_text(Some("Jarvis")).contains("Jarvis"));
+    }
+
+    #[test]
     fn disconnect_shows_reconnecting() {
         let mut m = connected();
         m.apply(state(true, "listening", "x"));
         m.apply(levels(0.9, 0.0, 0.0));
         m.apply(UiMsg::Connected(false));
-        assert_eq!(m.status_text(), "Reconnecting…");
+        assert_eq!(m.status_text(None), "Reconnecting…");
         assert!(!m.listening);
         assert_eq!(m.levels, (0.0, 0.0, 0.0));
         // the last reply stays readable
         assert_eq!(m.last_reply, "x");
         m.apply(UiMsg::Connected(true));
-        assert_ne!(m.status_text(), "Reconnecting…");
+        assert_ne!(m.status_text(None), "Reconnecting…");
     }
 
     #[test]
     fn model_unpack_is_not_shown_as_download() {
         let mut m = connected();
         m.apply(state(false, "unpacking", ""));
-        assert_eq!(m.status_text(), "Unpacking voice models…");
+        assert_eq!(m.status_text(None), "Unpacking voice models…");
     }
 }

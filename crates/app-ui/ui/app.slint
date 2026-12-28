@@ -11,16 +11,17 @@ import { NavDrawer, NavRail, NavDock, Device, DeviceMenu } from "shell.slint";
 export { Device }
 import { DevicesScreen, DevicesState, DeviceItem, CloudItem } from "devices_screen.slint";
 export { DevicesState, DeviceItem, CloudItem }
+import { PluginForm, PluginFieldData, PluginServiceData } from "plugin_form.slint";
 import { PluginsScreen, PluginSectionData, PluginGroupData, PluginRowData, PluginFact } from "plugins_screen.slint";
-import { StoreScreen, StoreState, StoreItemData, StoreSectionData, StoreGroup } from "store_screen.slint";
-export { PluginSectionData, PluginGroupData, PluginRowData, PluginFact, StoreState, StoreItemData, StoreSectionData, StoreGroup }
+import { StoreScreen, StoreState, StoreItemData, StoreSectionData, StoreGroup, StoreSet } from "store_screen.slint";
+export { PluginSectionData, PluginGroupData, PluginRowData, PluginFact, PluginForm, PluginFieldData, PluginServiceData, StoreState, StoreItemData, StoreSectionData, StoreGroup, StoreSet }
 import { ChatsScreen, ChatRowData, BubbleData } from "chats_screen.slint";
 import { SettingsScreen } from "settings_screen.slint";
-import { SettingsState, Swatch, LookChange, AccessRow, AccessGroup, AccessLog } from "settings_state.slint";
+import { SettingsState, Swatch, LookChange, AccessRow, AccessGroup, AccessLog, AgentRow, MemoryRow, SpendingLine } from "settings_state.slint";
 import { OnboardingScreen, OnboardingState } from "onboarding.slint";
 import { AccountState, UsageBarData, UsageRowData, UsageTotal } from "account.slint";
 export { AccountState, UsageBarData, UsageRowData, UsageTotal }
-export { SettingsState, Swatch, LookChange, OnboardingState, AccessRow, AccessGroup, AccessLog }
+export { SettingsState, Swatch, LookChange, OnboardingState, AccessRow, AccessGroup, AccessLog, AgentRow, MemoryRow, SpendingLine }
 
 export { ChatRowData, BubbleData }
 
@@ -62,6 +63,7 @@ export component AppWindow inherits Window {
     in property <string> snack-text;
     in property <bool> snack-shown;
     in property <bool> snack-undo;
+    in property <bool> snack-memory;
     callback snack-act();
     callback snack-close();
     // plugins screen
@@ -271,6 +273,7 @@ export component AppWindow inherits Window {
                             root.chat-open(root.last-chat-id);
                         }
                         open-devices => { root.screen = 4; }
+                        set-up-name => { root.settings-group = 7; root.screen = 5; }
                     }
                 }
                 if root.screen == 1: Enter {
@@ -338,7 +341,10 @@ export component AppWindow inherits Window {
                     }
                 }
                 if root.screen == 5: Enter {
-                    SettingsScreen { group <=> root.settings-group; }
+                    SettingsScreen {
+                        group <=> root.settings-group;
+                        open-store => { root.go(3); }
+                    }
                 }
             }
         }
@@ -384,7 +390,7 @@ export component AppWindow inherits Window {
         width: root.width;
         height: root.height;
         text: root.snack-text;
-        action: root.snack-undo ? @tr("Undo") : "";
+        action: root.snack-undo ? @tr("Undo") : root.snack-memory ? @tr("Memory") : "";
         shown: root.snack-shown;
         // above the dock when there is one
         lift: root.nav == "dock" ? 96px : 24px;

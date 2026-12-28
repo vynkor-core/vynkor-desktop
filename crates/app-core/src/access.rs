@@ -24,7 +24,7 @@ const BLOCK_TOKENS: u32 = 4096;
 const BLOCK_STEPS: u32 = 20;
 
 /// plumbing for other plugins or for the app, not tools for the assistant
-const INTERNAL: [&str; 17] = [
+const INTERNAL: [&str; 18] = [
     "agent",
     "ai",
     "secrets",
@@ -36,6 +36,7 @@ const INTERNAL: [&str; 17] = [
     "daemon",
     "indexer",
     "presence",
+    "reflex",
     "hotkey",
     "mic",
     "stt",

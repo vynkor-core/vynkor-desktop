@@ -14,18 +14,25 @@ use tracing::{info, warn};
 use vynkor::bridge::BridgeStatus;
 use vynkor::utils::config::Config;
 use vynkor_sdk::proto::{
-    envelope, ActionRequest, ActionResponse, ActionStatus, Envelope, Ping, PluginManifest, Pong,
+    envelope, ActionRequest, ActionResponse, ActionStatus, AudioCodec, AudioStreamChunk, Envelope,
+    Ping, PluginManifest, Pong,
 };
 use vynkor_sdk::{VynkorClient, VynkorError};
 
 pub const PLUGIN_ID: &str = "desktop";
 
 /// secrets: the voice API keys live in the `secrets` plugin, read as `desktop`
-const PERMISSIONS: [&str; 3] = [
+const PERMISSIONS: [&str; 4] = [
+    "PERMISSION_AUDIO_STREAM",
     "PERMISSION_IPC_SEND",
     "PERMISSION_EVENT_PUBLISH",
     "PERMISSION_SECRETS",
 ];
+/// where the microphone goes while a name is awaited
+const EARS: &str = "speech";
+const NAME_HEARD: &str = "plugin.speech.stt_name_heard";
+/// no conversation has this id
+const NEW_SESSION: &str = "new";
 const CALL_TIMEOUT_MS: u32 = 120_000;
 const TOKEN_TTL_SECS: u64 = 86_400;
 const PING_EVERY: Duration = Duration::from_secs(5);
@@ -83,13 +90,44 @@ struct Call {
     reply: oneshot::Sender<Result<ActionResponse, String>>,
 }
 
+/// the `speech` plugin heard one of the names it was given
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct NameHeard {
+    pub stream_id: u32,
+    pub name: String,
+    /// how much sound of the stream it had searched by then
+    pub at_ms: u64,
+    /// where in it the name ended; plugins before 0.2.9 do not say
+    #[serde(default)]
+    pub end_ms: Option<u64>,
+}
+
+/// a piece of the microphone for the `speech` plugin
+struct Sound {
+    stream_id: u32,
+    pcm: Vec<u8>,
+}
+
+/// what passes through the link besides calls
+struct Side {
+    sound: mpsc::Receiver<Sound>,
+    names: tokio::sync::broadcast::Sender<NameHeard>,
+    learned: tokio::sync::broadcast::Sender<Vec<String>>,
+}
+
+/// the agent picked up facts from a conversation
+const REMEMBERED: &str = "plugin.agent.remembered";
+
 #[derive(Clone)]
 pub struct AgentLink {
     tx: mpsc::Sender<Call>,
+    sound: mpsc::Sender<Sound>,
+    names: tokio::sync::broadcast::Sender<NameHeard>,
+    learned: tokio::sync::broadcast::Sender<Vec<String>>,
     connected: Arc<AtomicBool>,
     status: watch::Receiver<BridgeStatus>,
-    /// chats session of the running conversation, from the last goal_start reply
-    session: Arc<Mutex<Option<String>>>,
+    /// chats session of each assistant's conversation, from its last goal_start reply
+    sessions: Arc<Mutex<HashMap<String, String>>>,
     /// one turn at a time, so two concurrent turns cannot open two sessions
     turn_gate: Arc<tokio::sync::Mutex<()>>,
     /// runs after every finished turn (the history sync wants to know)
@@ -137,18 +175,29 @@ impl AgentLink {
         let (tx, rx) = mpsc::channel(16);
         let connected = Arc::new(AtomicBool::new(false));
         let provider: Arc<OnceLock<ActionHandler>> = Arc::default();
+        let (sound, sound_rx) = mpsc::channel(64);
+        let names = tokio::sync::broadcast::channel(8).0;
+        let learned = tokio::sync::broadcast::channel(8).0;
         tokio::spawn(link_task(
             socket_path,
             auth,
             rx,
             connected.clone(),
             provider.clone(),
+            Side {
+                sound: sound_rx,
+                names: names.clone(),
+                learned: learned.clone(),
+            },
         ));
         AgentLink {
             tx,
+            sound,
+            names,
+            learned,
             connected,
             status,
-            session: Arc::default(),
+            sessions: Arc::default(),
             turn_gate: Arc::default(),
             turn_hook: Arc::default(),
             chat_key: Arc::default(),
@@ -216,21 +265,49 @@ impl AgentLink {
         let _ = self.turn_hook.set(Box::new(hook));
     }
 
-    fn session_slot(&self) -> std::sync::MutexGuard<'_, Option<String>> {
-        self.session.lock().unwrap_or_else(|e| e.into_inner())
+    fn sessions(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
+        self.sessions.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// the next turn starts a new chat session if `id` is the remembered one
+    /// the next turn starts a new chat session if `id` is a remembered one
     /// (the session was deleted)
     pub fn forget_session(&self, id: &str) {
-        let mut slot = self.session_slot();
-        if slot.as_deref() == Some(id) {
-            *slot = None;
-        }
+        self.sessions().retain(|_, s| s != id);
+    }
+
+    /// the facts the agent picks up from now on
+    pub fn learned(&self) -> tokio::sync::broadcast::Receiver<Vec<String>> {
+        self.learned.subscribe()
+    }
+
+    /// up to date with the names heard from now on
+    pub fn names_heard(&self) -> tokio::sync::broadcast::Receiver<NameHeard> {
+        self.names.subscribe()
+    }
+
+    /// 16 kHz mono for a stream `stt_listen_start` opened; dropped when the link is busy
+    /// (false), sound is of no use later
+    pub fn send_sound(&self, stream_id: u32, samples: &[f32]) -> bool {
+        let pcm = samples
+            .iter()
+            .flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes())
+            .collect();
+        let sound = Sound { stream_id, pcm };
+        self.sound.try_send(sound).is_ok()
     }
 
     /// a turn from the app is the user's own request: goal_start directly.
     pub async fn turn(&self, text: &str, source: TurnSource) -> TurnOutcome {
+        self.turn_with(text, source, None).await
+    }
+
+    /// the same as one of the person's assistants, in its own conversation
+    pub async fn turn_with(
+        &self,
+        text: &str,
+        source: TurnSource,
+        who: Option<&crate::assistants::Assistant>,
+    ) -> TurnOutcome {
         if let Some(down) = self.host_down() {
             return down;
         }
@@ -240,12 +317,29 @@ impl AgentLink {
             "kind": "voice",
             "source": source.label(),
         });
-        if let Some(id) = self.session_slot().clone() {
-            params["session_id"] = id.into();
+        let slot = who.map(|a| a.id.clone()).unwrap_or_default();
+        {
+            let sessions = self.sessions();
+            if let Some(id) = sessions.get(&slot) {
+                params["session_id"] = id.clone().into();
+            } else if who.is_some() || !sessions.is_empty() {
+                // without an id the turn would go on with the latest spoken conversation,
+                // which is another assistant's; an unknown one opens a new conversation
+                params["session_id"] = NEW_SESSION.into();
+            }
+        }
+        if let Some(a) = who {
+            params["persona"] = serde_json::json!({"name": a.name, "character": a.character});
+            if let Some(ai) = &a.ai {
+                params["agent_id"] = ai.clone().into();
+            }
         }
         match self.call_classified("goal_start", params).await {
             Ok(data) => {
-                *self.session_slot() = session_of(&data);
+                match session_of(&data) {
+                    Some(id) => self.sessions().insert(slot, id),
+                    None => self.sessions().remove(&slot),
+                };
                 if let Some(hook) = self.turn_hook.get() {
                     hook();
                 }
@@ -256,10 +350,25 @@ impl AgentLink {
                 // any more): start afresh next time. A transport failure says
                 // nothing about the session.
                 if let CallError::Remote(_) = e {
-                    *self.session_slot() = None;
+                    self.sessions().remove(&slot);
                 }
                 failed(e.message())
             }
+        }
+    }
+
+    /// a turn is about to come: the agent opens its connection to the model.
+    /// An older agent does not know the call, and that is fine.
+    pub async fn prepare(&self, who: Option<&crate::assistants::Assistant>) {
+        if self.host_down().is_some() {
+            return;
+        }
+        let mut params = serde_json::json!({});
+        if let Some(ai) = who.and_then(|a| a.ai.as_ref()) {
+            params["agent_id"] = ai.clone().into();
+        }
+        if let Err(e) = self.call_classified("goal_prepare", params).await {
+            tracing::debug!("the agent did not get ready ahead: {}", e.message());
         }
     }
 
@@ -486,6 +595,7 @@ async fn link_task(
     mut rx: mpsc::Receiver<Call>,
     connected: Arc<AtomicBool>,
     provider: Arc<OnceLock<ActionHandler>>,
+    mut side: Side,
 ) {
     let mut backoff = BACKOFF_MIN;
     loop {
@@ -494,7 +604,7 @@ async fn link_task(
                 info!(plugin = PLUGIN_ID, "kernel link up");
                 connected.store(true, Ordering::SeqCst);
                 backoff = BACKOFF_MIN;
-                let dropped = serve(&mut client, &mut rx, &provider).await;
+                let dropped = serve(&mut client, &mut rx, &provider, &mut side).await;
                 connected.store(false, Ordering::SeqCst);
                 match dropped {
                     Some(e) => warn!(error = %e, "kernel link dropped"),
@@ -533,6 +643,7 @@ async fn connect(socket_path: &str, auth: Option<&LinkAuth>) -> anyhow::Result<V
             .into_iter()
             .chain(crate::block_actions::specs())
             .collect(),
+        ipc_targets: vec![EARS.into()],
         ..Default::default()
     };
     let (mut client, token) = match auth {
@@ -544,7 +655,7 @@ async fn connect(socket_path: &str, auth: Option<&LinkAuth>) -> anyhow::Result<V
                 a.secret.as_bytes(),
                 PLUGIN_ID,
                 PERMISSIONS.iter().map(|p| p.to_string()).collect(),
-                vec![],
+                vec![EARS.into()],
                 TOKEN_TTL_SECS,
                 &a.audience,
             )
@@ -605,7 +716,14 @@ async fn serve(
     client: &mut VynkorClient,
     rx: &mut mpsc::Receiver<Call>,
     provider: &OnceLock<ActionHandler>,
+    side: &mut Side,
 ) -> Option<String> {
+    if let Err(e) = client
+        .subscribe(vec![NAME_HEARD.into(), REMEMBERED.into()])
+        .await
+    {
+        warn!(error = %e, "names will not be heard");
+    }
     let mut ping = tokio::time::interval(PING_EVERY);
     ping.tick().await;
     let mut sweep = tokio::time::interval(Duration::from_millis(250));
@@ -644,6 +762,22 @@ async fn serve(
                     }
                     Err(e) => {
                         let _ = call.reply.send(Err(e.to_string()));
+                    }
+                }
+            }
+            Some(s) = side.sound.recv() => {
+                let chunk = AudioStreamChunk {
+                    stream_id: s.stream_id,
+                    codec: AudioCodec::PcmS16le as i32,
+                    sample_rate: voice::pcm::STT_RATE,
+                    channels: 1,
+                    data: s.pcm,
+                    ..Default::default()
+                };
+                if let Err(e) = client.send_audio_chunk(EARS, chunk).await {
+                    if is_drop(&e) {
+                        fail_all(&mut pending, "kernel link dropped");
+                        return Some(e.to_string());
                     }
                 }
             }
@@ -686,6 +820,26 @@ async fn serve(
                                 return Some(e.to_string());
                             }
                         }
+                    }
+                    Some(envelope::Payload::Event(ev)) => {
+                        if ev.event_type == REMEMBERED {
+                            #[derive(Deserialize)]
+                            struct Remembered {
+                                facts: Vec<String>,
+                            }
+                            if let Ok(r) = serde_json::from_slice::<Remembered>(&ev.payload_json) {
+                                let _ = side.learned.send(r.facts);
+                            }
+                        }
+                        if ev.event_type == NAME_HEARD {
+                            match serde_json::from_slice::<NameHeard>(&ev.payload_json) {
+                                Ok(n) => {
+                                    let _ = side.names.send(n);
+                                }
+                                Err(e) => warn!(error = %e, "unreadable name event"),
+                            }
+                        }
+                        let _ = client.ack_event(&ev.event_id).await;
                     }
                     Some(envelope::Payload::Ping(p)) => {
                         let pong = Envelope {

@@ -1648,9 +1648,6 @@ msgstr "Новостные ленты"
 msgid "Follows RSS feeds and tells you what is new"
 msgstr "Следит за RSS и рассказывает, что нового"
 
-msgid "Web search (plugin name)"
-msgstr "Поиск в интернете"
-
 msgid "Searches the web through Brave or Tavily"
 msgstr "Ищет в интернете через Brave или Tavily"
 
@@ -2394,3 +2391,648 @@ msgstr "Стамбул"
 
 msgid "Dubai"
 msgstr "Дубай"
+
+msgid "Organizer"
+msgstr "Органайзер"
+
+msgid "Internet"
+msgstr "Интернет"
+
+msgid "Smart home"
+msgstr "Умный дом"
+
+msgid "For developers"
+msgstr "Для разработчика"
+
+msgid "Ready sets"
+msgstr "Готовые наборы"
+
+msgid "Install set"
+msgstr "Поставить набор"
+
+msgid "Install the rest"
+msgstr "Поставить остальное"
+
+msgid "All installed"
+msgstr "Всё установлено"
+
+msgid "{} of {}"
+msgstr "{} из {}"
+
+msgid "Plugins installed: {}"
+msgstr "Установлено плагинов: {}"
+
+msgid "Timers (plugin name)"
+msgstr "Таймеры"
+
+msgid "Maps (plugin name)"
+msgstr "Карты"
+
+msgid "Money (plugin name)"
+msgstr "Деньги"
+
+msgid "Snapshots (plugin name)"
+msgstr "Снимки данных"
+
+msgid "Timers and alarms that ring on time"
+msgstr "Таймеры и будильники, которые звонят вовремя"
+
+msgid "Places, driving routes and what is nearby"
+msgstr "Места, маршруты на машине и что есть рядом"
+
+msgid "Spending, budgets and exchange rates"
+msgstr "Расходы, бюджеты и курсы валют"
+
+msgid "Finds videos and reads what is said in them"
+msgstr "Находит видео и читает, что в них говорят"
+
+msgid "Reads, joins and splits PDF files"
+msgstr "Читает, соединяет и делит PDF"
+
+msgid "Copies the assistant's data on a schedule"
+msgstr "Копирует данные ассистента по расписанию"
+
+msgid "Containers: state, logs, start and stop"
+msgstr "Контейнеры: состояние, журналы, запуск и остановка"
+
+msgid "Connects tools of outside MCP servers"
+msgstr "Подключает инструменты внешних серверов MCP"
+
+msgid "Saving…"
+msgstr "Сохраняю…"
+
+msgid "Needed"
+msgstr "Нужно заполнить"
+
+msgid "More settings"
+msgstr "Ещё настройки"
+
+msgid "Fewer settings"
+msgstr "Меньше настроек"
+
+msgid "It can't work until you fill in what is needed."
+msgstr "Не заработает, пока не заполните нужное."
+
+msgid "Will be removed when you save"
+msgstr "Удалится при сохранении"
+
+msgid "Saved. Type to replace it"
+msgstr "Сохранено. Введите новое, чтобы заменить"
+
+msgid "Saved. Restart Vynkor to use it"
+msgstr "Сохранено. Перезапустите Vynkor, чтобы применить"
+
+msgid "Saved"
+msgstr "Сохранено"
+
+msgid "at least {}"
+msgstr "не меньше {}"
+
+msgid "at most {}"
+msgstr "не больше {}"
+
+msgid "must be a whole number"
+msgstr "нужно целое число"
+
+msgid "must be a number"
+msgstr "нужно число"
+
+msgid "must start with https://"
+msgstr "должно начинаться с https://"
+
+msgid "must be one line"
+msgstr "должно быть в одну строку"
+
+msgid "Your address"
+msgstr "Ваш адрес"
+
+msgid "Incoming mail server (IMAP)"
+msgstr "Сервер входящей почты (IMAP)"
+
+msgid "For example imap.gmail.com"
+msgstr "Например, imap.gmail.com"
+
+msgid "Incoming port"
+msgstr "Порт входящей почты"
+
+msgid "Usually 993"
+msgstr "Обычно 993"
+
+msgid "Outgoing mail server (SMTP)"
+msgstr "Сервер исходящей почты (SMTP)"
+
+msgid "For example smtp.gmail.com"
+msgstr "Например, smtp.gmail.com"
+
+msgid "Outgoing port"
+msgstr "Порт исходящей почты"
+
+msgid "Usually 465 or 587"
+msgstr "Обычно 465 или 587"
+
+msgid "Home latitude"
+msgstr "Широта дома"
+
+msgid "For example 41.31. Used when you name no place"
+msgstr "Например, 41.31. Берётся, если место не названо"
+
+msgid "Home longitude"
+msgstr "Долгота дома"
+
+msgid "For example 69.28"
+msgstr "Например, 69.28"
+
+msgid "Time zone"
+msgstr "Часовой пояс"
+
+msgid "For example Asia/Tashkent. Empty: the computer's own"
+msgstr "Например, Asia/Tashkent. Пусто: как на компьютере"
+
+msgid "How long to ring, seconds"
+msgstr "Сколько звонить, секунд"
+
+msgid "Remind about events"
+msgstr "Напоминать о событиях"
+
+msgid "Google Calendar"
+msgstr "Google Календарь"
+
+msgid "May change Google Calendar"
+msgstr "Можно менять Google Календарь"
+
+msgid "Bot token"
+msgstr "Токен бота"
+
+msgid "@BotFather in Telegram gives one"
+msgstr "Его даёт @BotFather в Telegram"
+
+msgid "Who may write to the bot"
+msgstr "Кому можно писать боту"
+
+msgid "Chat numbers separated by commas"
+msgstr "Номера чатов через запятую"
+
+msgid "Answer with voice"
+msgstr "Отвечать голосом"
+
+msgid "API ID"
+msgstr "API ID"
+
+msgid "From my.telegram.org"
+msgstr "С сайта my.telegram.org"
+
+msgid "API hash"
+msgstr "API hash"
+
+msgid "Broker address"
+msgstr "Адрес брокера"
+
+msgid "Broker port"
+msgstr "Порт брокера"
+
+msgid "Usually 1883, with TLS 8883"
+msgstr "Обычно 1883, с TLS 8883"
+
+msgid "Encrypted connection (TLS)"
+msgstr "Шифрованное соединение (TLS)"
+
+msgid "User name"
+msgstr "Имя пользователя"
+
+msgid "Password"
+msgstr "Пароль"
+
+msgid "ntfy token"
+msgstr "Токен ntfy"
+
+msgid "Gotify token"
+msgstr "Токен Gotify"
+
+msgid "Where to keep the copy"
+msgstr "Где хранить копию"
+
+msgid "Address"
+msgstr "Адрес"
+
+msgid "S3 bucket"
+msgstr "Бакет S3"
+
+msgid "S3 key ID"
+msgstr "ID ключа S3"
+
+msgid "S3 secret key"
+msgstr "Секретный ключ S3"
+
+msgid "Encryption key"
+msgstr "Ключ шифрования"
+
+msgid "Keep a copy: without it the cloud copy can't be opened"
+msgstr "Сохраните его отдельно: без него копию в облаке не открыть"
+
+msgid "Folders it may open"
+msgstr "Какие папки можно открывать"
+
+msgid "Full paths separated by commas. Empty: none"
+msgstr "Полные пути через запятую. Пусто: никакие"
+
+msgid "Folders to look through"
+msgstr "Какие папки просматривать"
+
+msgid "Full paths separated by commas"
+msgstr "Полные пути через запятую"
+
+msgid "What to copy"
+msgstr "Что копировать"
+
+msgid "Where to put the copies"
+msgstr "Куда складывать копии"
+
+msgid "How many copies to keep"
+msgstr "Сколько копий хранить"
+
+msgid "Copy every, hours"
+msgstr "Копировать каждые, часов"
+
+msgid "Folder for screenshots"
+msgstr "Папка для снимков экрана"
+
+msgid "Sites plugins may reach"
+msgstr "К каким сайтам можно плагинам"
+
+msgid "Addresses separated by commas. Others are blocked"
+msgstr "Адреса через запятую. Остальные закрыты"
+
+msgid "Mailbox password"
+msgstr "Пароль от почты"
+
+msgid "Gmail, Yandex and Mail.ru want an app password, not the usual one"
+msgstr "Gmail, Яндексу и Mail.ru нужен пароль приложения, а не обычный"
+
+msgid "GitHub token"
+msgstr "Токен GitHub"
+
+msgid "Create one on GitHub: Settings, Developer settings"
+msgstr "Создаётся на GitHub: Settings, Developer settings"
+
+msgid "Service key"
+msgstr "Ключ сервиса"
+
+msgid "New agent"
+msgstr "Новый агент"
+
+msgid "Name"
+msgstr "Имя"
+
+msgid "Agents"
+msgstr "Агенты"
+
+msgid "Reflex"
+msgstr "Рефлекс"
+
+msgid "For example, Jarvis"
+msgstr "Например, Джарвис"
+
+msgid "Type a name first."
+msgstr "Сначала введите имя."
+
+msgid "“{}” is too short: a name needs 4 letters or more, or it is heard in other words."
+msgstr "Имя «{}» слишком короткое: нужно хотя бы 4 буквы, иначе оно слышится в других словах."
+
+msgid "Say it to call the agent. Longer names are heard better."
+msgstr "Скажите его, чтобы позвать агента. Длинные имена слышны лучше."
+
+msgid "Also sounds like"
+msgstr "Как ещё звучит"
+
+msgid "If it does not always answer: other spellings, separated by commas"
+msgstr "Если отзывается не всегда: другие написания через запятую"
+
+msgid "Character"
+msgstr "Характер"
+
+msgid "In your own words: how it talks, what it is good at"
+msgstr "Своими словами: как говорит, в чём силён"
+
+msgid "For example: calm, brief, a little ironic"
+msgstr "Например: спокойный, краткий, чуть ироничный"
+
+msgid "Call by name"
+msgstr "Позвать по имени"
+
+msgid "The microphone stays on. Names are looked for on this computer only: nothing is recorded or sent until one is heard."
+msgstr "Микрофон остаётся включён. Имя ищется только на этом компьютере: пока оно не прозвучало, ничего не записывается и не отправляется."
+
+msgid "Open the Store"
+msgstr "Открыть магазин"
+
+msgid "Each agent has its own conversation. What they may do is the same for all and is set in Permissions."
+msgstr "У каждого агента свой разговор. Что им можно делать, общее для всех и задаётся в «Правах»."
+
+msgid "A small model on this computer that carries out short commands at once, without the big one: volume, brightness, Wi-Fi."
+msgstr "Маленькая модель на этом компьютере. Выполняет короткие команды сразу, без большой: громкость, яркость, Wi-Fi."
+
+msgid "Every request goes to the big model."
+msgstr "Все запросы идут большой модели."
+
+msgid "Only watch"
+msgstr "Только наблюдать"
+
+msgid "It writes down what it would do, and the big model answers. A safe way to see how often it is right."
+msgstr "Записывает, что сделал бы, а отвечает большая модель. Безопасный способ узнать, как часто он прав."
+
+msgid "On"
+msgstr "Включён"
+
+msgid "It carries out the commands it is sure about. The rest goes to the big model."
+msgstr "Выполняет команды, в которых уверен. Остальное идёт большой модели."
+
+msgid "How it is doing"
+msgstr "Как работает"
+
+msgid "How sure it must be"
+msgstr "Насколько должен быть уверен"
+
+msgid "Lower: it does more and errs more often"
+msgstr "Ниже: делает больше, но чаще ошибается"
+
+msgid "Free the memory"
+msgstr "Освобождать память"
+
+msgid "The model takes about 1 GB. After a pause it leaves, and the next command waits for it to load."
+msgstr "Модель занимает около 1 ГБ. После паузы она выгружается, и следующая команда ждёт загрузки."
+
+msgid "5 min"
+msgstr "5 мин"
+
+msgid "10 min"
+msgstr "10 мин"
+
+msgid "30 min"
+msgstr "30 мин"
+
+msgid "Never"
+msgstr "Никогда"
+
+msgid "Getting ready to listen…"
+msgstr "Готовлюсь слушать…"
+
+msgid "Downloading the model that hears names: {}%"
+msgstr "Скачиваю модель, которая слышит имена: {}%"
+
+msgid "Names are heard by the speech plugin, and it is not installed."
+msgstr "Имена слышит плагин speech, а он не установлен."
+
+msgid "The speech plugin is too old to hear names. Update it."
+msgstr "Плагин speech слишком старый и не слышит имён. Обновите его."
+
+msgid "Not listening now: {}"
+msgstr "Сейчас не слушаю: {}"
+
+msgid "The model is in memory and ready."
+msgstr "Модель в памяти и готова."
+
+msgid "The model is working on a command."
+msgstr "Модель обрабатывает команду."
+
+msgid "The model is not in memory. It loads with the next command."
+msgstr "Модели нет в памяти. Загрузится со следующей командой."
+
+msgid "Reflex does not answer now."
+msgstr "Рефлекс сейчас не отвечает."
+
+msgid "Since the start: took {} commands, passed {} on."
+msgstr "С запуска: взял команд — {}, передал дальше — {}."
+
+msgid "Talk without touching the computer: say the name, wait for a short sound, then ask."
+msgstr "Говорите, не трогая компьютер: назовите имя, дождитесь короткого сигнала и спросите."
+
+msgid "Any name of 4 letters or more. You can change it later."
+msgstr "Любое имя от 4 букв. Потом его можно поменять."
+
+msgid "The name is heard only when said in this language"
+msgstr "Имя слышно, только если сказать его на этом языке"
+
+msgid "Answer to a name"
+msgstr "Отзываться на имя"
+
+msgid "Add another agent"
+msgstr "Добавить ещё агента"
+
+msgid "Ready. Say “{}”, wait for the sound and ask. Or in one go: “{}, what time is it?”"
+msgstr "Готово. Скажите «{}», дождитесь сигнала и спросите. Или сразу: «{}, который час?»"
+
+msgid "Answers to its name"
+msgstr "Отзывается на имя"
+
+msgid "Say “{}” or tap the circle"
+msgstr "Скажите «{}» или нажмите на круг"
+
+msgid "Set up"
+msgstr "Настроить"
+
+msgid "About me"
+msgstr "Обо мне"
+
+msgid "Every agent knows this in every conversation."
+msgstr "Это знают все агенты в каждом разговоре."
+
+msgid "What to call you"
+msgstr "Как к вам обращаться"
+
+msgid "Empty: the agent does without a name"
+msgstr "Пусто: агент обходится без имени"
+
+msgid "Worth knowing"
+msgstr "Что агенту стоит знать"
+
+msgid "Your city, work, habits: whatever you would tell a helper once"
+msgstr "Город, работа, привычки: то, что вы один раз сказали бы помощнику"
+
+msgid "For example: I live in Tashkent, I don't eat meat"
+msgstr "Например: живу в Ташкенте, не ем мясо"
+
+msgid "Remember from conversations"
+msgstr "Запоминать из разговоров"
+
+msgid "After an answer the agent notes lasting facts about you: people, places, tastes. It takes one more short request to the model."
+msgstr "После ответа агент отмечает то, что пригодится надолго: людей, места, вкусы. Это ещё один короткий запрос к модели."
+
+msgid "The facts are kept on the computer the agent runs on. They go to the model together with your requests, also when the switch is off. You can say “remember that…” and “forget that…”."
+msgstr "Факты хранятся на компьютере, где работает агент. К модели они уходят вместе с вашими просьбами, даже когда переключатель выключен. Можно сказать «запомни, что…» и «забудь, что…»."
+
+msgid "What it remembers: {}"
+msgstr "Что он помнит: {}"
+
+msgid "What it remembers"
+msgstr "Что он помнит"
+
+msgid "Add a fact: my sister's name is Laura"
+msgstr "Добавить факт: сестру зовут Лаура"
+
+msgid "Search the memory"
+msgstr "Искать в памяти"
+
+msgid "Nothing yet."
+msgstr "Пока ничего."
+
+msgid "Nothing found."
+msgstr "Ничего не найдено."
+
+msgid "Forget everything"
+msgstr "Забыть всё"
+
+msgid "Yes, forget all {}"
+msgstr "Да, забыть всё ({})"
+
+msgid "Edit"
+msgstr "Изменить"
+
+msgid "Forget"
+msgstr "Забыть"
+
+msgid "You wrote it, {}"
+msgstr "Вы написали, {}"
+
+msgid "You asked to remember it, {}"
+msgstr "Вы попросили запомнить, {}"
+
+msgid "From a conversation, {}"
+msgstr "Из разговора, {}"
+
+msgid "The agent plugin is too old for this. Update it in the Store."
+msgstr "Плагин агента слишком старый для этого. Обновите его в Магазине."
+
+msgid "Too long: keep one fact within 512 characters."
+msgstr "Слишком длинно: один факт не больше 512 символов."
+
+msgid "The memory is full. Delete something first."
+msgstr "Память заполнена. Сначала удалите что-нибудь."
+
+msgid "The assistant did not answer: {}"
+msgstr "Ассистент не ответил: {}"
+
+msgid "Remembered: {}"
+msgstr "Запомнил: {}"
+
+msgid "Web search"
+msgstr "Поиск в интернете"
+
+msgid "Spending"
+msgstr "Расход"
+
+msgid "The address: http://…"
+msgstr "Адрес: http://…"
+
+msgid "Paste the key here"
+msgstr "Вставьте ключ сюда"
+
+msgid "In use"
+msgstr "Используется"
+
+msgid "Use this one"
+msgstr "Использовать"
+
+msgid "Change the address"
+msgstr "Изменить адрес"
+
+msgid "Change the key"
+msgstr "Изменить ключ"
+
+msgid "How to set it up"
+msgstr "Как настроить"
+
+msgid "Get a key"
+msgstr "Получить ключ"
+
+msgid "Checking…"
+msgstr "Проверяю…"
+
+msgid "Check"
+msgstr "Проверить"
+
+msgid "Spent on models"
+msgstr "Потрачено на модели"
+
+msgid "7 days"
+msgstr "7 дней"
+
+msgid "30 days"
+msgstr "30 дней"
+
+msgid "Counted on this computer by the prices of the model. The provider's bill may differ a little."
+msgstr "Посчитано на этом компьютере по ценам модели. Счёт у провайдера может немного отличаться."
+
+msgid "What it went to"
+msgstr "На что ушло"
+
+msgid "The price of {} requests is not known: models on this computer and other providers."
+msgstr "Запросов без известной цены: {}. Это модели на этом компьютере и другие провайдеры."
+
+msgid "The most expensive requests"
+msgstr "Самые дорогие запросы"
+
+msgid "The first request of a conversation costs more: the model reads the tools and rules anew. The next ones take them from the cache."
+msgstr "Первый запрос разговора дороже: модель заново читает инструменты и правила. Следующие берут их из кеша."
+
+msgid "{}M"
+msgstr "{} млн"
+
+msgid "{}k"
+msgstr "{} тыс."
+
+msgid "Requests to the assistant"
+msgstr "Запросы к помощнику"
+
+msgid "Greetings and small talk"
+msgstr "Приветствия и болтовня"
+
+msgid "Remembering from conversations"
+msgstr "Запоминание из разговоров"
+
+msgid "Searching the memory and past chats"
+msgstr "Поиск по памяти и прошлым разговорам"
+
+msgid "The AI plugin is too old to count this. Update it in the Store."
+msgstr "Плагин ИИ слишком старый, чтобы это считать. Обновите его в Магазине."
+
+msgid "A deleted conversation"
+msgstr "Удалённый разговор"
+
+msgid "{} requests. Read {} tokens, {}% of them from the cache, wrote {}."
+msgstr "Запросов: {}. Прочитано токенов: {}, из кеша {}%, написано: {}"
+
+msgid "The address must start with http:// or https://"
+msgstr "Адрес должен начинаться с http:// или https://"
+
+msgid "The service does not accept this key."
+msgstr "Сервис не принимает этот ключ."
+
+msgid "The service says the limit of requests is used up."
+msgstr "Сервис сообщает, что лимит запросов исчерпан."
+
+msgid "How much charge is left?"
+msgstr "Сколько осталось заряда?"
+
+msgid "What's on my list today?"
+msgstr "Что у меня сегодня в списке?"
+
+msgid "The service cannot be reached. Check the internet connection and the address."
+msgstr "Сервис недоступен. Проверьте интернет и адрес."
+
+msgid "About me and memory"
+msgstr "Обо мне и память"
+
+msgid "App"
+msgstr "Приложение"
+
+msgid "The plugin is too old for this service. Update it in the Store."
+msgstr "Плагин слишком старый для этого сервиса. Обновите его в Магазине."
+
+msgid "It works."
+msgstr "Работает."
+
+msgid "It did not work: {}"
+msgstr "Не сработало: {}"
+
+msgid "Web search (plugin name)"
+msgstr "Поиск в интернете"

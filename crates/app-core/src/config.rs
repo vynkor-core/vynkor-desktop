@@ -29,6 +29,8 @@ pub struct DesktopConfig {
     pub hotkey: HotkeyConfig,
     #[serde(default)]
     pub voice: VoiceConfig,
+    #[serde(default)]
+    pub assistants: crate::assistants::AssistantsConfig,
 }
 
 pub use platform::trigger::DEFAULT as DEFAULT_HOTKEY;

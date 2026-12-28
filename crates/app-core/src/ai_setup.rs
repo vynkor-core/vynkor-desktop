@@ -150,7 +150,7 @@ pub(crate) fn env_set(env: &mut Env, key: &str, value: &str) {
 }
 
 /// adds `item` to a comma list unless it is there
-fn list_add(env: &mut Env, key: &str, item: &str) {
+pub(crate) fn list_add(env: &mut Env, key: &str, item: &str) {
     let cur = env_get(env, key).unwrap_or("").to_string();
     if cur.split(',').any(|i| i.trim() == item) {
         return;
@@ -263,7 +263,7 @@ pub(crate) fn write_atomic(path: &std::path::Path, body: &str, mode: u32) -> std
 }
 
 /// the host to allow in the network plugin: no port, no brackets
-fn allowed_host(base: &str) -> Option<String> {
+pub(crate) fn allowed_host(base: &str) -> Option<String> {
     let url = url::Url::parse(&root_url(base)).ok()?;
     match url.host()? {
         url::Host::Domain(d) => Some(d.to_string()),

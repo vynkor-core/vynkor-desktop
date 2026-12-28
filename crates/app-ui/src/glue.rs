@@ -11,15 +11,17 @@ use app_ui::access::AccessModel;
 use app_ui::account::{self as account_view, AccountModel, AccountOp, AccountView, UsageView};
 use app_ui::keys::{self, Held, Pressed};
 use app_ui::link;
+use app_ui::memory::MemoryModel;
 use app_ui::onboarding::{self, AiForm, OnboardingModel, Preset, Role};
 use app_ui::settings::{self, Op, SettingsModel, ThemeView};
+use app_ui::spending::SpendingModel;
 use ipc_local::{Event, Request, Response};
 use serde_json::json;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
-    AccessGroup, AccessLog, AccessRow, AccountState, AppWindow, Device, OnboardingState,
-    SettingsState, UsageBarData, UsageRowData, UsageTotal,
+    AccessGroup, AccessLog, AccessRow, AccountState, AgentRow, AppWindow, Device, MemoryRow,
+    OnboardingState, SettingsState, SpendingLine, UsageBarData, UsageRowData, UsageTotal,
 };
 
 /// settings are re-read this often while the screen is open
@@ -35,6 +37,7 @@ const LINKING_REFRESH: Duration = Duration::from_secs(2);
 /// and this often otherwise while Settings or the wizard is open (it asks the server)
 const ACCOUNT_REFRESH: Duration = Duration::from_secs(30);
 const ACCESS_REFRESH: Duration = Duration::from_secs(10);
+const SPENDING_REFRESH: Duration = Duration::from_secs(30);
 
 pub struct SetupGlue {
     settings: RefCell<SettingsModel>,
@@ -63,8 +66,15 @@ pub struct SetupGlue {
     usage_fetch: Cell<Option<Instant>>,
     usage_shown: RefCell<Option<UsageView>>,
     access: RefCell<AccessModel>,
+    memory: RefCell<MemoryModel>,
+    memory_shown: RefCell<Option<(app_ui::i18n::Lang, Vec<app_ui::memory::Fact>)>>,
+    memory_fetch: Cell<Option<Instant>>,
+    spending: RefCell<SpendingModel>,
+    spending_shown: RefCell<Option<app_ui::spending::Shown>>,
+    spending_fetch: Cell<Option<Instant>>,
     access_shown: RefCell<Option<(app_ui::i18n::Lang, Vec<app_ui::access::Group>)>>,
     access_fetch: Cell<Option<Instant>>,
+    agents_shown: RefCell<Option<Vec<settings::Agent>>>,
 }
 
 fn preset(i: i32) -> Preset {
@@ -117,13 +127,23 @@ impl SetupGlue {
             usage_fetch: Cell::new(None),
             usage_shown: RefCell::new(None),
             access: RefCell::default(),
+            memory: RefCell::default(),
+            memory_shown: RefCell::new(None),
+            memory_fetch: Cell::new(None),
+            spending: RefCell::default(),
+            spending_shown: RefCell::new(None),
+            spending_fetch: Cell::new(None),
             access_shown: RefCell::new(None),
             access_fetch: Cell::new(None),
+            agents_shown: RefCell::new(None),
         });
         glue.wire_settings(window);
         glue.wire_onboarding(window);
         glue.wire_account(window);
         glue.wire_access(window);
+        glue.wire_memory(window);
+        glue.wire_spending(window);
+        glue.wire_agents(window);
         glue
     }
 
@@ -416,6 +436,201 @@ impl SetupGlue {
         st.on_access_reset(move || g.send(Op::Access, Request::AccessReset));
     }
 
+    fn wire_memory(self: &Rc<Self>, window: &AppWindow) {
+        let st = window.global::<SettingsState>();
+        let owner = |name, about, remember| Request::OwnerSet {
+            name,
+            about,
+            remember,
+        };
+        let g = self.clone();
+        st.on_owner_name_save(move |t| g.send(Op::Memory, owner(Some(t.into()), None, None)));
+        let g = self.clone();
+        st.on_owner_about_save(move |t| g.send(Op::Memory, owner(None, Some(t.into()), None)));
+        let g = self.clone();
+        st.on_set_memory_learn(move |on| g.send(Op::Memory, owner(None, None, Some(on))));
+        let g = self.clone();
+        st.on_memory_add(move |t| g.send(Op::Memory, Request::MemoryAdd { text: t.into() }));
+        let g = self.clone();
+        st.on_memory_edit(move |id, text| {
+            g.send(
+                Op::Memory,
+                Request::MemoryEdit {
+                    id: id.into(),
+                    text: text.into(),
+                },
+            )
+        });
+        let g = self.clone();
+        st.on_memory_remove(move |id| g.send(Op::Memory, Request::MemoryRemove { id: id.into() }));
+        let g = self.clone();
+        st.on_memory_clear(move || g.send(Op::Memory, Request::MemoryClear));
+        let g = self.clone();
+        st.on_memory_search(move |q| g.memory.borrow_mut().query = q.into());
+    }
+
+    fn wire_spending(self: &Rc<Self>, window: &AppWindow) {
+        let st = window.global::<SettingsState>();
+        let g = self.clone();
+        st.on_spending_pick(move |i| g.spending.borrow_mut().period = i.max(0) as usize);
+    }
+
+    fn render_spending(&self, w: &AppWindow) {
+        let st = w.global::<SettingsState>();
+        let m = self.spending.borrow();
+        st.set_spending_error(m.error.as_str().into());
+        st.set_spending_period(m.period as i32);
+        let next = m.shown();
+        st.set_spending_loaded(next.is_some());
+        if *self.spending_shown.borrow() == next {
+            return;
+        }
+        if let Some(s) = &next {
+            let lines = |l: &[app_ui::spending::Line]| {
+                let l: Vec<SpendingLine> = l
+                    .iter()
+                    .map(|l| SpendingLine {
+                        label: l.label.as_str().into(),
+                        value: l.value.as_str().into(),
+                        part: l.part,
+                    })
+                    .collect();
+                ModelRc::new(VecModel::from(l))
+            };
+            let totals: Vec<SharedString> = s.totals.iter().map(SharedString::from).collect();
+            st.set_spending_totals(ModelRc::new(VecModel::from(totals)));
+            st.set_spending_summary(s.summary.as_str().into());
+            st.set_spending_unpriced(s.unpriced as i32);
+            st.set_spending_purposes(lines(&s.purposes));
+            st.set_spending_goals(lines(&s.goals));
+        }
+        *self.spending_shown.borrow_mut() = next;
+    }
+
+    fn render_memory(&self, w: &AppWindow) {
+        let st = w.global::<SettingsState>();
+        let m = self.memory.borrow();
+        st.set_memory_loaded(m.loaded());
+        st.set_memory_error(m.error.as_str().into());
+        st.set_memory_total(m.total() as i32);
+        st.set_memory_learn(m.remember());
+        // an unchanged text must not disturb what is being typed
+        if st.get_owner_name().as_str() != m.name() {
+            st.set_owner_name(m.name().into());
+        }
+        if st.get_owner_about().as_str() != m.about() {
+            st.set_owner_about(m.about().into());
+        }
+        let next = (
+            app_ui::i18n::current(),
+            m.facts(chrono::Utc::now().timestamp_millis()),
+        );
+        if self.memory_shown.borrow().as_ref() == Some(&next) {
+            return;
+        }
+        let rows: Vec<MemoryRow> = next
+            .1
+            .iter()
+            .map(|f| MemoryRow {
+                id: f.id.as_str().into(),
+                text: f.text.as_str().into(),
+                from: f.from.as_str().into(),
+                chat: f.chat.as_str().into(),
+            })
+            .collect();
+        st.set_memory_facts(ModelRc::new(VecModel::from(rows)));
+        *self.memory_shown.borrow_mut() = Some(next);
+    }
+
+    fn wire_agents(self: &Rc<Self>, window: &AppWindow) {
+        let st = window.global::<SettingsState>();
+        let g = self.clone();
+        st.on_set_agents_listen(move |on| {
+            let patch = g.settings.borrow().listen_for_names(on);
+            g.set(patch);
+        });
+        let g = self.clone();
+        st.on_agents_start(move |name| {
+            if let Some(problem) = settings::agent_problem(&name, "") {
+                return problem.into();
+            }
+            let id = format!("a{}", chrono::Utc::now().timestamp_millis());
+            let patch = g.settings.borrow().first_agent(&id, &name);
+            g.set(patch);
+            SharedString::default()
+        });
+        let g = self.clone();
+        st.on_agent_save(move |id, name, heard, character| {
+            if let Some(problem) = settings::agent_problem(&name, &heard) {
+                return problem.into();
+            }
+            let id = if id.is_empty() {
+                format!("a{}", chrono::Utc::now().timestamp_millis())
+            } else {
+                id.to_string()
+            };
+            let patch = g
+                .settings
+                .borrow()
+                .save_agent(&id, &name, &heard, &character);
+            g.set(patch);
+            SharedString::default()
+        });
+        let g = self.clone();
+        st.on_agent_remove(move |id| {
+            let patch = g.settings.borrow().remove_agent(&id);
+            g.set(patch);
+        });
+        let g = self.clone();
+        st.on_set_reflex_mode(move |m| {
+            let mode = ["off", "shadow", "on"][m.clamp(0, 2) as usize];
+            g.set(json!({"reflex": {"mode": mode}}));
+        });
+        let g = self.clone();
+        st.on_set_reflex_sure(move |s| {
+            // an f32 of 0.9 is 0.8999999 as an f64
+            let sure = (f64::from(s) * 100.0).round() / 100.0;
+            g.set(json!({"reflex": {"sure": sure}}));
+        });
+        let g = self.clone();
+        st.on_set_reflex_idle(move |m| g.set(json!({"reflex": {"idle_min": m}})));
+    }
+
+    fn render_agents(&self, st: &SettingsState, s: &SettingsModel) {
+        st.set_agents_listen(s.flag(&["assistants", "listen"]));
+        st.set_agents_here(s.role() == "host");
+        st.set_agents_first_name(s.first_name().into());
+        let note = s.names_note();
+        st.set_agents_note(note.text.into());
+        st.set_agents_alert(note.alert);
+        st.set_agents_need_plugin(note.need_plugin);
+        // a new model drops what is being typed, so only when it differs
+        let agents = s.agents();
+        if self.agents_shown.borrow().as_ref() != Some(&agents) {
+            let rows: Vec<AgentRow> = agents
+                .iter()
+                .map(|a| AgentRow {
+                    id: a.id.as_str().into(),
+                    name: a.name.as_str().into(),
+                    heard: a.heard.as_str().into(),
+                    character: a.character.as_str().into(),
+                })
+                .collect();
+            st.set_agents(ModelRc::new(VecModel::from(rows)));
+            *self.agents_shown.borrow_mut() = Some(agents);
+        }
+        let reflex = s.reflex();
+        st.set_reflex_here(reflex.is_some());
+        if let Some(r) = reflex {
+            st.set_reflex_mode(r.mode);
+            st.set_reflex_sure(r.sure as f32);
+            st.set_reflex_idle(r.idle);
+            st.set_reflex_status(r.status.into());
+            st.set_reflex_counts(r.counts.into());
+            st.set_reflex_error(r.error.into());
+        }
+    }
+
     fn render_access(&self, w: &AppWindow) {
         let st = w.global::<SettingsState>();
         let m = self.access.borrow();
@@ -540,6 +755,11 @@ impl SetupGlue {
         self.onb.borrow_mut().apply_event(ev);
     }
 
+    /// the name the microphone waits for now
+    pub fn waits_for(&self) -> Option<String> {
+        self.settings.borrow().waits_for()
+    }
+
     /// answers in, properties out; `screen` is the one on show
     pub fn poll(self: &Rc<Self>, w: &AppWindow, screen: i32) {
         while let Ok((op, resp)) = self.rx.try_recv() {
@@ -549,6 +769,14 @@ impl SetupGlue {
                     // the AI plugin reads its key when the kernel starts: the banner
                     self.fetch();
                 }
+                continue;
+            }
+            if op == Op::Memory {
+                self.memory.borrow_mut().apply(&resp);
+                continue;
+            }
+            if op == Op::Spending {
+                self.spending.borrow_mut().apply(&resp);
                 continue;
             }
             if op == Op::AccessLog {
@@ -582,13 +810,14 @@ impl SetupGlue {
         let menu = w.global::<Device>().get_menu_open();
         let wizard = self.onb.borrow().open;
         // a new shortcut shows how it went right away
-        let every = if wizard || (screen == 5 && w.get_settings_group() == 4) {
+        let every = if wizard || (screen == 5 && [4, 7, 8].contains(&w.get_settings_group())) {
             REFRESH_KEYS
         } else {
             REFRESH
         };
         let due = self.last_fetch.get().is_none_or(|t| t.elapsed() >= every);
-        if (screen == 5 || menu || wizard) && due {
+        // Home shows whether the microphone waits for a name
+        if (screen == 0 || screen == 5 || menu || wizard) && due {
             *self.theme.borrow_mut() = settings::read_theme(&self.theme_path);
             self.fetch();
         }
@@ -638,6 +867,32 @@ impl SetupGlue {
             self.render_access(w);
         } else {
             self.access_fetch.set(None);
+        }
+        if screen == 5 && w.get_settings_group() == 10 {
+            let due = self
+                .memory_fetch
+                .get()
+                .is_none_or(|t| t.elapsed() >= ACCESS_REFRESH);
+            if due {
+                self.memory_fetch.set(Some(Instant::now()));
+                self.send(Op::Memory, Request::MemoryGet);
+            }
+            self.render_memory(w);
+        } else {
+            self.memory_fetch.set(None);
+        }
+        if screen == 5 && w.get_settings_group() == 12 {
+            let due = self
+                .spending_fetch
+                .get()
+                .is_none_or(|t| t.elapsed() >= SPENDING_REFRESH);
+            if due {
+                self.spending_fetch.set(Some(Instant::now()));
+                self.send(Op::Spending, Request::SpendingGet);
+            }
+            self.render_spending(w);
+        } else {
+            self.spending_fetch.set(None);
         }
         self.render(w);
         self.render_account(w);
@@ -691,6 +946,7 @@ impl SetupGlue {
         st.set_role(s.role().into());
         st.set_restart_banner(s.restart_banner());
         self.render_voice(&st, &s);
+        self.render_agents(&st, &s);
         st.set_stt_provider(s.text(&["voice", "stt_provider"]).into());
         st.set_tts_provider(s.text(&["voice", "tts_provider"]).into());
         st.set_tts_server(s.text(&["voice", "tts_server"]).into());

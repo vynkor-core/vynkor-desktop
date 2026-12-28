@@ -23,6 +23,8 @@ pub trait Agent: Send + Sync {
         self.turn(text).await
     }
     async fn resume(&self, goal_id: &str, approve: bool) -> AgentReply;
+    /// the person has started to talk: get ready, without making anyone wait
+    fn prepare(&self) {}
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +47,12 @@ pub enum VoiceCmd {
     /// the key was tapped, not held: the capture ends by itself after a pause, and once
     /// the answer is out the loop listens again
     HandsFree,
+    /// the person called an assistant by name: go on with the microphone that heard it.
+    /// `before` is what was said after the name so far. Ignored when something is going on
+    Wake {
+        mic: CaptureHandle,
+        before: Vec<f32>,
+    },
     /// a typed turn (ctl); `speak` also reads the answer out
     Say {
         text: String,
@@ -112,6 +120,8 @@ const UNHEARD_EVERY: Duration = Duration::from_secs(60);
 const PLAYBACK_POLL: Duration = Duration::from_millis(50);
 /// how long a capture nobody holds a key for waits for the first word
 const NO_SPEECH: Duration = Duration::from_secs(8);
+/// ends a phrase after a name when taps do not end by themselves
+const WAKE_PAUSE: Duration = Duration::from_millis(1200);
 /// no capture is longer than this
 const MAX_CAPTURE: Duration = Duration::from_secs(60);
 /// the sound of listening, and the end of the answer when it listens again, are in the
@@ -186,6 +196,8 @@ struct Capture {
     tapped: bool,
     /// the loop started it after an answer: silence is a fine reply
     follow_up: bool,
+    /// the endpoint does not listen up to this sample, see [`ECHO`]
+    deaf_until: usize,
 }
 
 impl Capture {
@@ -196,12 +208,16 @@ impl Capture {
             end: None,
             tapped: false,
             follow_up: false,
+            deaf_until: ECHO,
         }
     }
 
     /// more audio; true: the phrase is over, or nobody said anything
     fn hear(&mut self, chunk: Vec<f32>) -> bool {
-        let from = ECHO.saturating_sub(self.samples.len()).min(chunk.len());
+        let from = self
+            .deaf_until
+            .saturating_sub(self.samples.len())
+            .min(chunk.len());
         let done = self.end.as_mut().is_some_and(|e| {
             e.feed(&chunk[from..]);
             match e.heard() {
@@ -326,6 +342,7 @@ impl State {
                 }
             }
             VoiceCmd::HandsFree => self.hands_free(),
+            VoiceCmd::Wake { mic, before } => self.woken(mic, before),
             VoiceCmd::Say { text, speak, reply } => {
                 if self.busy() {
                     let _ = reply.send(AgentReply::Failed(
@@ -406,7 +423,39 @@ impl State {
         }
     }
 
+    fn woken(&mut self, mic: CaptureHandle, before: Vec<f32>) {
+        let resting = matches!(
+            self.current(),
+            VoicePhase::Idle | VoicePhase::AwaitingConfirmation
+        );
+        if self.busy() || !resting {
+            return;
+        }
+        // nobody holds a key, so it has to end by itself whatever the settings say
+        let cfg = &self.deps.cfg;
+        let mut end = Endpoint::new(
+            STT_RATE,
+            cfg.auto_stop.unwrap_or(WAKE_PAUSE),
+            cfg.vad_min_speech,
+        );
+        // the sound of listening comes after this, and must not pass for a word
+        end.feed(&before);
+        self.listen(Capture {
+            end: Some(end),
+            tapped: true,
+            follow_up: true,
+            deaf_until: before.len() + ECHO,
+            samples: before,
+            ..Capture::new(mic)
+        });
+    }
+
     fn listen(&mut self, cap: Capture) {
+        // the models load and the agent gets ready while the person talks
+        self.deps.agent.prepare();
+        let (stt, tts) = (self.deps.stt.clone(), self.deps.tts.clone());
+        tokio::task::spawn_blocking(move || stt.warm());
+        tokio::task::spawn_blocking(move || tts.warm());
         self.unload_at = None;
         self.listen_until = Some(Instant::now() + MAX_CAPTURE);
         self.capture = Some(cap);

@@ -61,7 +61,7 @@ pub struct Account {
     open: Opener,
 }
 
-fn open_in_browser(url: &str) {
+pub(crate) fn open_in_browser(url: &str) {
     let opener = if cfg!(target_os = "macos") {
         "/usr/bin/open"
     } else {

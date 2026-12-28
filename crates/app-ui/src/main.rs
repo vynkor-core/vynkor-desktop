@@ -22,6 +22,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 mod blocks_glue;
 mod glue;
+mod plugin_form_glue;
 mod store_glue;
 
 use app_ui::ui::*;
@@ -266,6 +267,9 @@ fn main() -> anyhow::Result<()> {
                     dev.borrow_mut().apply_event(ev);
                     setup_glue.apply_event(ev);
                     blocks_glue.apply_event(ev);
+                    if let Event::Remembered { facts } = ev {
+                        snack.borrow_mut().remembered(facts, Instant::now());
+                    }
                     if snack.borrow_mut().on_event(ev, Instant::now()) {
                         sound::play(Cue::Done);
                         show_look_changes(&w);
@@ -355,17 +359,7 @@ fn main() -> anyhow::Result<()> {
                     _ => {}
                 }
             }
-            if !visible {
-                return;
-            }
-            let t = started.elapsed().as_secs_f32();
-            let c = m.circle(t);
-            w.set_circle_radius(c.radius);
-            w.set_circle_wave(c.wave);
-            w.set_status(m.status_text().into());
-            w.set_last_reply(m.last_reply.as_str().into());
-            w.set_connected(m.connected);
-            w.global::<Device>().set_connected(m.connected);
+            // a hidden window sounds too: an agent called by name starts to listen with it hidden
             let listening = m.connected && m.listening;
             if listening != w.get_listening() {
                 sound::play(if listening {
@@ -375,6 +369,17 @@ fn main() -> anyhow::Result<()> {
                 });
             }
             w.set_listening(listening);
+            if !visible {
+                return;
+            }
+            let t = started.elapsed().as_secs_f32();
+            let c = m.circle(t);
+            w.set_circle_radius(c.radius);
+            w.set_circle_wave(c.wave);
+            w.set_status(m.status_text(setup_glue.waits_for().as_deref()).into());
+            w.set_last_reply(m.last_reply.as_str().into());
+            w.set_connected(m.connected);
+            w.global::<Device>().set_connected(m.connected);
             w.set_speaking(m.connected && m.voice == "speaking");
             show_home(&w, &m, c, t);
             {
@@ -434,6 +439,7 @@ fn show_snack(w: &AppWindow, s: &Snackbar) {
                 w.set_snack_text(c.text.as_str().into());
             }
             w.set_snack_undo(c.undo.is_some());
+            w.set_snack_memory(c.memory);
             w.set_snack_shown(true);
         }
         None => w.set_snack_shown(false),
@@ -445,6 +451,14 @@ fn wire_look_changes(window: &AppWindow, snack: &Rc<RefCell<Snackbar>>) {
     window.on_snack_act({
         let (snack, weak) = (snack.clone(), window.as_weak());
         move || {
+            if snack.borrow().current().is_some_and(|c| c.memory) {
+                snack.borrow_mut().dismiss();
+                if let Some(w) = weak.upgrade() {
+                    w.set_settings_group(10);
+                    w.set_screen(5);
+                }
+                return;
+            }
             let files = theme::look_change::Files::config();
             match snack.borrow_mut().undo(&files, Instant::now()) {
                 Ok(()) => sound::play(Cue::Done),
@@ -743,6 +757,7 @@ struct PluginsGlue {
     rx: mpsc::Receiver<PluginsMsg>,
     /// the plugin whose logs are open
     logs_for: Rc<RefCell<Option<(String, String)>>>,
+    form: plugin_form_glue::FormGlue,
     detail_request: Rc<std::cell::Cell<u64>>,
     /// the tab and the search words the list was drawn for
     filter: RefCell<(i32, String)>,
@@ -766,6 +781,7 @@ impl PluginsGlue {
     fn new(window: &AppWindow, handle: tokio::runtime::Handle, socket: PathBuf) -> PluginsGlue {
         let (tx, rx) = mpsc::channel();
         let g = PluginsGlue {
+            form: plugin_form_glue::FormGlue::new(window, handle.clone(), socket.clone()),
             model: Rc::new(RefCell::new(plugins::PluginsModel::new(false))),
             handle,
             socket,
@@ -934,6 +950,11 @@ impl PluginsGlue {
                     w.set_plugin_logs_text(text.into());
                 }
             }
+        }
+        let shown = self.logs_for.borrow().clone();
+        if self.form.poll(w, shown.as_ref()) {
+            // the plugin starts again with the new settings
+            request_list(&self.handle, &self.socket, &self.tx, plugins::LOCAL);
         }
         let filter = (w.get_plugin_filter(), w.get_plugin_query().to_string());
         if *self.filter.borrow() != filter {

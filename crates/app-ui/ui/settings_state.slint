@@ -35,7 +35,88 @@ export struct AccessLog {
     bad: bool,
 }
 
+// an agent the person made
+export struct AgentRow {
+    id: string,
+    name: string,
+    // other ways the name sounds, comma separated
+    heard: string,
+    character: string,
+}
+
+// one thing the assistant remembers
+export struct MemoryRow {
+    id: string,
+    text: string,
+    from: string,
+    // the conversation it was picked up in, or empty
+    chat: string,
+}
+
+// a line of the spending page; `part` of the largest one, 0–1
+export struct SpendingLine {
+    label: string,
+    value: string,
+    part: float,
+}
+
 export global SettingsState {
+    // what the models cost: today, seven days, thirty
+    in property <bool> spending-loaded;
+    in property <string> spending-error;
+    in property <[string]> spending-totals;
+    in property <int> spending-period;
+    in property <string> spending-summary;
+    in property <int> spending-unpriced;
+    in property <[SpendingLine]> spending-purposes;
+    in property <[SpendingLine]> spending-goals;
+    callback spending-pick(int);
+    // what the person says about themselves, and what the assistant remembers
+    in property <bool> memory-loaded;
+    in property <string> memory-error;
+    in property <string> owner-name;
+    in property <string> owner-about;
+    in property <bool> memory-learn;
+    in property <int> memory-total;
+    in property <[MemoryRow]> memory-facts;
+    callback owner-name-save(string);
+    callback owner-about-save(string);
+    callback set-memory-learn(bool);
+    callback memory-add(string);
+    callback memory-edit(string, string);
+    callback memory-remove(string);
+    callback memory-clear();
+    callback memory-search(string);
+    // the agents, and whether the microphone waits for their names
+    in property <bool> agents-listen;
+    in property <[AgentRow]> agents;
+    in property <string> agents-note;
+    in property <bool> agents-alert;
+    // the speech plugin is missing or too old
+    in property <bool> agents-need-plugin;
+    callback set-agents-listen(bool);
+    // this computer runs the assistant, so it can be called by name
+    in property <bool> agents-here;
+    // offered to somebody who has no agent yet
+    in property <string> agents-first-name: "Jarvis";
+    // the first agent and the microphone in one step; what is wrong, or empty
+    callback agents-start(string) -> string;
+    // an empty id: a new one
+    // what is wrong with it, or empty when it went to be saved
+    callback agent-save(string, string, string, string) -> string;
+    callback agent-remove(string);
+    // Reflex, the small model for short commands; only when its plugin is installed
+    in property <bool> reflex-here;
+    // 0 off, 1 only watches, 2 on
+    in property <int> reflex-mode;
+    in property <float> reflex-sure: 0.95;
+    in property <int> reflex-idle: 10;
+    in property <string> reflex-status;
+    in property <string> reflex-counts;
+    in property <string> reflex-error;
+    callback set-reflex-mode(int);
+    callback set-reflex-sure(float);
+    callback set-reflex-idle(int);
     // what the assistant may do, by plugin; not `here`: it runs on another computer
     in property <bool> access-here: true;
     in property <bool> access-loaded;

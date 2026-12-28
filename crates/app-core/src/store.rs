@@ -58,6 +58,8 @@ pub enum Installed {
         kept_dropin: bool,
         /// plugins it needs that are not installed
         missing: Vec<String>,
+        /// plugins it can do without, but does more with, that are not installed
+        helpful: Vec<String>,
     },
     /// this version is installed already and has its drop-in; nothing to do
     Current { slug: String, version: String },
@@ -235,16 +237,20 @@ impl Store {
             },
         )
         .map_err(|e| e.to_string())?;
-        let requires = read_requires(&done.binary_path);
-        let missing = requires
-            .into_iter()
-            .filter(|r| !self.is_installed(r))
-            .collect();
+        let absent = |key| -> Vec<String> {
+            manifest_list(&done.binary_path, key)
+                .into_iter()
+                // `tts@1` is an interface: several plugins can provide it
+                .filter(|r| !r.contains('@') && !self.is_installed(r))
+                .collect()
+        };
+        let (missing, helpful) = (absent("requires"), absent("uses"));
         Ok(Installed::Done {
             slug: done.slug,
             version: done.version,
             kept_dropin: !matches!(written, DropinWrite::Written(_)),
             missing,
+            helpful,
         })
     }
 
@@ -278,8 +284,9 @@ impl Store {
     }
 }
 
-/// `requires` of the installed manifest next to the binary
-fn read_requires(binary: &Path) -> Vec<String> {
+/// a list of plugin ids (`requires`, `uses`) in the installed manifest next to
+/// the binary
+fn manifest_list(binary: &Path, key: &str) -> Vec<String> {
     let Some(dir) = binary.parent() else {
         return Vec::new();
     };
@@ -287,7 +294,7 @@ fn read_requires(binary: &Path) -> Vec<String> {
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .and_then(|v| {
-            v.get("requires")?.as_array().map(|a| {
+            v.get(key)?.as_array().map(|a| {
                 a.iter()
                     .filter_map(|s| s.as_str().map(String::from))
                     .collect()

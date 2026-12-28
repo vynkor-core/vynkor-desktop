@@ -41,7 +41,7 @@ Architecture: $arch
 Maintainer: vynkor-core <vynkor-core@users.noreply.github.com>
 Homepage: https://github.com/vynkor-core/vynkor-desktop
 Depends: $depends
-Recommends: pkexec | policykit-1
+Recommends: pkexec | policykit-1, pulseaudio-utils | pipewire-bin
 Description: Vynkor desktop app
  Voice assistant and plugin kernel in one app: runs the Vynkor kernel with
  its plugins (host) or connects to another host (client). Chat, voice,
