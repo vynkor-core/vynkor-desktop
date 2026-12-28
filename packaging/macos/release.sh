@@ -65,7 +65,7 @@ fi
 
 cp "$here/install.sh" "$work/$name/install.sh"
 cat > "$work/$name/README.txt" <<EOF
-Vynkor $version for macOS 13 and newer
+Vynkor $version for macOS 14.2 and newer
 
 Install: open Terminal, type "bash " with a space, drag install.sh from this
 folder into the window and press Return. It picks the right build for this Mac,

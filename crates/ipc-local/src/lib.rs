@@ -323,6 +323,9 @@ pub enum Request {
     },
     /// install the base plugins a host needs that are missing
     StoreBase,
+    /// install the Reflex plugin if it is not there and let it download its model;
+    /// `Settings` tells how far it is
+    ReflexFetch,
     /// the Vynkor account: signed in or not, the code while linking, the
     /// balance; never the token
     AccountGet,

@@ -68,7 +68,7 @@ if [[ -e "$out/Vynkor.app" || -L "$out/Vynkor.app" ]] || compgen -G "$out/Vynkor
 fi
 
 export CARGO_TARGET_DIR="$root/target/macos-local"
-export MACOSX_DEPLOYMENT_TARGET=13.0
+export MACOSX_DEPLOYMENT_TARGET=14.2
 cd "$root"
 host=$(rustc -vV | sed -n 's/^host: //p')
 if "$native"; then

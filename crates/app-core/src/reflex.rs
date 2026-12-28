@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use crate::ai_setup::{env_get, env_set, load_def, write_atomic};
 use crate::config::LoadedConfig;
 
-const PLUGIN: &str = "reflex";
+pub const PLUGIN: &str = "reflex";
 const MODE: &str = "AGENT_PLUGIN_REFLEX";
 const SURE: &str = "REFLEX_PLUGIN_SURE";
 const IDLE: &str = "REFLEX_PLUGIN_IDLE_MIN";

@@ -62,6 +62,9 @@ struct Args {
     /// nobody to call by name yet
     #[arg(long)]
     no_agents: bool,
+    /// Reflex: missing, fetching, ready, unsupported
+    #[arg(long, default_value = "ready")]
+    reflex: String,
     /// devices: the kernel can be reached from the local network
     #[arg(long)]
     lan: bool,
@@ -1262,6 +1265,11 @@ fn main() -> Result<()> {
     sample_memory(&w);
     sample_spending(&w);
     w.global::<SettingsState>().set_agents_here(true);
+    let st = w.global::<SettingsState>();
+    st.set_reflex_files(a.reflex.as_str().into());
+    st.set_reflex_percent(42);
+    st.set_reflex_done(235);
+    st.set_reflex_total(559);
     if a.no_agents {
         let st = w.global::<SettingsState>();
         st.set_agents(list(vec![]));
@@ -1738,10 +1746,10 @@ fn agents_are_made(
     }]));
     window.set_screen(0);
     click(870., 20.);
-    click(200., 160.);
+    click(368., 570.); // By name
     said("listen", "true");
     st.set_agents_listen(true);
-    click(200., 160.);
+    click(246., 570.); // On press
     said("listen", "false");
 
     window.set_screen(5);

@@ -8,5 +8,7 @@
     <string>Vynkor</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Vynkor listens while you talk to it.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Vynkor takes the sound of the speakers out of what the microphone hears. It is not recorded.</string>
 </dict>
 </plist>

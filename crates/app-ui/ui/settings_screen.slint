@@ -655,7 +655,7 @@ export component SettingsScreen inherits Rectangle {
     // 0 General, 1 Appearance, 2 Home, 3 Voice, 4 Shortcuts, 5 Account (shown on top),
     // 6 Permissions, 7 Agents, 8 Reflex, 10 About me and memory, 12 Spending
     in-out property <int> group: 0;
-    // the window, then the assistant; `reflex` is there only with its plugin
+    // the window, then the assistant; `reflex` is there only where the assistant runs
     property <[PageItem]> app-pages: [
         { id: 0, label: @tr("General"), icon: @image-url("icons/tune.svg") },
         { id: 1, label: @tr("Appearance"), icon: @image-url("icons/palette.svg") },
@@ -1308,7 +1308,35 @@ export component SettingsScreen inherits Rectangle {
                     }
 
                     // ---- Reflex
-                    if root.group == 8 && SettingsState.reflex-here: Card {
+                    if root.group == 8 && SettingsState.reflex-here && SettingsState.reflex-files != "ready": Card {
+                        title: @tr("Reflex");
+                        Hint { text: @tr("A small model on this computer that carries out short commands at once, without the big one: volume, brightness, Wi-Fi."); }
+                        Hint { text: @tr("It works without the internet and costs nothing. It is still learning: some commands it leaves to the big model. After the download it stays off until you turn it on."); }
+                        if SettingsState.reflex-files == "unsupported": ErrorText { text: @tr("There is no Reflex for this kind of computer yet."); }
+                        if SettingsState.reflex-files == "missing": HorizontalLayout {
+                            alignment: start;
+                            Btn {
+                                text: @tr("Download, 560 MB");
+                                filled: true;
+                                clicked => { SettingsState.reflex-fetch(); }
+                            }
+                        }
+                        if SettingsState.reflex-files == "missing" && SettingsState.reflex-files-error != "": ErrorText { text: SettingsState.reflex-files-error; }
+                        if SettingsState.reflex-files == "fetching": Hint { text: SettingsState.reflex-total == 0 ? @tr("Installing…") : @tr("Downloaded {} of {} MB. You can go on using Vynkor: a lost connection does not start it over.", SettingsState.reflex-done, SettingsState.reflex-total); }
+                        if SettingsState.reflex-files == "fetching": Rectangle {
+                            height: 6px;
+                            border-radius: 3px;
+                            background: Theme.surface-container-highest;
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * SettingsState.reflex-percent / 100;
+                                border-radius: 3px;
+                                background: Theme.primary;
+                                animate width { duration: Look.anim; }
+                            }
+                        }
+                    }
+                    if root.group == 8 && SettingsState.reflex-here && SettingsState.reflex-files == "ready": Card {
                         title: @tr("Reflex");
                         Hint { text: @tr("A small model on this computer that carries out short commands at once, without the big one: volume, brightness, Wi-Fi."); }
                         Option {
@@ -1333,13 +1361,13 @@ export component SettingsScreen inherits Rectangle {
                             clicked => { if (!self.selected) { SettingsState.set-reflex-mode(2); } }
                         }
                     }
-                    if root.group == 8 && SettingsState.reflex-here: Card {
+                    if root.group == 8 && SettingsState.reflex-here && SettingsState.reflex-files == "ready": Card {
                         title: @tr("How it is doing");
                         Hint { text: SettingsState.reflex-status; }
                         if SettingsState.reflex-counts != "": Hint { text: SettingsState.reflex-counts; }
                         if SettingsState.reflex-error != "": ErrorText { text: SettingsState.reflex-error; }
                     }
-                    if root.group == 8 && SettingsState.reflex-here: Card {
+                    if root.group == 8 && SettingsState.reflex-here && SettingsState.reflex-files == "ready": Card {
                         title: @tr("Details");
                         SettingRow {
                             label: @tr("How sure it must be");

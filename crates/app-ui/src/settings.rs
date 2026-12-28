@@ -49,6 +49,8 @@ pub enum Op {
     Memory,
     /// what the models cost
     Spending,
+    /// Reflex: get the plugin and its model
+    ReflexFetch,
     /// the Account card (its answers go to the account model only)
     Account(crate::account::AccountOp),
 }
@@ -68,6 +70,18 @@ pub struct NamesNote {
     pub alert: bool,
     /// the Store has what is missing
     pub need_plugin: bool,
+}
+
+/// what of Reflex is on this computer
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ReflexFiles {
+    /// `missing`, `fetching`, `ready` or `unsupported`
+    pub state: String,
+    pub percent: i32,
+    /// megabytes
+    pub done: i32,
+    pub total: i32,
+    pub error: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -91,6 +105,8 @@ pub struct SettingsModel {
     voice: String,
     /// the last `Update` reply
     update: Value,
+    /// the plugin is being installed, so nothing else tells about it yet
+    reflex_asked: bool,
     pub error: String,
 }
 
@@ -110,7 +126,16 @@ impl SettingsModel {
                 self.error.clear();
             }
             (Op::SettingsSet, Response::Ok { .. }) => self.error.clear(),
-            (_, Response::Error { message }) => self.error.clone_from(message),
+            (Op::ReflexFetch, Response::Ok { .. }) => {
+                self.reflex_asked = false;
+                self.error.clear();
+            }
+            (op, Response::Error { message }) => {
+                if *op == Op::ReflexFetch {
+                    self.reflex_asked = false;
+                }
+                self.error.clone_from(message);
+            }
             _ => {}
         }
     }
@@ -360,6 +385,37 @@ impl SettingsModel {
             },
             error: live["last_error"].as_str().unwrap_or_default().to_string(),
         })
+    }
+
+    pub fn reflex_fetch(&mut self) -> Request {
+        self.reflex_asked = true;
+        self.error.clear();
+        Request::ReflexFetch
+    }
+
+    /// the page of Reflex is there without the plugin too: that is where one gets it
+    pub fn reflex_files(&self) -> ReflexFiles {
+        let live = self.value(&["reflex", "live"]);
+        let files = live.and_then(|l| l.get("files"));
+        let state = files.and_then(|f| f["state"].as_str());
+        let state = match (state, self.reflex()) {
+            (Some("missing"), _) | (None, None) if self.reflex_asked => "fetching",
+            (Some(s), _) => s,
+            (None, None) => "missing",
+            // it is starting, or a build of one's own
+            (None, Some(_)) => "ready",
+        };
+        let count = |k: &str| files.and_then(|f| f[k].as_u64()).unwrap_or(0);
+        ReflexFiles {
+            state: state.into(),
+            percent: (count("done") * 100 / count("total").max(1)).min(100) as i32,
+            done: (count("done") / 1_000_000) as i32,
+            total: (count("total") / 1_000_000) as i32,
+            error: files
+                .and_then(|f| f["error"].as_str())
+                .unwrap_or_default()
+                .into(),
+        }
     }
 
     pub fn set_request(patch: Value) -> Request {
@@ -631,6 +687,34 @@ mod tests {
         let on = on.unwrap();
         assert_eq!((on.mode, on.idle), (1, 0));
         assert!(on.counts.contains('5') && on.error.is_empty());
+    }
+
+    #[test]
+    fn reflex_says_how_far_its_download_is() {
+        let mut m = SettingsModel::default();
+        let show = |m: &mut SettingsModel, reflex: Value| {
+            let data = json!({ "reflex": reflex });
+            m.apply_response(&Op::SettingsGet, &Response::Settings { data });
+            m.reflex_files()
+        };
+        assert_eq!(show(&mut m, Value::Null).state, "missing");
+        assert_eq!(m.reflex_fetch(), Request::ReflexFetch);
+        assert_eq!(show(&mut m, Value::Null).state, "fetching", "installing");
+        let message = "no net".to_string();
+        m.apply_response(&Op::ReflexFetch, &Response::Error { message });
+        assert_eq!(show(&mut m, Value::Null).state, "missing");
+        let live =
+            |files: Value| json!({"mode": "off", "live": {"model": "unloaded", "files": files}});
+        let half = live(
+            json!({"state": "fetching", "done": 50_000_000, "total": 200_000_000, "error": null}),
+        );
+        let half = show(&mut m, half);
+        assert_eq!((half.state.as_str(), half.percent), ("fetching", 25));
+        assert_eq!((half.done, half.total), (50, 200));
+        let broken = live(json!({"state": "missing", "done": 5, "total": 200, "error": "x"}));
+        assert_eq!(show(&mut m, broken).error, "x");
+        // the plugin is there and silent: nothing to download is known
+        assert_eq!(show(&mut m, json!({"mode": "off"})).state, "ready");
     }
 
     #[test]

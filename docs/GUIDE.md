@@ -220,7 +220,7 @@ And the assistant:
 - **About me and memory**: your name, what the agent should know, and what it remembers
 - **Permissions**: what the assistant may do, see below
 - **Spending**: what the models cost
-- **Reflex**: the small model for short commands; only with its plugin installed
+- **Reflex**: the small model for short commands. It is off; the page downloads it (560 MB) and turns it on
 
 The settings of a plugin are on its own page in Plugins.
 
@@ -263,9 +263,9 @@ assistant can change permissions.
 
 ### Agents
 
-The first one takes one step: Settings → Agents (or **Call by name** on Home, or Settings →
-Voice), a name, **Turn on**. The button on Home then turns the microphone off and on, and the
-line under the greeting says which name it waits for.
+The first one takes one step: Settings → Agents (or **By name** under the circle on Home, or Settings →
+Voice), a name, **Turn on**. The switch under the circle on Home then says when the
+assistant listens: **On press** or **By name**. The line under the greeting says which name it waits for.
 
 An agent has a name, a character in your own words and a conversation of its own; what it may
 do is the same for all. With **Answer to a name** on, say the name, hear a short sound and talk;

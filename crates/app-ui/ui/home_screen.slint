@@ -297,54 +297,157 @@ component ArrangeButton inherits IconBtn {
     clicked => { HomeGrid.start(); }
 }
 
-// calling by name, on or off: also shows that the microphone is on
-component NameButton inherits Rectangle {
-    in property <bool> short;
-    callback set-up();
-    property <bool> on: SettingsState.agents-listen;
-    property <bool> trouble: root.on && SettingsState.agents-alert;
-    property <string> says: root.on ? @tr("Answers to its name") : @tr("Call by name");
-    function press() {
-        if (SettingsState.agents.length == 0 || root.trouble) {
-            root.set-up();
-        } else {
-            SettingsState.set-agents-listen(!root.on);
+component ModeSegment inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> small;
+    in property <bool> on;
+    in property <bool> trouble;
+    in property <bool> warm;
+    callback picked();
+    property <color> ink: root.trouble ? Theme.error : root.warm ? Theme.on-primary : root.on ? Theme.on-surface : Theme.on-surface-variant;
+    min-width: root.small ? 40px : inside.preferred-width;
+    height: root.small ? 36px : 40px;
+    accessible-role: radio-button;
+    accessible-label: root.text;
+    accessible-checked: root.on;
+    accessible-action-default => { root.picked(); }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.picked();
+                return accept;
+            }
+            return reject;
         }
     }
-    accessible-role: button;
-    accessible-label: root.says;
-    accessible-checkable: true;
-    accessible-checked: root.on;
-    accessible-action-default => { root.press(); }
-    height: 40px;
-    min-width: 40px;
-    border-radius: 20px;
-    background: root.on ? Theme.secondary-container : ta.has-hover ? Theme.surface-container-high : transparent;
-    border-width: root.on ? 0px : 1px;
-    border-color: Theme.outline-variant;
-    animate background { duration: Look.anim; }
-    HorizontalLayout {
-        padding-left: root.short ? 9px : 14px;
-        padding-right: root.short ? 9px : 16px;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: ta.has-hover && !root.on ? Theme.on-surface.with-alpha(0.06) : transparent;
+        border-width: keys.has-focus ? 2px : 0px;
+        border-color: root.warm ? Theme.on-primary : Theme.primary;
+        animate background { duration: Look.anim; }
+    }
+    inside := HorizontalLayout {
+        alignment: center;
+        padding-left: root.small ? 0 : 16px;
+        padding-right: root.small ? 0 : 18px;
         spacing: 8px;
         Image {
-            source: root.trouble ? @image-url("icons/warning.svg") : @image-url("icons/record_voice_over.svg");
-            width: 22px;
-            height: 22px;
+            source: root.icon;
+            width: 20px;
+            height: 20px;
             y: (parent.height - self.height) / 2;
-            colorize: root.trouble ? Theme.error : root.on ? Theme.on-secondary-container : Theme.on-surface-variant;
+            colorize: root.ink;
+            animate colorize { duration: Look.anim; }
         }
-        if !root.short: Text {
-            text: root.says;
+        if !root.small: Text {
+            text: root.text;
             font-size: Look.text-small + 1px;
             font-weight: 500;
-            color: root.on ? Theme.on-secondary-container : Theme.on-surface-variant;
+            color: root.ink;
             vertical-alignment: center;
+            animate color { duration: Look.anim; }
         }
     }
     ta := TouchArea {
-        clicked => { root.press(); }
+        clicked => { root.picked(); }
         mouse-cursor: pointer;
+    }
+}
+
+// when the microphone listens: while the circle is pressed, or all the time for a name.
+// The chip under the choice slides, and is filled while the microphone is open
+component ModeSwitch inherits Rectangle {
+    // a low place: icons one above the other
+    in property <bool> upright;
+    callback set-up();
+    property <bool> on: SettingsState.agents-listen;
+    property <bool> trouble: root.on && SettingsState.agents-alert;
+    property <length> pad: 4px;
+    property <length> cell-w: max(press.min-width, name.min-width);
+    property <length> cell-h: press.height;
+    width: root.upright ? root.cell-w + 2 * root.pad : 2 * root.cell-w + 2 * root.pad;
+    height: root.upright ? 2 * root.cell-h + 2 * root.pad : root.cell-h + 2 * root.pad;
+    border-radius: root.upright ? self.width / 2 : self.height / 2;
+    background: Theme.surface-container-high;
+    accessible-role: groupbox;
+    accessible-label: @tr("When the assistant listens");
+    Rectangle {
+        x: root.pad + (root.on && !root.upright ? root.cell-w : 0px);
+        y: root.pad + (root.on && root.upright ? root.cell-h : 0px);
+        width: root.cell-w;
+        height: root.cell-h;
+        border-radius: self.height / 2;
+        background: root.trouble ? Theme.error.with-alpha(0.14) : root.on ? Theme.primary : Theme.surface;
+        animate x, y { duration: Look.anim; easing: ease-out; }
+        animate background { duration: Look.anim; }
+    }
+    press := ModeSegment {
+        x: root.pad;
+        y: root.pad;
+        width: root.cell-w;
+        small: root.upright;
+        icon: @image-url("icons/touch_app.svg");
+        text: @tr("On press");
+        on: !root.on;
+        picked => { if (root.on) { SettingsState.set-agents-listen(false); } }
+    }
+    name := ModeSegment {
+        x: root.pad + (root.upright ? 0px : root.cell-w);
+        y: root.pad + (root.upright ? root.cell-h : 0px);
+        width: root.cell-w;
+        small: root.upright;
+        icon: root.trouble ? @image-url("icons/warning.svg") : @image-url("icons/record_voice_over.svg");
+        text: @tr("By name");
+        on: root.on;
+        warm: root.on && !root.trouble;
+        trouble: root.trouble;
+        picked => {
+            // nobody to call yet, or something is missing: the page that helps
+            if (SettingsState.agents.length == 0 || root.trouble) {
+                root.set-up();
+            } else if (!root.on) {
+                SettingsState.set-agents-listen(true);
+            }
+        }
+    }
+}
+
+// the voice button and, on the computer with the assistant, the switch of its mode
+component VoicePlace inherits Rectangle {
+    in property <string> orb-path;
+    in property <float> level;
+    in property <float> wave;
+    in property <bool> listening;
+    in property <bool> connected;
+    in property <bool> switchable;
+    callback talk(bool);
+    callback set-up();
+    property <bool> beside: root.height < 300px;
+    property <length> gap: 16px;
+    property <length> under: root.switchable && !root.beside ? 48px + root.gap : 0px;
+    property <length> side: root.switchable && root.beside ? 48px + root.gap : 0px;
+    // beside the circle there is room for the switch on both hands, so the circle stays in the middle
+    property <length> orb: max(0px, min(440px, root.width - 2 * root.side, root.height - root.under));
+    HomeOrb {
+        x: (root.width - self.width) / 2;
+        y: (root.height - root.under - self.height) / 2;
+        width: root.orb;
+        height: self.width;
+        orb-path: root.orb-path;
+        level: root.level;
+        wave: root.wave;
+        listening: root.listening;
+        connected: root.connected;
+        talk(down) => { root.talk(down); }
+    }
+    if root.switchable: ModeSwitch {
+        upright: root.beside;
+        x: root.beside ? (root.width + root.orb) / 2 + root.gap : (root.width - self.width) / 2;
+        y: root.beside ? (root.height - self.height) / 2 : (root.height + root.orb - root.under) / 2 + root.gap;
+        set-up => { root.set-up(); }
     }
 }
 
@@ -407,18 +510,15 @@ export component HomeScreen inherits Rectangle {
                 color: root.connected ? Theme.on-surface-variant : Theme.error;
                 horizontal-alignment: root.split ? left : center;
             }
-            if SettingsState.agents-here: HorizontalLayout {
-                alignment: root.split ? start : center;
-                NameButton { set-up => { root.set-up-name(); } }
-            }
         }
 
-        property <length> orb-side: min(440px, self.width - 64px, self.height - 220px);
-        HomeOrb {
-            width: parent.orb-side;
-            height: self.width;
-            x: (parent.width - self.width) / 2;
-            y: 150px + (parent.height - 150px - self.height) / 2 - 20px;
+        VoicePlace {
+            x: 32px;
+            y: 140px;
+            width: parent.width - 64px;
+            height: parent.height - 172px;
+            switchable: SettingsState.agents-here;
+            set-up => { root.set-up-name(); }
             orb-path: root.orb-path;
             level: root.circle-radius;
             wave: root.circle-wave;
@@ -466,7 +566,7 @@ export component HomeScreen inherits Rectangle {
                         font-family: Look.font-display;
                         font-weight: 500;
                         // a narrow place takes smaller letters, not fewer
-                        font-size: clamp((it.wide - (!SettingsState.agents-here ? 80px : it.wide < 500px ? 124px : 270px)) / (max(1, root.greeting.character-count) * 0.62), Look.text-heading, Look.text-display);
+                        font-size: clamp((it.wide - 80px) / (max(1, root.greeting.character-count) * 0.62), Look.text-heading, Look.text-display);
                         color: Theme.on-surface;
                         overflow: elide;
                     }
@@ -479,20 +579,14 @@ export component HomeScreen inherits Rectangle {
                 }
                 VerticalLayout {
                     alignment: center;
-                    HorizontalLayout {
-                        spacing: 4px;
-                        if SettingsState.agents-here && !HomeGrid.editing: NameButton {
-                            // the greeting comes first
-                            short: it.wide < 500px;
-                            set-up => { root.set-up-name(); }
-                        }
-                        ArrangeButton { visible: !HomeGrid.editing; }
-                    }
+                    ArrangeButton { visible: !HomeGrid.editing; }
                 }
             }
-            if it.name == "orb": HomeOrb {
-                width: min(440px, parent.width, parent.height);
-                height: self.width;
+            if it.name == "orb": VoicePlace {
+                width: parent.width;
+                height: parent.height;
+                switchable: SettingsState.agents-here && !HomeGrid.editing;
+                set-up => { root.set-up-name(); }
                 orb-path: root.orb-path;
                 level: root.circle-radius;
                 wave: root.circle-wave;

@@ -151,7 +151,7 @@ and model configuration.
   packages from the signed Store. A client can still manage host plugins
   with the appropriate device grants.
 
-The bundle targets macOS 13 at compile time. Confirm the runtime minimum on
+The bundle targets macOS 14.2 (the audio library needs it) at compile time. Confirm the runtime minimum on
 actual hardware, including the downloaded voice models and linked Sherpa
 runtime.
 

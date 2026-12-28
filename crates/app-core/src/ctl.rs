@@ -618,6 +618,7 @@ async fn handle(
             | Request::StoreInstall { .. }
             | Request::StoreRemove { .. }
             | Request::StoreBase
+            | Request::ReflexFetch
             | Request::AccountGet
             | Request::AccountSignIn
             | Request::AccountCancel
