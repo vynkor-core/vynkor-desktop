@@ -306,6 +306,8 @@ fn tone(ms: usize) -> Vec<f32> {
 #[tokio::test]
 async fn a_request_in_one_breath_with_the_name_is_answered() {
     let mut r = rig();
+    // else the phase may pass before a busy machine sees it
+    r.audio.hold.store(true, Ordering::SeqCst);
     r.hear("привет");
     r.reply(AgentReply::Answer("Привет.".into()));
     // the word was over before the name was recognised
@@ -319,6 +321,8 @@ async fn a_request_in_one_breath_with_the_name_is_answered() {
 #[tokio::test]
 async fn the_sound_of_listening_is_not_a_request() {
     let mut r = rig();
+    // else the phase may pass before a busy machine sees it
+    r.audio.hold.store(true, Ordering::SeqCst);
     // the beep, then the person thinks for three seconds, then talks
     let pcm = [
         tone(300),
