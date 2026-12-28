@@ -150,6 +150,11 @@ impl Worker {
         r
     }
 
+    /// starts it, and it loads its model; a failure is told by the call that needs it
+    fn warm(&self) {
+        let _ = self.call(|_| Ok(()));
+    }
+
     fn stop(&self) {
         self.conn.lock().unwrap_or_else(|e| e.into_inner()).take();
     }
@@ -186,6 +191,10 @@ impl SttProvider for WorkerStt {
             worker: self.0.clone(),
             samples: Vec::new(),
         }))
+    }
+
+    fn warm(&self) {
+        self.0.warm();
     }
 
     fn unload(&self) {
@@ -254,6 +263,10 @@ impl TtsProvider for WorkerTts {
                 }
             }
         })
+    }
+
+    fn warm(&self) {
+        self.0.warm();
     }
 
     fn unload(&self) {

@@ -97,6 +97,9 @@ pub struct NameHeard {
     pub name: String,
     /// how much sound of the stream it had searched by then
     pub at_ms: u64,
+    /// where in it the name ended; plugins before 0.2.9 do not say
+    #[serde(default)]
+    pub end_ms: Option<u64>,
 }
 
 /// a piece of the microphone for the `speech` plugin

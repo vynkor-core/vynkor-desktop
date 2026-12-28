@@ -32,7 +32,7 @@ const HANG: usize = RATE * 3 / 2;
 const LEAD: usize = RATE / 2;
 /// what was sent and may still turn out to be the start of the request
 const KEPT: usize = RATE * 6;
-/// a name is reported 0.2 to 0.4 s after its end: the request starts about here
+/// for a plugin that does not say where the name ended: the request starts about here
 const SINCE_NAME_MS: u64 = 250;
 /// how often the plugin is asked whether it still listens (it may have been restarted)
 const CHECK: Duration = Duration::from_secs(30);
@@ -208,7 +208,7 @@ impl Ears {
                     n = heard.recv() => match n {
                         Ok(n) if n.stream_id == stream.id => {
                             if let Some(a) = cfg.get(&n.name) {
-                                break Some((a.clone(), sound.since(n.at_ms)));
+                                break Some((a.clone(), sound.since(n.end_ms.unwrap_or(n.at_ms.saturating_sub(SINCE_NAME_MS)))));
                             }
                         }
                         Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
@@ -394,9 +394,9 @@ impl Sound {
         }
     }
 
-    /// everything since the name that was heard at `at_ms`
-    fn since(&self, at_ms: u64) -> Vec<f32> {
-        let from = at_ms.saturating_sub(SINCE_NAME_MS) * RATE as u64 / 1000;
+    /// everything since the name, which ended at `end_ms`
+    fn since(&self, end_ms: u64) -> Vec<f32> {
+        let from = end_ms * RATE as u64 / 1000;
         let back = self.sent.saturating_sub(from).min(self.kept.len() as u64) as usize;
         self.kept
             .iter()
@@ -474,7 +474,7 @@ mod tests {
         for c in mark.chunks(160) {
             s.hear(c, |_| true);
         }
-        let got = s.since(1_000);
+        let got = s.since(750);
         assert_eq!(got[0], mark[750 * 16]);
         assert_eq!(*got.last().unwrap(), mark[31_999]);
         s.pause();

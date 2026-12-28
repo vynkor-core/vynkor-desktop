@@ -449,6 +449,10 @@ impl State {
     }
 
     fn listen(&mut self, cap: Capture) {
+        // the models load while the person talks
+        let (stt, tts) = (self.deps.stt.clone(), self.deps.tts.clone());
+        tokio::task::spawn_blocking(move || stt.warm());
+        tokio::task::spawn_blocking(move || tts.warm());
         self.unload_at = None;
         self.listen_until = Some(Instant::now() + MAX_CAPTURE);
         self.capture = Some(cap);
