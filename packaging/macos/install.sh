@@ -29,9 +29,9 @@ check_mac() {
   [[ $(uname -s) == Darwin ]] || die "This installs Vynkor on a Mac."
   [[ $(sysctl -n sysctl.proc_translated 2>/dev/null || true) != 1 ]] ||
     die "This Terminal runs under Rosetta. Open a native one and try again."
-  local major
-  major=$(sw_vers -productVersion | cut -d. -f1)
-  [[ $major -ge 13 ]] || die "Vynkor needs macOS 13 or later."
+  local major minor
+  IFS=. read -r major minor _ < <(sw_vers -productVersion)
+  (( major > 14 || (major == 14 && ${minor:-0} >= 2) )) || die "Vynkor needs macOS 14.2 or later."
   case $(uname -m) in
     arm64|x86_64) arch=$(uname -m) ;;
     *) die "Unsupported Mac." ;;

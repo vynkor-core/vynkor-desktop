@@ -2821,9 +2821,6 @@ msgstr "Добавить ещё агента"
 msgid "Ready. Say “{}”, wait for the sound and ask. Or in one go: “{}, what time is it?”"
 msgstr "Готово. Скажите «{}», дождитесь сигнала и спросите. Или сразу: «{}, который час?»"
 
-msgid "Answers to its name"
-msgstr "Отзывается на имя"
-
 msgid "Say “{}” or tap the circle"
 msgstr "Скажите «{}» или нажмите на круг"
 
@@ -3036,3 +3033,24 @@ msgstr "Не сработало: {}"
 
 msgid "Web search (plugin name)"
 msgstr "Поиск в интернете"
+
+msgid "When the assistant listens"
+msgstr "Когда ассистент слушает"
+
+msgid "On press"
+msgstr "По нажатию"
+
+msgid "By name"
+msgstr "По имени"
+
+msgid "It works without the internet and costs nothing. It is still learning: some commands it leaves to the big model. After the download it stays off until you turn it on."
+msgstr "Работает без интернета и ничего не стоит. Рефлекс ещё учится: часть команд он оставляет большой модели. После загрузки он выключен, пока вы сами не включите."
+
+msgid "There is no Reflex for this kind of computer yet."
+msgstr "Для такого компьютера Рефлекса пока нет."
+
+msgid "Download, 560 MB"
+msgstr "Скачать, 560 МБ"
+
+msgid "Downloading: {}%"
+msgstr "Загрузка: {}%"

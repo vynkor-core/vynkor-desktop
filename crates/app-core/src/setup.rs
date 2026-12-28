@@ -79,6 +79,8 @@ fn err(message: impl Into<String>) -> Response {
 /// a plugin stops and starts with its new settings for about this long; until then
 /// the old one answers, with the old settings
 const PLUGIN_RESTART: std::time::Duration = std::time::Duration::from_secs(8);
+/// half a second each
+const REFLEX_START_TRIES: u32 = 30;
 
 impl Setup {
     pub fn new(cfg: &LoadedConfig) -> Setup {
@@ -392,6 +394,7 @@ impl Setup {
             Request::StoreInstall { slug, accept } => self.store_install(slug, accept).await,
             Request::StoreRemove { slug } => self.store_remove(slug).await,
             Request::StoreBase => self.store_base().await,
+            Request::ReflexFetch => self.reflex_fetch(voice).await,
             Request::AccountGet
             | Request::AccountSignIn
             | Request::AccountCancel
@@ -755,6 +758,34 @@ impl Setup {
             }
         }
         resp
+    }
+
+    /// the plugin from the Store, then its model: the plugin downloads that itself
+    async fn reflex_fetch(&self, voice: &crate::voice::VoiceHandle) -> Response {
+        let here = match self.current() {
+            Ok(cfg) => crate::reflex::installed(&cfg),
+            Err(e) => return err(format!("{e:#}")),
+        };
+        if !here {
+            let installed = self.store_install(crate::reflex::PLUGIN, &[]).await;
+            if !matches!(installed, Response::Ok { .. }) {
+                return installed;
+            }
+        }
+        // one that was installed just now needs a moment to start
+        let mut last = "it does not answer".to_string();
+        for _ in 0..REFLEX_START_TRIES {
+            match voice.link().call_action("reflex_fetch", json!({})).await {
+                Ok(_) => {
+                    return Response::Ok {
+                        message: "downloading".into(),
+                    }
+                }
+                Err(e) => last = e,
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        err(format!("Reflex did not start: {last}"))
     }
 
     /// plugin settings, not the app's own: they go to `plugins.d`

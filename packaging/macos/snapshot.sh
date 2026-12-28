@@ -8,7 +8,7 @@ mkdir -p "$1/en" "$1/ru"
 out=$(cd "$1" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-flags=(-swift-version 5 -target "$(uname -m)-apple-macos13.0")
+flags=(-swift-version 5 -target "$(uname -m)-apple-macos14.2")
 xcrun swiftc "${flags[@]}" -warnings-as-errors "$source_dir"/launcher/*.swift -o "$work/launcher"
 xcrun swiftc "${flags[@]}" -D SNAPSHOT "$source_dir"/launcher/*.swift -o "$work/snapshot"
 for language in en ru; do

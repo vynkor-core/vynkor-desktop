@@ -17,7 +17,7 @@ case ${VYNKOR_MAC_ARCH:-$(uname -m)} in
   x86_64) arch=x86_64 ;;
   *) printf 'Unsupported Mac architecture.\n' >&2; exit 1 ;;
 esac
-minimum=13.0
+minimum=14.2
 mkdir -p "$out"
 [[ ! -e "$out/Vynkor.app" ]] || { printf 'Output already contains Vynkor.app.\n' >&2; exit 1; }
 archive="$out/Vynkor-$version-macos-$arch.zip"
@@ -67,6 +67,7 @@ base = dict(
 # Plugins run as children of Vynkor.app, so theirs belong here too.
 purposes = dict(
     NSMicrophoneUsageDescription="Vynkor listens while you talk to it.",
+    NSAudioCaptureUsageDescription="Vynkor takes the sound of the speakers out of what the microphone hears. It is not recorded.",
     NSAppleEventsUsageDescription="Vynkor controls apps you ask it to, such as Music.",
     NSBluetoothAlwaysUsageDescription="Vynkor connects your Bluetooth devices when you ask.",
     NSLocationUsageDescription="macOS hides Wi-Fi names without this. Vynkor does not use where you are.",
@@ -74,6 +75,7 @@ purposes = dict(
 )
 russian = dict(
     NSMicrophoneUsageDescription="Vynkor слушает, пока вы с ним говорите.",
+    NSAudioCaptureUsageDescription="Vynkor убирает звук колонок из того, что слышит микрофон. Он не записывается.",
     NSAppleEventsUsageDescription="Vynkor управляет приложениями по вашей просьбе, например «Музыкой».",
     NSBluetoothAlwaysUsageDescription="Vynkor подключает устройства Bluetooth по вашей просьбе.",
     NSLocationUsageDescription="Без этого macOS скрывает имена сетей Wi-Fi. Где вы находитесь, Vynkor не использует.",

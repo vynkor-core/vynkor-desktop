@@ -587,6 +587,11 @@ impl SetupGlue {
             g.set(json!({"reflex": {"mode": mode}}));
         });
         let g = self.clone();
+        st.on_reflex_fetch(move || {
+            let req = g.settings.borrow_mut().reflex_fetch();
+            g.send(Op::ReflexFetch, req);
+        });
+        let g = self.clone();
         st.on_set_reflex_sure(move |s| {
             // an f32 of 0.9 is 0.8999999 as an f64
             let sure = (f64::from(s) * 100.0).round() / 100.0;
@@ -620,7 +625,11 @@ impl SetupGlue {
             *self.agents_shown.borrow_mut() = Some(agents);
         }
         let reflex = s.reflex();
-        st.set_reflex_here(reflex.is_some());
+        st.set_reflex_here(s.role() == "host");
+        let files = s.reflex_files();
+        st.set_reflex_files(files.state.into());
+        st.set_reflex_percent(files.percent);
+        st.set_reflex_files_error(files.error.into());
         if let Some(r) = reflex {
             st.set_reflex_mode(r.mode);
             st.set_reflex_sure(r.sure as f32);
@@ -794,7 +803,9 @@ impl SetupGlue {
             if op == Op::SttKey && matches!(resp, Response::Ok { .. }) {
                 self.set(json!({"voice": {"stt": {"key_secret": STT_KEY}}}));
             }
-            if op == Op::SettingsSet && matches!(resp, Response::Ok { .. }) {
+            if matches!(op, Op::SettingsSet | Op::ReflexFetch)
+                && matches!(resp, Response::Ok { .. })
+            {
                 self.fetch();
             }
         }

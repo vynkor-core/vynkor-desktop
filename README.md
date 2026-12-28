@@ -26,7 +26,7 @@ runs it at home or on a server.
   AppArmor there keeps an AppImage from sandboxing plugins, and they do not start
 - [checksums](https://dl.vynkor.win/desktop/latest/SHA256SUMS)
 
-**macOS 13 and newer** is a preview without a published build. Build and install
+**macOS 14.2 and newer** is a preview without a published build. Build and install
 it with one command, no Apple certificate needed:
 [packaging/macos/README.md](packaging/macos/README.md).
 

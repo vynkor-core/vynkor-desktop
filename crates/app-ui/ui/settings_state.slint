@@ -105,8 +105,14 @@ export global SettingsState {
     // what is wrong with it, or empty when it went to be saved
     callback agent-save(string, string, string, string) -> string;
     callback agent-remove(string);
-    // Reflex, the small model for short commands; only when its plugin is installed
+    // Reflex, the small model for short commands; its page is only on the computer
+    // with the assistant
     in property <bool> reflex-here;
+    // missing, fetching, ready, unsupported
+    in property <string> reflex-files: "ready";
+    in property <int> reflex-percent;
+    in property <string> reflex-files-error;
+    callback reflex-fetch();
     // 0 off, 1 only watches, 2 on
     in property <int> reflex-mode;
     in property <float> reflex-sure: 0.95;
