@@ -22,6 +22,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 mod blocks_glue;
 mod glue;
+mod orb_clock;
 mod plugin_form_glue;
 mod store_glue;
 
@@ -220,6 +221,8 @@ fn main() -> anyhow::Result<()> {
     let (details_tx, details_rx) = mpsc::channel::<(SharedString, serde_json::Value)>();
     let asked_details: RefCell<SharedString> = RefCell::default();
     let tick = Timer::default();
+    let mut orb_clock = orb_clock::OrbClock::default();
+    let mut cards = HomeCards::default();
     let mut prev_screen = -1;
     let app = std::os::unix::process::parent_id();
     let mut last_list = Instant::now();
@@ -242,7 +245,9 @@ fn main() -> anyhow::Result<()> {
                 return;
             }
             // home shows the last chat too, so the list loads there as well
-            if (screen == 0 || screen == 1)
+            let visible = w.window().is_visible();
+            if visible
+                && (screen == 0 || screen == 1)
                 && (prev_screen != screen
                     || (connected_now && !was_connected)
                     || (screen == 1 && last_list.elapsed() >= CHAT_REFRESH))
@@ -250,15 +255,17 @@ fn main() -> anyhow::Result<()> {
                 chats.refresh_list(false);
                 last_list = Instant::now();
             }
-            if screen == 5 && prev_screen != screen {
+            if visible && screen == 5 && prev_screen != screen {
                 show_look_changes(&w);
             }
             // the app hands the screen to the next window when it restarts
-            if connected_now && (prev_screen != screen || !was_connected) {
+            if visible && connected_now && (prev_screen != screen || !was_connected) {
                 let socket = socket.clone();
                 handle.spawn(async move { keep_screen(&socket, screen).await });
             }
-            prev_screen = screen;
+            // Re-enter the screen on restore, including when the link changed
+            // while hidden. No periodic HistoryList calls from a hidden chat.
+            prev_screen = if visible { screen } else { -1 };
             was_connected = connected_now;
             let mut m = model.borrow_mut();
             while let Ok(msg) = msg_rx.try_recv() {
@@ -370,24 +377,24 @@ fn main() -> anyhow::Result<()> {
             }
             w.set_listening(listening);
             if !visible {
+                orb_clock.reset();
+                blocks_glue.close_shelf(&w);
                 return;
             }
-            let t = started.elapsed().as_secs_f32();
-            let c = m.circle(t);
-            w.set_circle_radius(c.radius);
-            w.set_circle_wave(c.wave);
+            // The setup wizard covers Home, but Home is still mounted underneath.
+            if w.get_screen() == 0 && !w.get_onboarding_open() {
+                draw_orb(&w, &m, &mut orb_clock, started.elapsed());
+            } else {
+                orb_clock.reset();
+            }
             w.set_status(m.status_text(setup_glue.waits_for().as_deref()).into());
             w.set_last_reply(m.last_reply.as_str().into());
             w.set_connected(m.connected);
             w.global::<Device>().set_connected(m.connected);
             w.set_speaking(m.connected && m.voice == "speaking");
-            show_home(&w, &m, c, t);
-            {
-                use slint::Model;
-                let cards: Vec<SharedString> = w.get_today_cards().iter().collect();
-                blocks_glue.poll(&w, &cards);
-                home_glue.poll(&w, &cards);
-            }
+            let changed = cards.refresh(&w, &m);
+            blocks_glue.poll(&w, &cards.shown, changed);
+            home_glue.poll(&w, &cards.shown);
             w.global::<Device>().set_host(dev.borrow().role != "client");
             let mut d = dev.borrow_mut();
             while let Ok((generation, resp)) = pair_rx.try_recv() {
@@ -508,29 +515,77 @@ fn show_look_changes(w: &AppWindow) {
         .set_look_changes(ModelRc::new(VecModel::from(rows)));
 }
 
-/// the home screen's computed parts: orb, greeting, which «Today» cards show
-fn show_home(w: &AppWindow, m: &MainModel, c: app_ui::model::CircleView, t: f32) {
-    use slint::Model;
+fn draw_orb(w: &AppWindow, m: &MainModel, clock: &mut orb_clock::OrbClock, elapsed: Duration) {
     let look = w.global::<Look>();
-    if w.get_screen() == 0 && look.get_orb() == "cookie" {
-        let animate = look.get_anim() > 0;
-        w.set_orb_path(app_ui::home::orb_frame(c, t, animate).into());
+    let cookie = look.get_orb() == "cookie";
+    let animate = look.get_anim() > 0;
+    let active = m.connected && (m.listening || m.voice == "speaking");
+    if !clock.due(elapsed, active, cookie, animate) {
+        return;
     }
-    let hour = chrono::Timelike::hour(&chrono::Local::now());
-    w.set_greeting(app_ui::home::greeting(hour).into());
-    let last = w.get_chat_rows().row_data(0);
-    w.set_last_chat_id(last.as_ref().map(|r| r.id.clone()).unwrap_or_default());
-    w.set_last_chat_title(last.as_ref().map(|r| r.title.clone()).unwrap_or_default());
-    let order: Vec<String> = look.get_cards().iter().map(|s| s.to_string()).collect();
-    let cards = app_ui::home::today_cards(
-        &order,
-        m.connected,
-        !m.last_reply.is_empty(),
-        last.is_some(),
-    );
-    let cards: Vec<SharedString> = cards.into_iter().map(SharedString::from).collect();
-    if w.get_today_cards().iter().ne(cards.iter().cloned()) {
-        w.set_today_cards(ModelRc::new(VecModel::from(cards)));
+    let t = elapsed.as_secs_f32();
+    let c = m.circle(if animate { t } else { 0.0 });
+    if cookie {
+        w.set_orb_path(app_ui::home::orb_frame(c, t, animate).into());
+    } else {
+        w.set_circle_radius(c.radius);
+        w.set_circle_wave(c.wave);
+    }
+}
+
+/// Slint and both widget controllers share the same filtered card order.
+#[derive(Default)]
+struct HomeCards {
+    order: Vec<String>,
+    flags: Option<(bool, bool, bool)>,
+    shown: Vec<SharedString>,
+}
+
+impl HomeCards {
+    fn refresh(&mut self, w: &AppWindow, m: &MainModel) -> bool {
+        use slint::Model;
+        let hour = chrono::Timelike::hour(&chrono::Local::now());
+        w.set_greeting(app_ui::home::greeting(hour).into());
+        let last = w.get_chat_rows().row_data(0);
+        w.set_last_chat_id(last.as_ref().map(|r| r.id.clone()).unwrap_or_default());
+        w.set_last_chat_title(last.as_ref().map(|r| r.title.clone()).unwrap_or_default());
+        let order = w.global::<Look>().get_cards();
+        let changed = self.update(
+            &order,
+            m.connected,
+            !m.last_reply.is_empty(),
+            last.is_some(),
+        );
+        if changed {
+            w.set_today_cards(ModelRc::new(VecModel::from(self.shown.clone())));
+        }
+        changed
+    }
+
+    fn update(
+        &mut self,
+        order: &impl slint::Model<Data = SharedString>,
+        connected: bool,
+        reply: bool,
+        chat: bool,
+    ) -> bool {
+        let flags = (connected, reply, chat);
+        if self.flags == Some(flags) && order.iter().eq(self.order.iter().map(String::as_str)) {
+            return false;
+        }
+        self.flags = Some(flags);
+        self.order = order.iter().map(|s| s.to_string()).collect();
+        let next = app_ui::home::today_cards(&self.order, connected, reply, chat);
+        if self
+            .shown
+            .iter()
+            .map(SharedString::as_str)
+            .eq(next.iter().map(String::as_str))
+        {
+            return false;
+        }
+        self.shown = next.into_iter().map(SharedString::from).collect();
+        true
     }
 }
 
@@ -1546,4 +1601,25 @@ fn wire_chats(window: &AppWindow, chats: &Rc<ChatsCtl>) {
             c.ask(req, move |resp| ChatMsg::Deleted { id, resp });
         }
     });
+}
+
+#[cfg(test)]
+mod card_tests {
+    use super::*;
+    #[test]
+    fn changes_only_publish_a_different_card_order() {
+        let mut cards = HomeCards::default();
+        let order = VecModel::from(vec!["last_chat".into(), "reply".into(), "link".into()]);
+        assert!(cards.update(&order, false, false, false));
+        assert_eq!(cards.shown, ["link"]);
+        assert!(!cards.update(&order, false, false, false));
+        assert!(cards.update(&order, true, true, true));
+        assert_eq!(cards.shown, ["last_chat", "reply"]);
+        order.set_vec(vec!["reply".into(), "last_chat".into()]);
+        assert!(cards.update(&order, true, true, true));
+        assert_eq!(cards.shown, ["reply", "last_chat"]);
+        assert!(!cards.update(&order, false, true, true));
+        assert!(cards.update(&order, false, false, false));
+        assert!(cards.shown.is_empty());
+    }
 }

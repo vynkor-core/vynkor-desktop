@@ -318,7 +318,19 @@ impl AccountModel {
 
     /// waiting for the browser: ask often
     pub fn linking(&self) -> bool {
-        self.view().stage == Stage::Linking
+        self.stage() == Stage::Linking
+    }
+
+    /// Polling only needs the sign-in state, not the formatted balance and plan.
+    pub fn stage(&self) -> Stage {
+        let d = self.data.as_ref().unwrap_or(&Value::Null);
+        if d["signed_in"].as_bool() == Some(true) {
+            Stage::In
+        } else if d["linking"].is_object() {
+            Stage::Linking
+        } else {
+            Stage::Out
+        }
     }
 
     pub fn view(&self) -> AccountView {
@@ -327,13 +339,6 @@ impl AccountModel {
         let me = &d["me"];
         let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
         let i = |v: &Value| v.as_i64().unwrap_or(0);
-        let stage = if d["signed_in"].as_bool() == Some(true) {
-            Stage::In
-        } else if d["linking"].is_object() {
-            Stage::Linking
-        } else {
-            Stage::Out
-        };
         let left = i(&me["plan_credits"]);
         let total = i(&me["plan_credits_total"]).max(1);
         let plan = match (
@@ -375,7 +380,7 @@ impl AccountModel {
         };
         AccountView {
             configured: d["configured"].as_bool() == Some(true),
-            stage,
+            stage: self.stage(),
             email: s(&d["email"]),
             code: s(&d["linking"]["code"]),
             verification_url: s(&d["linking"]["url"]),
@@ -459,6 +464,20 @@ mod tests {
             m.view().low,
             "Credits are running out: ≈ 24 answers left. Buy more on the site."
         );
+    }
+
+    #[test]
+    fn signed_in_takes_priority_over_a_stale_link() {
+        let mut m = AccountModel::default();
+        m.apply(
+            AccountOp::Show,
+            &Response::Account {
+                data: json!({"signed_in": true, "linking": {"code":"old"}}),
+            },
+        );
+        assert_eq!(m.stage(), Stage::In);
+        assert!(!m.linking());
+        assert_eq!(m.stage(), m.view().stage);
     }
 
     #[test]

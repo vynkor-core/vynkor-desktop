@@ -150,12 +150,15 @@ impl StoreGlue {
     pub fn poll(&self, w: &AppWindow, on_show: bool) {
         let entered = on_show && !self.shown.get();
         if entered {
-            // the screen is built anew each time it opens
-            *self.drawn.borrow_mut() = None;
             let idle = !self.model.borrow().loading;
             if idle {
                 self.list(false);
             }
+        }
+        // The next visit redraws the catalog. Do not retain a full second
+        // copy of it or compare the two snapshots while the Store is closed.
+        if !on_show && self.shown.get() {
+            self.drawn.borrow_mut().take();
         }
         self.shown.set(on_show);
         while let Ok((op, resp)) = self.rx.try_recv() {
@@ -192,8 +195,7 @@ impl StoreGlue {
                 }
             }
         }
-        let changed = self.drawn.borrow().as_ref() != Some(&*self.model.borrow());
-        if on_show && changed {
+        if on_show && self.drawn.borrow().as_ref() != Some(&*self.model.borrow()) {
             self.render(w);
             *self.drawn.borrow_mut() = Some(self.model.borrow().clone());
         }

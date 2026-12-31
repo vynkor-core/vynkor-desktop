@@ -301,8 +301,12 @@ impl HomeGlue {
         {
             return;
         }
-        let places = draft.unwrap_or_else(|| look_of(w).places);
-        let a = self.shown(w, places);
+        // Parse the saved grid once, even when there is no editing draft.
+        let mut look = look_of(w);
+        if let Some(places) = draft {
+            look.places = places;
+        }
+        let a = grid::arranged(&look);
         let slot = |name: &str| match name {
             grid::HELLO | grid::ORB => 0,
             _ => cards
