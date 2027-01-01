@@ -81,7 +81,7 @@ fn plugin_of(tool: &str) -> &str {
     }
 }
 
-fn name_of(plugin: &str, tool: &str) -> String {
+pub fn name_of(plugin: &str, tool: &str) -> String {
     let own = match plugin {
         "desktop" => return "Vynkor".into(),
         "phone" => {
@@ -100,6 +100,13 @@ fn name_of(plugin: &str, tool: &str) -> String {
         other => other,
     };
     crate::store::plugin_copy(plugin, own, "").0
+}
+
+/// an action in words, or its own name
+pub fn in_words(tool: &str) -> String {
+    crate::access::known_label(tool)
+        .or_else(|| done(tool))
+        .unwrap_or_else(|| tool.to_string())
 }
 
 /// What a call did, in short: several actions may share the words, so the page of
@@ -205,9 +212,7 @@ pub fn from_trace(trace: &Value) -> Vec<Used> {
         let failed = call["error"].as_str().is_some_and(|e| !e.is_empty());
         // what a phone can do is called the same with its name in front and without
         let bare = tool.rsplit('.').next().unwrap_or(&tool);
-        let what = crate::access::known_label(bare)
-            .or_else(|| done(bare))
-            .unwrap_or_else(|| bare.to_string());
+        let what = in_words(bare);
         match out
             .iter_mut()
             .find(|(u, _)| u.plugin == plugin && u.name == name)

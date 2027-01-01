@@ -47,6 +47,8 @@ pub enum Op {
     AccessLog,
     /// what it remembers, and about the person (answers go to the memory model only)
     Memory,
+    /// the rules (answers go to their own model only)
+    Automations,
     /// what the models cost
     Spending,
     /// Reflex: get the plugin and its model

@@ -105,6 +105,23 @@ pub enum Request {
     },
     /// back to the defaults; answers with `Access`
     AccessReset,
+    /// the automation rules; this and the next ones answer with `Automations`
+    AutomationsGet,
+    AutomationEnable {
+        id: String,
+        enabled: bool,
+    },
+    AutomationRemove {
+        id: String,
+    },
+    /// with the last fires of this rule
+    AutomationHistory {
+        id: String,
+    },
+    /// the person lets the rules react to this event
+    AutomationEventAllow {
+        event: String,
+    },
     /// what the assistant remembers; this and the next ones answer with `Memory`
     MemoryGet,
     MemoryAdd {
@@ -557,6 +574,12 @@ pub enum Response {
     /// `{here, groups: [{id, name, actions: [{name, description, mode, critical}]}]}`;
     /// not `here`: the assistant runs on another computer
     Access {
+        data: serde_json::Value,
+    },
+    /// `{rules: [{id, name, enabled, trigger, actions, last_fired_ms, fire_count,
+    /// last_error, heard?}], history?: {id, fires}}`; `heard: false`: the event of the
+    /// rule is not allowed yet, so it cannot fire
+    Automations {
         data: serde_json::Value,
     },
     /// `{owner: {name, about, remember}, facts: [{id, text, ts, by, session_id}]}`,

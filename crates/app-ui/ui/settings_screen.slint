@@ -3,7 +3,7 @@ import { Look } from "look.slint";
 import { Btn, Choice, Select, SettingRow, KeyCap, CopyBtn, Switch, Card, Hint, ErrorText, ScreenHeader, Notice, Field, Scroller, IconBtn, SearchField } from "widgets.slint";
 import { Blocks } from "blocks.slint";
 import { HomeGrid } from "home_grid.slint";
-import { SettingsState, AccessGroup, AgentRow, MemoryRow, SpendingLine } from "settings_state.slint";
+import { SettingsState, AccessGroup, AgentRow, MemoryRow, RuleRow, SpendingLine } from "settings_state.slint";
 import { AccountCards, AccountState } from "account.slint";
 
 // a ready-made look: a small preview of its colors and shape
@@ -476,6 +476,58 @@ component FirstName inherits VerticalLayout {
 
 // one agent: its name and character, changed in place
 // one fact: read it, correct it, forget it
+// a rule: what it waits for, what it does, and a press for the last fires
+component RuleCard inherits Card {
+    in property <RuleRow> rule;
+    property <bool> removing: false;
+    RowSwitch {
+        label: root.rule.name;
+        hint: root.rule.does == "" ? root.rule.when : root.rule.when + " → " + root.rule.does;
+        on: root.rule.on;
+        toggled => { SettingsState.rule-enable(root.rule.id, !root.rule.on); }
+    }
+    Text {
+        text: root.rule.state;
+        wrap: word-wrap;
+        font-size: Look.text-small;
+        color: root.rule.alert ? Theme.error : Theme.on-surface-variant;
+    }
+    if root.rule.open: Text {
+        text: root.rule.fires;
+        visible: root.rule.fires != "";
+        wrap: word-wrap;
+        font-size: Look.text-small;
+        color: Theme.on-surface-variant;
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        if root.rule.event != "": Btn {
+            text: @tr("Allow the event");
+            filled: true;
+            clicked => { SettingsState.rule-allow(root.rule.event); }
+        }
+        // a rule that cannot fire has none to show, and three do not fit a small window
+        if !root.removing && root.rule.event == "": Btn {
+            text: root.rule.open ? @tr("Hide the last fires") : @tr("Last fires");
+            clicked => { SettingsState.rule-press(root.rule.id); }
+        }
+        if !root.removing: Btn {
+            text: @tr("Delete");
+            clicked => { root.removing = true; }
+        }
+        if root.removing: Btn {
+            text: @tr("Yes, delete the rule");
+            filled: true;
+            clicked => { root.removing = false; SettingsState.rule-remove(root.rule.id); }
+        }
+        if root.removing: Btn {
+            text: @tr("Cancel");
+            clicked => { root.removing = false; }
+        }
+    }
+}
+
 component MemoryCard inherits Rectangle {
     in property <MemoryRow> fact;
     property <bool> editing: false;
@@ -653,7 +705,7 @@ export component SettingsScreen inherits Rectangle {
     property <string> seed-draft: SettingsState.seed;
     property <bool> custom-color: false;
     // 0 General, 1 Appearance, 2 Home, 3 Voice, 4 Shortcuts, 5 Account (shown on top),
-    // 6 Permissions, 7 Agents, 8 Reflex, 10 About me and memory, 12 Spending
+    // 6 Permissions, 7 Agents, 8 Reflex, 10 About me and memory, 12 Spending, 13 Automations
     in-out property <int> group: 0;
     // the window, then the assistant; `reflex` is there only where the assistant runs
     property <[PageItem]> app-pages: [
@@ -667,6 +719,7 @@ export component SettingsScreen inherits Rectangle {
         { id: 3, label: @tr("Voice"), icon: @image-url("icons/mic.svg") },
         { id: 10, label: @tr("About me and memory"), icon: @image-url("icons/neurology.svg") },
         { id: 6, label: @tr("Permissions"), icon: @image-url("icons/check_circle.svg") },
+        { id: 13, label: @tr("Automations"), icon: @image-url("icons/account_tree.svg") },
         { id: 12, label: @tr("Spending"), icon: @image-url("icons/monitoring.svg") },
     ];
     property <PageItem> reflex: { id: 8, label: @tr("Reflex"), icon: @image-url("icons/bolt.svg") };
@@ -680,11 +733,11 @@ export component SettingsScreen inherits Rectangle {
             title: @tr("Settings");
             if root.narrow: Select {
                 // the same order as in the list
-                property <[int]> ids: [5, 0, 1, 2, 4, 7, 3, 10, 6, 12, 8];
-                property <[string]> most: [@tr("Account"), root.app-pages[0].label, root.app-pages[1].label, root.app-pages[2].label, root.app-pages[3].label, root.assistant-pages[0].label, root.assistant-pages[1].label, root.assistant-pages[2].label, root.assistant-pages[3].label, root.assistant-pages[4].label];
-                property <[string]> all: [@tr("Account"), root.app-pages[0].label, root.app-pages[1].label, root.app-pages[2].label, root.app-pages[3].label, root.assistant-pages[0].label, root.assistant-pages[1].label, root.assistant-pages[2].label, root.assistant-pages[3].label, root.assistant-pages[4].label, root.reflex.label];
+                property <[int]> ids: [5, 0, 1, 2, 4, 7, 3, 10, 6, 13, 12, 8];
+                property <[string]> most: [@tr("Account"), root.app-pages[0].label, root.app-pages[1].label, root.app-pages[2].label, root.app-pages[3].label, root.assistant-pages[0].label, root.assistant-pages[1].label, root.assistant-pages[2].label, root.assistant-pages[3].label, root.assistant-pages[4].label, root.assistant-pages[5].label];
+                property <[string]> all: [@tr("Account"), root.app-pages[0].label, root.app-pages[1].label, root.app-pages[2].label, root.app-pages[3].label, root.assistant-pages[0].label, root.assistant-pages[1].label, root.assistant-pages[2].label, root.assistant-pages[3].label, root.assistant-pages[4].label, root.assistant-pages[5].label, root.reflex.label];
                 labels: SettingsState.reflex-here ? self.all : self.most;
-                current: root.group == 5 ? 0 : root.group < 3 ? root.group + 1 : root.group == 4 ? 4 : root.group == 7 ? 5 : root.group == 3 ? 6 : root.group == 10 ? 7 : root.group == 6 ? 8 : root.group == 12 ? 9 : 10;
+                current: root.group == 5 ? 0 : root.group < 3 ? root.group + 1 : root.group == 4 ? 4 : root.group == 7 ? 5 : root.group == 3 ? 6 : root.group == 10 ? 7 : root.group == 6 ? 8 : root.group == 13 ? 9 : root.group == 12 ? 10 : 11;
                 picked(i) => { root.group = self.ids[i]; }
             }
         }
@@ -1263,6 +1316,19 @@ export component SettingsScreen inherits Rectangle {
                             text: @tr("Cancel");
                             clicked => { root.clearing = false; }
                         }
+                    }
+
+                    // ---- Automations
+                    if root.group == 13 && SettingsState.rules-error != "": ErrorText { text: SettingsState.rules-error; }
+                    if root.group == 13: Card {
+                        title: @tr("Automations");
+                        Hint { text: @tr("The assistant acts by itself when something happens. Make a rule in a conversation: “when I come home, turn the lamp on”."); }
+                        if SettingsState.rules-missing: Hint { text: @tr("The Automations plugin is not installed. It is in the Store."); }
+                        if SettingsState.rules-loaded && !SettingsState.rules-missing && SettingsState.rules.length == 0: Hint { text: @tr("No rules yet."); }
+                    }
+                    if root.group == 13 && !SettingsState.rules-missing: VerticalLayout {
+                        spacing: 16px;
+                        for r in SettingsState.rules: RuleCard { rule: r; }
                     }
 
                     // ---- Spending

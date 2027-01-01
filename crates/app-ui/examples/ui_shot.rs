@@ -522,6 +522,44 @@ fn sample_memory(w: &AppWindow) {
     ]));
 }
 
+/// automation rules: one that fired, one whose event is not allowed, one that failed
+fn sample_rules(w: &AppWindow) {
+    use app_ui::automations::AutomationsModel;
+    let now = 100_000_000;
+    let mut m = AutomationsModel::default();
+    m.press("3");
+    m.apply(&ipc_local::Response::Automations {
+        data: serde_json::json!({"rules": [
+            {"id": "3", "name": "The lamp when I come home", "enabled": true, "heard": true,
+             "trigger": {"event_type": "plugin.presence.arrived"},
+             "actions": [{"target_action": "home_set"}, {"target_action": "notify_send"}],
+             "last_fired_ms": now - 7_200_000, "fire_count": 12},
+            {"id": "2", "name": "Rain", "enabled": true, "heard": false,
+             "trigger": {"event_type": "plugin.weather.alert"}, "actions": [{"target_action": "notify_send"}]},
+            {"id": "1", "name": "Before a meeting", "enabled": false, "heard": true,
+             "trigger": {"event_type": "plugin.calendar.due"}, "actions": [{"target_action": "media_pause"}],
+             "last_fired_ms": now - 90_000_000, "fire_count": 2, "last_error": "permission denied"},
+        ], "history": {"id": "3", "fires": [
+            {"at_ms": now - 7_200_000, "outcome": "dispatched"},
+            {"at_ms": now - 90_000_000, "outcome": "failed", "error": "timeout"}]}}),
+    });
+    let st = w.global::<SettingsState>();
+    st.set_rules_loaded(true);
+    let rows = m.rules(now).into_iter().map(|r| RuleRow {
+        id: r.id.into(),
+        name: r.name.into(),
+        on: r.on,
+        when: r.when.into(),
+        does: r.does.into(),
+        state: r.state.into(),
+        alert: r.alert,
+        event: r.event.into(),
+        open: r.open,
+        fires: r.fires.join("\n").into(),
+    });
+    st.set_rules(list(rows.collect()));
+}
+
 /// what the models cost
 fn sample_spending(w: &AppWindow) {
     use serde_json::json;
@@ -1305,6 +1343,7 @@ fn main() -> Result<()> {
     sample_access(&w);
     sample_agents(&w);
     sample_memory(&w);
+    sample_rules(&w);
     sample_spending(&w);
     w.global::<SettingsState>().set_agents_here(true);
     let st = w.global::<SettingsState>();

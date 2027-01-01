@@ -44,6 +44,22 @@ export struct AgentRow {
     character: string,
 }
 
+// an automation rule
+export struct RuleRow {
+    id: string,
+    name: string,
+    on: bool,
+    when: string,
+    does: string,
+    state: string,
+    alert: bool,
+    // the event to allow before it can fire, or empty
+    event: string,
+    open: bool,
+    // the last ones, a line each
+    fires: string,
+}
+
 // one thing the assistant remembers
 export struct MemoryRow {
     id: string,
@@ -71,6 +87,15 @@ export global SettingsState {
     in property <[SpendingLine]> spending-purposes;
     in property <[SpendingLine]> spending-goals;
     callback spending-pick(int);
+    // the automation rules
+    in property <bool> rules-loaded;
+    in property <bool> rules-missing;
+    in property <string> rules-error;
+    in property <[RuleRow]> rules;
+    callback rule-enable(string, bool);
+    callback rule-remove(string);
+    callback rule-allow(string);
+    callback rule-press(string);
     // what the person says about themselves, and what the assistant remembers
     in property <bool> memory-loaded;
     in property <string> memory-error;
