@@ -612,6 +612,26 @@ impl Setup {
         }
     }
 
+    /// the person said yes: automations may react to `event` from now on
+    pub(crate) fn event_allow(&self, event: &str) -> Result<serde_json::Value, String> {
+        let _w = self.writing();
+        let cfg = self.current().map_err(|e| format!("{e:#}"))?;
+        let changed = crate::plugin_settings::allow_event(&cfg, event)?;
+        let mut out = serde_json::json!({"event_type": event, "allowed": true});
+        if changed {
+            out["note"] = if self.plugin_changed() {
+                "automations starts anew with it, a few seconds".into()
+            } else {
+                "it counts after Vynkor is restarted".into()
+            };
+        }
+        if let Some(id) = crate::plugin_settings::missing_source(&cfg, event) {
+            out["warning"] =
+                format!("no plugin `{id}` on this computer: unless a connected device sends it, the event never comes").into();
+        }
+        Ok(out)
+    }
+
     pub async fn store_remove(&self, slug: &str) -> Response {
         if let Err(error) = self.store_available_here() {
             return err(error);

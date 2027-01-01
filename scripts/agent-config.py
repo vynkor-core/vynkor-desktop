@@ -25,6 +25,7 @@ DESKTOP = [
     "look_get", "look_change", "look_undo",
     "block_guide", "block_presets", "block_add", "block_sources", "block_list",
     "block_get", "block_put", "block_update", "block_refresh", "block_remove",
+    "automation_event_allow",
 ]
 
 # plugins that are plumbing for other plugins or for the app, not tools for
