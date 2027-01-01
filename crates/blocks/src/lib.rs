@@ -2,6 +2,7 @@
 //! «Today» column, with the plugin data they show and the buttons they press.
 //! See docs/BLOCKS.md.
 
+pub mod access;
 pub mod check;
 pub mod fields;
 pub mod lang;

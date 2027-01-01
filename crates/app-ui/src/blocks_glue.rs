@@ -23,8 +23,8 @@ const RESCAN: Duration = Duration::from_secs(2);
 /// how often the built-ins (time, status) are sent
 const BUILTINS_EVERY: Duration = Duration::from_millis(500);
 
-/// id, why it is broken, can it go back, version, missing plugin
-type SlotKey = (String, String, bool, u64, String);
+/// id, why it is broken, can it go back, version, missing plugin, access
+type SlotKey = (String, String, bool, u64, String, String);
 /// name, title, about, id of its copy on home, version of the preview
 type ShelfRow = (String, String, String, String, u64);
 type MakeRequest = fn(String) -> Request;
@@ -185,9 +185,10 @@ impl BlocksGlue {
             }
         });
         let b = window.global::<Blocks>();
-        let to_request: [(&str, MakeRequest); 4] = [
+        let to_request: [(&str, MakeRequest); 5] = [
             ("add", |preset| Request::BlockAdd { preset }),
             ("remove", |id| Request::BlockRemove { id }),
+            ("allow", |id| Request::BlockAllow { id }),
             ("update", |id| Request::BlockUpdate { id, keep: false }),
             ("keep", |id| Request::BlockUpdate { id, keep: true }),
         ];
@@ -202,6 +203,7 @@ impl BlocksGlue {
             match what {
                 "add" => b.on_add(go),
                 "remove" => b.on_remove(go),
+                "allow" => b.on_allow(go),
                 "update" => b.on_update(go),
                 _ => b.on_keep(go),
             }
@@ -270,11 +272,13 @@ impl BlocksGlue {
             error,
             loading,
             missing,
+            access,
         } = ev
         {
             let mut views = self.views.borrow_mut();
             views.set_values(id, values, error, *loading);
             views.set_missing(id, missing);
+            views.set_access(id, access);
             self.slots_dirty.set(true);
         }
         if let Event::Look { .. } = ev {
@@ -334,8 +338,9 @@ impl BlocksGlue {
                     *can,
                     s.version,
                     s.missing.clone(),
+                    s.access.clone(),
                 ),
-                None => (String::new(), String::new(), false, 0, String::new()),
+                None => Default::default(),
             })
             .collect();
         if *self.drawn.borrow() == key {
@@ -352,6 +357,7 @@ impl BlocksGlue {
                     factory: s.factory,
                     card: s.card.into(),
                     missing: s.missing.into(),
+                    access: s.access.into(),
                 },
                 None => BlockSlot::default(),
             })

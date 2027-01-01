@@ -375,6 +375,13 @@ pub fn note_plugins(
             if let Some(p) = needs.first().filter(|_| !needs.iter().any(|p| here(p))) {
                 reply["missing_plugin"] = (*p).into();
                 reply["note"] = format!("the widget is on home but stays empty: the `{p}` plugin is not installed. Tell the user so; the widget itself has a button that opens it in the Store").into();
+            } else if params["id"]
+                .as_str()
+                .and_then(|id| blocks::store::get(files, id).ok())
+                .is_some_and(|b| blocks::access::waits(files, &blocks::Catalog::load(files), &b))
+            {
+                reply["needs_permission"] = true.into();
+                reply["note"] = "the widget is on home but shows no data yet: it asks for data from the internet, and only the user can allow that, with the button on the widget. Tell the user so".into();
             }
         }
         _ => {}
@@ -706,6 +713,20 @@ export component Block inherits Rectangle {
         for s in blocks::SOURCES {
             assert!(blocks::source_plugin(s).is_some(), "{s}");
         }
+    }
+
+    #[test]
+    fn a_block_that_waits_for_permission_says_so() {
+        let (_d, f) = tmp();
+        let put_it = |id: &str| {
+            let (mut r, _) = put(&f, id, CODE).unwrap();
+            let params = json!({"id": id, "spec": spec()}).to_string();
+            note_plugins(&f, BLOCK_PUT, params.as_bytes(), &mut r, &|_| true);
+            r["needs_permission"].clone()
+        };
+        assert_eq!(put_it("mine"), true);
+        blocks::access::allow(&f, "mine").unwrap();
+        assert_eq!(put_it("mine"), Value::Null);
     }
 
     #[test]

@@ -885,6 +885,12 @@ fn sample_blocks(
                     .filter(|m| id == m)
                     .unwrap_or_default()
                     .into(),
+                // ACCESS=weather:ask or weather:refused
+                access: std::env::var("ACCESS")
+                    .ok()
+                    .and_then(|a| Some(a.split_once(':').filter(|(n, _)| *n == id)?.1.to_string()))
+                    .unwrap_or_default()
+                    .into(),
             },
             None => BlockSlot::default(),
         })

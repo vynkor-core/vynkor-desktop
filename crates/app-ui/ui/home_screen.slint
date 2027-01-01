@@ -4,7 +4,7 @@ import { CookieOrb, SphereOrb } from "orb.slint";
 import { HomeGrid, Cells, EditLayer, EditBar } from "home_grid.slint";
 import { IconBtn } from "widgets.slint";
 import { SettingsState } from "settings_state.slint";
-import { Blocks, BlockSlot, BlockCard, BrokenBlockCard, MissingPluginCard } from "blocks.slint";
+import { Blocks, BlockSlot, BlockCard, BrokenBlockCard, MissingPluginCard, BlockAccessCard } from "blocks.slint";
 
 component CardTitle inherits Text {
     font-family: Look.font-display;
@@ -192,7 +192,7 @@ component HomeCard inherits VerticalLayout {
     callback open-devices();
     property <BlockSlot> block: Blocks.slots[root.slot];
     property <bool> is-block: root.slot >= 0 && root.slot < Blocks.slots.length && root.block.id != "";
-    if root.is-block && root.block.broken == "" && root.block.missing == "": BlockCard {
+    if root.is-block && root.block.broken == "" && root.block.missing == "" && root.block.access == "": BlockCard {
         at-least: root.at-least;
         sized(w, h) => { root.sized(w, h); }
         factory: root.block.factory;
@@ -204,6 +204,11 @@ component HomeCard inherits VerticalLayout {
         slot: root.block;
     }
     if root.is-block && root.block.broken == "" && root.block.missing != "": MissingPluginCard {
+        at-least: root.at-least;
+        sized(w, h) => { root.sized(w, h); }
+        slot: root.block;
+    }
+    if root.is-block && root.block.broken == "" && root.block.missing == "" && root.block.access != "": BlockAccessCard {
         at-least: root.at-least;
         sized(w, h) => { root.sized(w, h); }
         slot: root.block;

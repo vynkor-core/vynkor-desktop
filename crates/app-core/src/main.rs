@@ -441,7 +441,7 @@ fn run_look(cmd: LookCmd) -> Result<()> {
 }
 
 /// feed the free blocks: poll their sources every 15 s (or at once after a
-/// change) and send each block's inputs to the window. While it is open and shows a
+/// change, or when a plugin should be up) and send each block's inputs to the window. While it is open and shows a
 /// player, look every few seconds and send only what changed
 async fn run_blocks(
     link: AgentLink,
@@ -460,11 +460,17 @@ async fn run_blocks(
     let mut installed: Option<std::collections::HashSet<String>> = None;
     let mut sent: std::collections::HashMap<String, BlockInputs> = Default::default();
     loop {
-        let quick = hub.subscribers() > 0 && poller.lock().is_ok_and(|p| p.has_live());
+        let (live, starting) = poller
+            .lock()
+            .map_or((false, None), |p| (p.has_live(), p.starting()));
+        let quick = hub.subscribers() > 0 && live;
+        // a plugin that was not up yet: its widgets do not wait for the next round
+        let again = starting.unwrap_or_else(std::time::Instant::now);
         let whole = tokio::select! {
             _ = every.tick() => true,
             _ = changed.notified() => true,
             _ = tokio::time::sleep(LIVE_EVERY), if quick => false,
+            _ = tokio::time::sleep_until(again.into()), if starting.is_some() => false,
         };
         if !whole {
             for (id, inputs) in tick(&poller, &link, &files, installed.as_ref()).await {
@@ -504,6 +510,7 @@ fn block_data(id: String, inputs: app_core::block_poll::BlockInputs) -> ipc_loca
         error: inputs.error,
         loading: inputs.loading,
         missing: inputs.missing,
+        access: inputs.access.name().into(),
     }
 }
 

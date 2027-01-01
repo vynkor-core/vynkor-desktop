@@ -15,6 +15,8 @@ export struct BlockSlot {
     card: string,
     // the plugin it needs, when that is not installed
     missing: string,
+    // why it has no data: "ask" (the person has to allow it), "refused" or empty
+    access: string,
 }
 
 // a ready-made widget in the Store, shown with made-up data
@@ -46,6 +48,8 @@ export global Blocks {
     // the last change did not work
     in-out property <string> error;
     callback remove(string);
+    // let the widget ask for its data
+    callback allow(string);
     callback restore(string);
     callback add(string);
     // take the new version of the original, or stay with one's own
@@ -190,6 +194,61 @@ export component MissingPluginCard inherits Rectangle {
                 text: @tr("Install");
                 tonal: true;
                 clicked => { Blocks.open-plugin(root.slot.missing); }
+            }
+        }
+    }
+}
+
+// a widget that asks for data from the internet and was not allowed to yet, or was refused
+export component BlockAccessCard inherits Rectangle {
+    in property <length> at-least;
+    // the least width and the height it needs
+    callback sized(length, length);
+    property <length> tall: box.preferred-height;
+    property <length> narrow: box.min-width;
+    init => { root.sized(root.narrow, root.tall); }
+    changed tall => { root.sized(root.narrow, root.tall); }
+    changed narrow => { root.sized(root.narrow, root.tall); }
+    in property <BlockSlot> slot;
+    border-radius: Look.r-card;
+    background: Theme.surface-container-low;
+    height: max(root.at-least, box.preferred-height);
+    box := VerticalLayout {
+        // a little air above when the place is taller
+        y: min((parent.height - self.height) / 2, 24px);
+        height: self.preferred-height;
+        padding: 18px;
+        padding-left: 20px;
+        spacing: 10px;
+        VerticalLayout {
+            spacing: 3px;
+            Text {
+                text: root.slot.title;
+                font-family: Look.font-display;
+                font-weight: 500;
+                font-size: Look.text-body;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.slot.access == "ask" ? @tr("This widget wants data from the internet")
+                    : @tr("No permission to get this data. On a paired computer the main one decides.");
+                font-size: Look.text-small;
+                color: Theme.on-surface-variant;
+                wrap: word-wrap;
+            }
+        }
+        if root.slot.access == "ask": HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Btn {
+                text: @tr("Allow");
+                tonal: true;
+                clicked => { Blocks.allow(root.slot.id); }
+            }
+            Btn {
+                text: @tr("Remove");
+                clicked => { Blocks.remove(root.slot.id); }
             }
         }
     }
