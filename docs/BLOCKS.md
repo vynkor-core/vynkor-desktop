@@ -40,7 +40,9 @@ In dark mode:
 | ![weather dark](img/blocks/weather-dark.png) | ![plans dark](img/blocks/plans-dark.png) |
 | ![now-playing dark](img/blocks/now-playing-dark.png) | ![tasks dark](img/blocks/tasks-dark.png) |
 
-A widget whose plugin is not installed says so and offers to install it.
+A widget whose plugin is not installed says so and offers to install it. A widget you or the
+assistant made that wants data from the internet asks for your permission first (see
+[Safety](#safety)).
 
 ### Your copy and the original
 
@@ -244,7 +246,8 @@ show all of it).
 **Sources** are read-only plugin actions with how often to call them (`"5m"`, `"2h"`; at least
 1 minute, weather at least 10). A source used by several blocks is called once. A plugin that
 fails or doesn't answer in 20 s is tried again after 1, 2, 4 … up to 30 minutes. The block
-keeps its last values and gets `error`.
+keeps its last values and gets `error`. A plugin that is not up yet, as right after a start, is
+asked every 2 s for a minute first; until then the block is `loading`.
 
 Allowed: `weather_now`, `weather_forecast`, `event_upcoming`, `event_list`, `task_list`,
 `tasks_status`, `rss_articles`, `metrics_latest`, `sys_info`, `sys_battery`, `sys_volume`,
@@ -310,7 +313,8 @@ A mistake changes nothing. The error says `line:column: what is wrong`. When «T
 The app gives these actions to the agent by itself, and raises its `AGENT_PLUGIN_AI_MAX_TOKENS`
 to 4096 and `AGENT_PLUGIN_MAX_STEPS` to 20, which a block needs. Settings → Permissions turns
 them off. A widget whose plugin is not installed is put on Home with an **Install** button,
-and the reply says so (`missing_plugin`).
+and the reply says so (`missing_plugin`). One that waits for the user's permission has
+`needs_permission` in the reply; the assistant can't give it.
 A full reference config with every desktop action is in
 [`docs/config/agent.yaml`](config/agent.yaml).
 
@@ -335,6 +339,18 @@ call `press`. Buttons may run only the media actions above. Anything that change
 button, so the assistant's usual confirmations apply. A block that doesn't compile or crashes
 while loading shows «Widget "<title>" isn't working» with the reason, **Remove**, and, when there
 is an earlier version, **Bring back the previous one**.
+
+The weather comes from the internet, and the `weather` plugin needs `PERMISSION_NETWORK` from
+whoever asks. The kernel checks the app as a whole, so the app checks each widget
+(`crates/blocks/src/access.rs`):
+
+- a ready-made widget may make the requests of its original, also after its look was changed;
+- any other widget shows **Allow** and **Remove** instead of its content, and no plugin is asked
+  until you allow it. The permission is for that widget and those exact requests: another place or
+  another action asks again. It is kept in `blocks/.allowed.json`.
+
+On a paired computer the main one decides. Its kernel gives paired devices no
+`PERMISSION_NETWORK`, so the weather widget says there that it has no permission.
 
 ## Building and pictures
 

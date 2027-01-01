@@ -37,6 +37,8 @@ pub struct SlotInfo {
     pub card: String,
     /// the plugin it needs, when that is not installed
     pub missing: String,
+    /// why it has no data: "ask", "refused" or empty
+    pub access: String,
 }
 
 type PressFn = Rc<dyn Fn(&str, &str)>;
@@ -56,6 +58,7 @@ struct View {
     spec: Option<BlockSpec>,
     broken: String,
     missing: String,
+    access: String,
     factory: ComponentFactory,
     live: Rc<RefCell<Live>>,
 }
@@ -431,6 +434,7 @@ impl BlockViews {
                             spec: None,
                             broken: why,
                             missing: String::new(),
+                            access: String::new(),
                             factory: ComponentFactory::default(),
                             live,
                         },
@@ -463,7 +467,11 @@ impl BlockViews {
                             .map(|(name, t)| (name.clone(), Value::String(t.as_str().into()))),
                     );
                     // code or texts changed: what it was waiting for did not
-                    let missing = self.views.remove(&b.id).map(|v| v.missing);
+                    let (missing, access) = self
+                        .views
+                        .remove(&b.id)
+                        .map(|v| (v.missing, v.access))
+                        .unwrap_or_default();
                     let live = Rc::new(RefCell::new(start));
                     let (broken, factory) = match built {
                         Ok(def) => (String::new(), self.factory(&b.id, def, live.clone())),
@@ -476,7 +484,8 @@ impl BlockViews {
                             title: b.spec.title.clone(),
                             spec: Some(b.spec),
                             broken,
-                            missing: missing.unwrap_or_default(),
+                            missing,
+                            access,
                             factory,
                             live,
                         },
@@ -529,6 +538,7 @@ impl BlockViews {
             version: v.hash,
             card: v.live.borrow().card.name().to_string(),
             missing: v.missing.clone(),
+            access: v.access.clone(),
         })
     }
 
@@ -536,6 +546,13 @@ impl BlockViews {
     pub fn set_missing(&mut self, id: &str, plugin: &str) {
         if let Some(v) = self.views.get_mut(id) {
             v.missing = plugin.to_string();
+        }
+    }
+
+    /// why block `id` has no data, as `Event::BlockData` says it
+    pub fn set_access(&mut self, id: &str, access: &str) {
+        if let Some(v) = self.views.get_mut(id) {
+            v.access = access.to_string();
         }
     }
 

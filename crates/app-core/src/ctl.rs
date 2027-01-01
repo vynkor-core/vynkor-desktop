@@ -274,6 +274,20 @@ async fn handle(
                 message: "blocks are not available here".into(),
             },
         },
+        Ok(Request::BlockAllow { id }) => match &blocks {
+            Some(b) => match blocks::access::allow(&b.files, &id) {
+                Ok(()) => {
+                    b.refresher.wake.notify_one();
+                    Response::Ok {
+                        message: "allowed".into(),
+                    }
+                }
+                Err(message) => Response::Error { message },
+            },
+            None => Response::Error {
+                message: "blocks are not available here".into(),
+            },
+        },
         Ok(Request::BlockAdd { preset }) => match &blocks {
             Some(b) => {
                 blocks::lang::follow(&b.files);

@@ -34,6 +34,10 @@ pub enum Request {
     BlockRemove {
         id: String,
     },
+    /// let a free block ask for the data on its «needs your permission» card
+    BlockAllow {
+        id: String,
+    },
     /// put a ready-made block on home, from Settings → Home
     BlockAdd {
         preset: String,
@@ -424,6 +428,10 @@ pub enum Event {
         /// the plugin it shows, when none of its plugins is installed
         #[serde(default)]
         missing: String,
+        /// "ask": the person has to allow the widget its data first; "refused": the kernel
+        /// did not give it; empty: nothing stands in the way
+        #[serde(default)]
+        access: String,
     },
 }
 

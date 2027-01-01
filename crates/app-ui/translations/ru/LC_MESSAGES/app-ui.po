@@ -2269,6 +2269,12 @@ msgstr "Обновлять виджет до новой версии"
 msgid "Needs the “{}” plugin"
 msgstr "Нужен плагин «{}»"
 
+msgid "This widget wants data from the internet"
+msgstr "Виджету нужны данные из интернета"
+
+msgid "No permission to get this data. On a paired computer the main one decides."
+msgstr "Нет права получить эти данные. На подключённом компьютере это решает главный."
+
 msgid "Small cards for the Today column on Home. Want something else, or a photo? Ask the assistant: “make a widget with my tasks and the weather”."
 msgstr "Небольшие карточки для колонки «Сегодня» на главном экране. Нужно другое или фото? Попросите ассистента: «сделай виджет с моими задачами и погодой»."
 

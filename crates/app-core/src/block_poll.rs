@@ -12,6 +12,10 @@ use theme::look_change::Files;
 
 const BACKOFF_FIRST: Duration = Duration::from_secs(60);
 const BACKOFF_MAX: Duration = Duration::from_secs(30 * 60);
+/// after a start the widgets ask before the plugins are up: asked again this often,
+const STARTING_EVERY: Duration = Duration::from_secs(2);
+/// this many times, before it counts as a failure
+const STARTING_TRIES: u32 = 30;
 /// a plugin that has not answered by then counts as failed
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// a forced refresh calls a source at most this often
@@ -30,6 +34,17 @@ fn silence(action: &str, error: &str) -> bool {
     live(action)
         && (error.contains("ERR_MEDIA_NO_PLAYERS")
             || error.contains("no player is playing or paused"))
+}
+
+/// nobody to answer yet, rather than a bad answer. Also what a plugin says whose own
+/// helper (`network` for the weather) is not up
+fn not_up(error: &str) -> bool {
+    error.contains("action not found") || error.starts_with("kernel link ")
+}
+
+/// what the kernel says when the caller has no right to an action
+fn refused(error: &str) -> bool {
+    error == "permission denied"
 }
 
 /// one plugin call a block source needs
@@ -51,6 +66,8 @@ struct SourceState {
     /// when to call next; `None` while a call is out
     next: Option<Instant>,
     fails: u32,
+    /// how many times in a row nobody was there to answer
+    absent: u32,
     /// when the last call went out
     last_call: Option<Instant>,
     good: Option<Value>,
@@ -66,6 +83,28 @@ fn pace(action: &str, every: Duration) -> Duration {
     }
 }
 
+/// whether a block may have its data
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Access {
+    #[default]
+    Open,
+    /// it was not asked for: the person has to allow this widget first
+    Ask,
+    /// the kernel refused every request
+    Refused,
+}
+
+impl Access {
+    /// as the window gets it
+    pub fn name(self) -> &'static str {
+        match self {
+            Access::Open => "",
+            Access::Ask => "ask",
+            Access::Refused => "refused",
+        }
+    }
+}
+
 /// what a block shows right now
 #[derive(Debug, Clone, PartialEq)]
 pub struct BlockInputs {
@@ -74,6 +113,7 @@ pub struct BlockInputs {
     pub loading: bool,
     /// the plugin it needs, when none of its plugins is installed
     pub missing: String,
+    pub access: Access,
 }
 
 #[derive(Default)]
@@ -166,9 +206,17 @@ impl Poller {
             Err(e) if silence(&call.action, &e) => Ok(json!({})),
             other => other,
         };
+        if let Err(e) = &answer {
+            if !live(&call.action) && not_up(e) && st.absent < STARTING_TRIES {
+                st.absent += 1;
+                st.next = Some(now + STARTING_EVERY);
+                return;
+            }
+        }
         st.answered = true;
         match answer {
             Ok(v) => {
+                st.absent = 0;
                 st.good = Some(v);
                 st.error = None;
                 st.fails = 0;
@@ -188,6 +236,15 @@ impl Poller {
                 st.next = Some(now + backoff);
             }
         }
+    }
+
+    /// when to ask again a plugin that was not up yet
+    pub fn starting(&self) -> Option<Instant> {
+        self.sources
+            .values()
+            .filter(|st| (1..STARTING_TRIES).contains(&st.absent))
+            .filter_map(|st| st.next)
+            .min()
     }
 
     /// is there anything to ask every few seconds
@@ -236,6 +293,7 @@ impl Poller {
         let mut values = Map::new();
         let mut errors = Vec::new();
         let mut loading = false;
+        let mut refusals = 0;
         for src in spec.sources.values() {
             let call = SourceCall {
                 action: src.action.clone(),
@@ -244,6 +302,7 @@ impl Poller {
             match self.sources.get(&call.key()) {
                 Some(st) if st.answered => {
                     if let Some(e) = &st.error {
+                        refusals += usize::from(refused(e));
                         errors.push(format!("{}: {e}", src.action));
                     }
                 }
@@ -269,6 +328,12 @@ impl Poller {
             error: errors.join("; "),
             loading,
             missing: String::new(),
+            // a block with some of its data still shows that
+            access: if refusals > 0 && refusals == spec.sources.len() {
+                Access::Refused
+            } else {
+                Access::Open
+            },
         }
     }
 }
@@ -375,8 +440,12 @@ pub async fn tick(
         .into_iter()
         .filter_map(Result::ok)
         .collect();
+    let catalog = blocks::Catalog::load(files);
+    let (waiting, open): (Vec<_>, Vec<_>) = blocks
+        .into_iter()
+        .partition(|b| blocks::access::waits(files, &catalog, b));
     let calls = match poller.lock() {
-        Ok(mut p) => p.due(Instant::now(), &blocks),
+        Ok(mut p) => p.due(Instant::now(), &open),
         Err(_) => return Vec::new(),
     };
     for call in calls {
@@ -399,16 +468,22 @@ pub async fn tick(
     let Ok(p) = poller.lock() else {
         return Vec::new();
     };
-    blocks
+    // a waiting block gets nothing, also not what another block was told
+    let nothing = Poller::default();
+    let inputs = |b: &blocks::Block, from: &Poller, access: Option<Access>| {
+        let got = from.values(&b.spec);
+        let inputs = BlockInputs {
+            missing: installed.map_or_else(String::new, |i| missing(&b.spec, i)),
+            access: access.unwrap_or(got.access),
+            ..got
+        };
+        (b.id.clone(), inputs)
+    };
+    let open = open.iter().map(|b| inputs(b, &p, None));
+    let waiting = waiting
         .iter()
-        .map(|b| {
-            let inputs = BlockInputs {
-                missing: installed.map_or_else(String::new, |i| missing(&b.spec, i)),
-                ..p.values(&b.spec)
-            };
-            (b.id.clone(), inputs)
-        })
-        .collect()
+        .map(|b| inputs(b, &nothing, Some(Access::Ask)));
+    open.chain(waiting).collect()
 }
 
 #[cfg(test)]
@@ -600,6 +675,71 @@ mod tests {
             r#"{"title":"W","sources":{"w":{"action":"weather_now","params":{"lat":1,"lon":2},"every":"15m"}}}"#,
         );
         assert_eq!(p.due(Instant::now(), &[weather("a"), other]).len(), 2);
+    }
+
+    #[test]
+    fn a_plugin_that_is_starting_is_asked_every_two_seconds() {
+        let mut p = Poller::default();
+        let blocks = [weather("a")];
+        let spec = &blocks[0].spec;
+        let mut t = Instant::now();
+        for e in [
+            "kernel link not connected",
+            "action not found",
+            "network plugin error: action not found",
+        ] {
+            let c = p.due(t, &blocks).remove(0);
+            p.record(&c, t, Err(e.into()));
+            let v = p.values(spec);
+            assert!(v.loading && v.error.is_empty(), "{e}: {v:?}");
+            t += STARTING_EVERY;
+            assert_eq!(p.starting(), Some(t));
+        }
+        let c = p.due(t, &blocks).remove(0);
+        p.record(&c, t, Ok(json!({"name": "Tashkent"})));
+        assert_eq!(p.values(spec).values["place"], "Tashkent");
+        assert_eq!(p.starting(), None);
+        // it restarts: what it said stays on the screen
+        t += Duration::from_secs(900);
+        let c = p.due(t, &blocks).remove(0);
+        p.record(&c, t, Err("action not found".into()));
+        let v = p.values(spec);
+        assert_eq!(
+            (v.error.as_str(), &v.values["place"]),
+            ("", &json!("Tashkent"))
+        );
+        assert!(p.starting().is_some());
+    }
+
+    #[test]
+    fn a_plugin_that_never_comes_is_a_failure_after_a_minute() {
+        let mut p = Poller::default();
+        let blocks = [battery("b")];
+        let t0 = Instant::now();
+        let mut t = t0;
+        while !p.values(&blocks[0].spec).error.contains("not found") {
+            let c = p.due(t, &blocks).remove(0);
+            p.record(&c, t, Err("action not found".into()));
+            t += STARTING_EVERY;
+            assert!(t - t0 < 2 * MIN);
+        }
+        assert!(t - t0 >= MIN);
+        assert_eq!(p.starting(), None);
+        assert!(p.due(t, &blocks).is_empty(), "and backs off from then on");
+    }
+
+    #[test]
+    fn a_refusal_is_told_from_an_empty_answer() {
+        let mut p = Poller::default();
+        let t = Instant::now();
+        let w = weather("a");
+        let c = p.due(t, std::slice::from_ref(&w)).remove(0);
+        p.record(&c, t, Err("permission denied".into()));
+        assert_eq!(p.values(&w.spec).access, Access::Refused);
+        let b = battery("b");
+        let c = p.due(t, std::slice::from_ref(&b)).remove(0);
+        p.record(&c, t, Err("plugin not running".into()));
+        assert_eq!(p.values(&b.spec).access, Access::Open);
     }
 
     #[test]

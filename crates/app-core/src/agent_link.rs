@@ -21,12 +21,14 @@ use vynkor_sdk::{VynkorClient, VynkorError};
 
 pub const PLUGIN_ID: &str = "desktop";
 
-/// secrets: the voice API keys live in the `secrets` plugin, read as `desktop`
-const PERMISSIONS: [&str; 4] = [
+/// secrets: the voice API keys live in the `secrets` plugin, read as `desktop`.
+/// network: for the widgets' weather; which widget may use it is checked in `block_poll`
+const PERMISSIONS: [&str; 5] = [
     "PERMISSION_AUDIO_STREAM",
     "PERMISSION_IPC_SEND",
     "PERMISSION_EVENT_PUBLISH",
     "PERMISSION_SECRETS",
+    "PERMISSION_NETWORK",
 ];
 /// where the microphone goes while a name is awaited
 const EARS: &str = "speech";
@@ -961,6 +963,15 @@ mod tests {
             action: action.into(),
             params_json: b"{}".to_vec(),
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_window_may_do_all_its_widgets_may_ask_for() {
+        for action in blocks::SOURCES {
+            if let Some(p) = blocks::access::source_permission(action) {
+                assert!(PERMISSIONS.contains(&p), "{action} needs {p}");
+            }
         }
     }
 
