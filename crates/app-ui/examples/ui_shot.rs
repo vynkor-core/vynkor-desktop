@@ -752,6 +752,42 @@ fn sample(w: &AppWindow, thinking: bool) {
             ..Default::default()
         })
         .collect();
+    let asked = [
+        (true, "Will it rain? Note it if so", serde_json::json!([])),
+        (
+            false,
+            "Yes, after three. Saved.",
+            serde_json::json!([{"tool": "weather_now"}, {"tool": "weather_forecast"}, {"tool": "note_create"}]),
+        ),
+        (
+            true,
+            "Send it to Ann and turn the lamp off",
+            serde_json::json!([]),
+        ),
+        (
+            false,
+            "The lamp is off. Telegram did not answer, so the message is not sent.",
+            serde_json::json!([{"tool": "contact_resolve"}, {"tool": "tg_send_message", "error": "timeout"},
+                {"tool": "home_set"}, {"tool": "my-phone.battery"}, {"tool": "gh_search"}]),
+        ),
+    ];
+    bubbles.extend(asked.into_iter().map(|(me, text, trace)| {
+        let used: Vec<UsedData> = app_ui::tools_used::from_trace(&trace)
+            .into_iter()
+            .map(|u| UsedData {
+                plugin: u.plugin.into(),
+                name: u.name.into(),
+                what: u.what.into(),
+                failed: u.failed,
+            })
+            .collect();
+        BubbleData {
+            role: if me { 0 } else { 1 },
+            text: text.into(),
+            used: ModelRc::new(VecModel::from(used)),
+            ..Default::default()
+        }
+    }));
     if thinking {
         bubbles.push(BubbleData {
             role: 2,

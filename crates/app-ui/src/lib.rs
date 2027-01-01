@@ -29,6 +29,7 @@ pub mod sound;
 pub mod spending;
 pub mod store;
 pub mod talk;
+pub mod tools_used;
 pub mod ui;
 
 /// hidden this long: save the state and unload

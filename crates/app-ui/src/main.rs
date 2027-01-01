@@ -18,7 +18,7 @@ use app_ui::sound::{self, Cue};
 use app_ui::HIDDEN_EXIT;
 use clap::Parser;
 use ipc_local::{Event, Request, Response};
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 mod blocks_glue;
 mod glue;
@@ -1453,18 +1453,32 @@ impl ChatsCtl {
                 }
             })
             .collect();
-        let bubbles: Vec<BubbleData> = m
+        let mut bubbles: Vec<BubbleData> = m
             .bubbles()
             .into_iter()
             .map(|b| match b.role {
                 chats::Role::User => bubble(0, b.text, ""),
-                chats::Role::Agent => bubble(1, b.text, ""),
+                chats::Role::Agent => {
+                    let used: Vec<_> = b.used.into_iter().map(used_row).collect();
+                    BubbleData {
+                        used: ModelRc::new(VecModel::from(used)),
+                        ..bubble(1, b.text, "")
+                    }
+                }
                 chats::Role::Pending => bubble(2, b.text, ""),
                 chats::Role::Confirm { goal_id, tool } => bubble(3, tool, &goal_id),
                 chats::Role::Error => bubble(4, b.text, ""),
             })
             .collect();
         w.set_chat_rows(ModelRc::new(VecModel::from(rows)));
+        // the same plugins in a new model would look like a change on every poll
+        for (i, b) in bubbles.iter_mut().enumerate() {
+            if let Some(old) = self.bubbles.row_data(i) {
+                if old.used.iter().eq(b.used.iter()) {
+                    b.used = old.used;
+                }
+            }
+        }
         // a row of another kind is a new bubble: it animates in
         sync_model(&self.bubbles, bubbles, |a, b| {
             a.role == b.role && a.goal_id == b.goal_id
@@ -1493,6 +1507,16 @@ fn bubble(role: i32, text: String, goal_id: &str) -> BubbleData {
         role,
         text: text.into(),
         goal_id: goal_id.into(),
+        ..Default::default()
+    }
+}
+
+fn used_row(u: app_ui::tools_used::Used) -> UsedData {
+    UsedData {
+        plugin: u.plugin.into(),
+        name: u.name.into(),
+        what: u.what.into(),
+        failed: u.failed,
     }
 }
 
