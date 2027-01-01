@@ -82,9 +82,14 @@ impl Action {
         }
     }
 
-    /// a critical action is never done without a question
+    /// never done without a question: the critical ones, and those that change what the
+    /// plugins may do
+    fn guarded(&self) -> bool {
+        self.risk == "critical" || crate::settings_actions::asks_each_time(&self.name)
+    }
+
     fn fit(&self, mode: Mode) -> Mode {
-        if mode == Mode::Allow && self.risk == "critical" {
+        if mode == Mode::Allow && self.guarded() {
             Mode::Ask
         } else {
             mode
@@ -125,6 +130,7 @@ fn groups(cfg: &LoadedConfig) -> Vec<Group> {
     let own = crate::look_actions::specs()
         .into_iter()
         .chain(crate::block_actions::specs())
+        .chain(crate::settings_actions::specs())
         .map(|s| Action {
             name: s.name,
             description: s.description,
@@ -306,7 +312,7 @@ pub fn is_critical(cfg: &LoadedConfig, tool: &str) -> bool {
     groups(cfg)
         .iter()
         .flat_map(|g| &g.actions)
-        .any(|a| a.name == tool && a.risk == "critical")
+        .any(|a| a.name == tool && a.guarded())
 }
 
 /// where the assistant is managed: on the host, once its plugin is there
@@ -409,7 +415,7 @@ pub fn view(cfg: &LoadedConfig) -> Result<Value, String> {
                 .iter()
                 .map(|a| {
                     json!({"name": a.name, "description": a.description,
-                        "mode": mode_of(a, &c), "critical": a.risk == "critical"})
+                        "mode": mode_of(a, &c), "critical": a.guarded()})
                 })
                 .collect();
             json!({"id": g.id, "name": g.name, "actions": actions})
@@ -589,6 +595,22 @@ mod tests {
         // only the tools file changed: the agent reads it by itself
         assert!(!run(&main).0);
         assert!(!read().contains("note_create"));
+    }
+
+    #[test]
+    fn what_changes_settings_is_asked_about_every_time() {
+        let (_d, main) = host("");
+        let name = crate::settings_actions::EVENT_ALLOW;
+        let (_, allowed, always) = run(&main);
+        assert!(allowed.iter().any(|x| x == name));
+        assert!(always.is_empty());
+        assert_eq!(mode(&main, name), "ask");
+        set(&main, name, Mode::Allow);
+        assert!(run(&main).2.is_empty(), "«always» does not stick");
+        assert_eq!(mode(&main, name), "ask");
+        assert!(is_critical(&crate::config::load(&main).unwrap(), name));
+        set(&main, name, Mode::Off);
+        assert!(!run(&main).1.iter().any(|x| x == name));
     }
 
     #[test]

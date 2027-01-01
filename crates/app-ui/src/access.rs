@@ -151,6 +151,7 @@ pub fn known_label(name: &str) -> Option<String> {
         "rule_delete" => "Delete an automation",
         "rule_enable" => "Turn an automation on or off",
         "rule_list" => "List the automations",
+        "automation_event_allow" => "Let automations react to an event",
         "look_get" => "See how the app looks",
         "look_change" => "Change the theme and the look",
         "home_get" => "See what stands where on Home",

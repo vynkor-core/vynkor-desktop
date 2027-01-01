@@ -265,6 +265,16 @@ hand. A list written by hand before this existed is taken over once: what was no
 except the app's own actions (the look and the blocks). Only the computer that runs the
 assistant can change permissions.
 
+### Automations
+
+The assistant can make a rule: when an event comes, do this. The `automations` plugin gets no
+events until somebody allows them, so after it made a rule on a new event the assistant asks
+to let automations react to it, by the event's name. On a yes the app writes the event in
+`plugins.d/automations.yaml`, in `AUTOMATIONS_PLUGIN_EVENT_TYPES` and in `allowed_events`, and
+the plugin starts anew. The question comes every time: this action has no **Allow** and no
+**Always allow**. It takes the events of one plugin only, never all of them, and no other
+plugin can call it. To take an event back, remove it in the settings of the plugin.
+
 ### Agents
 
 The first one takes one step: Settings → Agents (or **By name** under the circle on Home, or Settings →

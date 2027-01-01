@@ -354,8 +354,98 @@ pub(crate) fn set(cfg: &LoadedConfig, id: &str, values: &Value) -> Result<bool, 
         def.mode = 0o600;
     }
     def.edit(|e| *e = env)?;
+    if id == AUTOMATIONS {
+        open_events(&mut def, &before)?;
+    }
     save(&def)?;
     Ok(true)
+}
+
+const AUTOMATIONS: &str = "automations";
+const EVENT_TYPES: &str = "AUTOMATIONS_PLUGIN_EVENT_TYPES";
+
+/// The kernel hands a plugin only the events its drop-in lists in `allowed_events`, so the
+/// list the plugin reads means nothing without the same names there. What was taken off the
+/// plugin's list goes, what somebody wrote only there stays
+fn open_events(def: &mut Def, before: &Env) -> Result<(), String> {
+    let list = |env: &Env| items(env_get(env, EVENT_TYPES).unwrap_or_default());
+    let (old, now) = (list(before), list(&def.env()?));
+    let mut open: Vec<String> = match def.doc.get("allowed_events") {
+        None | Some(serde_yaml::Value::Null) => vec![],
+        Some(v) => serde_yaml::from_value(v.clone())
+            .map_err(|_| format!("{}: `allowed_events` is not a list", def.path.display()))?,
+    };
+    let was = open.clone();
+    open.retain(|e| now.contains(e) || !old.contains(e));
+    for e in now {
+        if !open.contains(&e) {
+            open.push(e);
+        }
+    }
+    if open == was {
+        return Ok(());
+    }
+    let path = def.path.display().to_string();
+    def.doc
+        .as_mapping_mut()
+        .ok_or_else(|| format!("{path} is not a plugin definition"))?
+        .insert(
+            "allowed_events".into(),
+            serde_yaml::Value::Sequence(open.into_iter().map(Into::into).collect()),
+        );
+    Ok(())
+}
+
+/// `plugin.<id>.<event>`, or every event of that one plugin with a `*` at the end
+fn event_source(event: &str) -> Option<&str> {
+    let (id, name) = event.strip_prefix("plugin.")?.split_once('.')?;
+    let plain = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+    };
+    let name = name.strip_suffix('*').map_or(name, |rest| {
+        // `plugin.x.*` and `plugin.x.door_*`
+        if rest.is_empty() {
+            "any"
+        } else {
+            rest
+        }
+    });
+    (event.len() <= 128 && plain(id) && plain(name)).then_some(id)
+}
+
+/// automations may react to `event` from now on; false when they already could
+pub(crate) fn allow_event(cfg: &LoadedConfig, event: &str) -> Result<bool, String> {
+    if event_source(event).is_none() {
+        return Err(format!(
+            "`{event}` is not an event of one plugin; write it as plugin.<id>.<event>"
+        ));
+    }
+    let mut def = load_def(cfg, AUTOMATIONS)?;
+    let had = def.doc.clone();
+    let before = def.env()?;
+    let mut list = items(env_get(&before, EVENT_TYPES).unwrap_or_default());
+    if !list
+        .iter()
+        .any(|e| vynkor::events::pattern::covers(e, event))
+    {
+        list.push(event.to_string());
+        def.edit(|env| env_set(env, EVENT_TYPES, &list.join(",")))?;
+    }
+    open_events(&mut def, &before)?;
+    if def.doc == had {
+        return Ok(false);
+    }
+    save(&def)?;
+    Ok(true)
+}
+
+/// the plugin an event comes from, unless it is set up on this computer
+pub(crate) fn missing_source(cfg: &LoadedConfig, event: &str) -> Option<String> {
+    event_source(event)
+        .filter(|id| !cfg.kernel.plugins.iter().any(|p| p.id == *id))
+        .map(str::to_string)
 }
 
 /// the `env` of the plugin, for the app only: it has the keys in it

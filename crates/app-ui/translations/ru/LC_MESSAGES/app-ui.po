@@ -2359,6 +2359,9 @@ msgstr "Удалять автоматизацию"
 msgid "Turn an automation on or off"
 msgstr "Включать и выключать автоматизацию"
 
+msgid "Let automations react to an event"
+msgstr "Разрешить автоматизациям реагировать на событие"
+
 msgid "List the automations"
 msgstr "Смотреть автоматизации"
 

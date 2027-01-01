@@ -154,8 +154,9 @@ fn goal_of(reference: &str) -> &str {
     reference.split('#').next().unwrap_or_default()
 }
 
-/// runs one action another plugin asked the desktop for: the reply's `data_json` or an error
-pub type ActionHandler = Box<dyn Fn(&str, &[u8]) -> Result<Vec<u8>, String> + Send + Sync>;
+/// runs one action another plugin asked the desktop for, `(caller, action, params)`: the
+/// reply's `data_json` or an error. The kernel names the caller, no plugin can lie about it
+pub type ActionHandler = Box<dyn Fn(&str, &str, &[u8]) -> Result<Vec<u8>, String> + Send + Sync>;
 
 /// a fresh `cancel_key` per chat turn: unique within this process and across restarts
 fn next_cancel_key() -> String {
@@ -257,7 +258,7 @@ impl AgentLink {
     /// register what answers the declared actions; set once, later calls are ignored
     pub fn on_action(
         &self,
-        handler: impl Fn(&str, &[u8]) -> Result<Vec<u8>, String> + Send + Sync + 'static,
+        handler: impl Fn(&str, &str, &[u8]) -> Result<Vec<u8>, String> + Send + Sync + 'static,
     ) {
         let _ = self.provider.set(Box::new(handler));
     }
@@ -639,11 +640,13 @@ async fn connect(socket_path: &str, auth: Option<&LinkAuth>) -> anyhow::Result<V
         actions: crate::look_actions::ACTIONS
             .iter()
             .chain(crate::block_actions::ACTIONS.iter())
+            .chain(crate::settings_actions::ACTIONS.iter())
             .map(|a| a.to_string())
             .collect(),
         action_specs: crate::look_actions::specs()
             .into_iter()
             .chain(crate::block_actions::specs())
+            .chain(crate::settings_actions::specs())
             .collect(),
         ipc_targets: vec![EARS.into()],
         ..Default::default()
@@ -686,7 +689,7 @@ struct Pending {
 /// answer a request routed to the desktop plugin
 fn provide(provider: &OnceLock<ActionHandler>, req: &ActionRequest) -> ActionResponse {
     let outcome = match provider.get() {
-        Some(h) => h(&req.action, &req.params_json),
+        Some(h) => h(&req.caller_plugin_id, &req.action, &req.params_json),
         None => Err("the desktop app is still starting".into()),
     };
     info!(action = %req.action, caller = %req.caller_plugin_id, ok = outcome.is_ok(), "desktop action");
@@ -981,7 +984,7 @@ mod tests {
         let r = provide(&p, &req("look_get"));
         assert_eq!(r.status, ActionStatus::ActionError as i32);
         assert!(r.error.contains("starting"), "{}", r.error);
-        let _ = p.set(Box::new(|action, _| match action {
+        let _ = p.set(Box::new(|_, action, _| match action {
             "look_get" => Ok(b"{\"ok\":true}".to_vec()),
             _ => Err("unknown".into()),
         }));
