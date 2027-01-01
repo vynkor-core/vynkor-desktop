@@ -1015,6 +1015,234 @@ msgstr "Спросите"
 msgid "Try other words."
 msgstr "Попробуйте другие слова."
 
+msgid "{}: {}. It did not work"
+msgstr "{}: {}. Не получилось"
+
+msgid "Find a contact"
+msgstr "Найти контакт"
+
+msgid "Add a contact"
+msgstr "Добавить контакт"
+
+msgid "Edit a contact"
+msgstr "Изменить контакт"
+
+msgid "See birthdays"
+msgstr "Смотреть дни рождения"
+
+msgid "Send a message"
+msgstr "Отправить сообщение"
+
+msgid "Read messages"
+msgstr "Читать сообщения"
+
+msgid "Search messages"
+msgstr "Искать в сообщениях"
+
+msgid "List the chats"
+msgstr "Смотреть список чатов"
+
+msgid "Switch a device"
+msgstr "Переключить устройство"
+
+msgid "List the devices"
+msgstr "Смотреть устройства"
+
+msgid "See the state of devices"
+msgstr "Смотреть состояние устройств"
+
+msgid "Run a scene"
+msgstr "Запустить сцену"
+
+msgid "List the scenes"
+msgstr "Смотреть сцены"
+
+msgid "Search the web"
+msgstr "Искать в интернете"
+
+msgid "Read a page"
+msgstr "Читать страницу"
+
+msgid "List the mail"
+msgstr "Смотреть почту"
+
+msgid "Read a letter"
+msgstr "Читать письмо"
+
+msgid "Send a letter"
+msgstr "Отправить письмо"
+
+msgid "Save a draft"
+msgstr "Сохранить черновик"
+
+msgid "Create an event"
+msgstr "Создать событие"
+
+msgid "See the calendar"
+msgstr "Смотреть календарь"
+
+msgid "Edit an event"
+msgstr "Изменить событие"
+
+msgid "Delete an event"
+msgstr "Удалить событие"
+
+msgid "Play"
+msgstr "Включить воспроизведение"
+
+msgid "Pause"
+msgstr "Поставить на паузу"
+
+msgid "Switch the track"
+msgstr "Переключить трек"
+
+msgid "See what is playing"
+msgstr "Смотреть, что играет"
+
+msgid "Find files"
+msgstr "Найти файлы"
+
+msgid "Read a file"
+msgstr "Читать файл"
+
+msgid "Write a file"
+msgstr "Записать файл"
+
+msgid "Move a file"
+msgstr "Переместить файл"
+
+msgid "Delete a file"
+msgstr "Удалить файл"
+
+msgid "Open an app"
+msgstr "Открыть приложение"
+
+msgid "Run a command"
+msgstr "Выполнить команду"
+
+msgid "List the apps"
+msgstr "Смотреть приложения"
+
+msgid "Set a timer"
+msgstr "Поставить таймер"
+
+msgid "Set an alarm"
+msgstr "Поставить будильник"
+
+msgid "List the timers"
+msgstr "Смотреть таймеры"
+
+msgid "Stop a timer"
+msgstr "Остановить таймер"
+
+msgid "Find a place"
+msgstr "Найти место"
+
+msgid "Plan a route"
+msgstr "Проложить маршрут"
+
+msgid "See exchange rates"
+msgstr "Смотреть курс валют"
+
+msgid "Convert units"
+msgstr "Перевести единицы"
+
+msgid "Write down an expense"
+msgstr "Записать расход"
+
+msgid "See the spending"
+msgstr "Смотреть расходы"
+
+msgid "Open a page"
+msgstr "Открыть страницу"
+
+msgid "Read the open tabs"
+msgstr "Читать открытые вкладки"
+
+msgid "Read the clipboard"
+msgstr "Читать буфер обмена"
+
+msgid "Copy to the clipboard"
+msgstr "Скопировать в буфер обмена"
+
+msgid "Switch the window"
+msgstr "Переключить окно"
+
+msgid "Close a window"
+msgstr "Закрыть окно"
+
+msgid "List the windows"
+msgstr "Смотреть окна"
+
+msgid "Take a screenshot"
+msgstr "Сделать снимок экрана"
+
+msgid "Read the text on the screen"
+msgstr "Прочитать текст с экрана"
+
+msgid "Send a notification"
+msgstr "Отправить уведомление"
+
+msgid "Read the news"
+msgstr "Читать новости"
+
+msgid "Find a video"
+msgstr "Найти видео"
+
+msgid "Read what is said in a video"
+msgstr "Читать текст видео"
+
+msgid "Play a video"
+msgstr "Включить видео"
+
+msgid "Look in past chats"
+msgstr "Искать в прошлых чатах"
+
+msgid "Flashlight"
+msgstr "Фонарик"
+
+msgid "Calls"
+msgstr "Звонки"
+
+msgid "SMS"
+msgstr "SMS"
+
+msgid "Contacts"
+msgstr "Контакты"
+
+msgid "Calendar"
+msgstr "Календарь"
+
+msgid "Apps"
+msgstr "Приложения"
+
+msgid "Ringer mode"
+msgstr "Режим звонка"
+
+msgid "Do Not Disturb"
+msgstr "Режим «Не беспокоить»"
+
+msgid "Screen brightness"
+msgstr "Яркость экрана"
+
+msgid "Clipboard"
+msgstr "Буфер обмена"
+
+msgid "Battery"
+msgstr "Батарея"
+
+msgid "Location"
+msgstr "Местоположение"
+
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "About the phone"
+msgstr "Сведения о телефоне"
+
 msgid "Type, or talk on Home"
 msgstr "Напишите или поговорите на главной"
 
@@ -2130,234 +2358,6 @@ msgstr "Удалять автоматизацию"
 
 msgid "Turn an automation on or off"
 msgstr "Включать и выключать автоматизацию"
-
-msgid "{}: {}. It did not work"
-msgstr "{}: {}. Не получилось"
-
-msgid "Find a contact"
-msgstr "Найти контакт"
-
-msgid "Add a contact"
-msgstr "Добавить контакт"
-
-msgid "Edit a contact"
-msgstr "Изменить контакт"
-
-msgid "See birthdays"
-msgstr "Смотреть дни рождения"
-
-msgid "Send a message"
-msgstr "Отправить сообщение"
-
-msgid "Read messages"
-msgstr "Читать сообщения"
-
-msgid "Search messages"
-msgstr "Искать в сообщениях"
-
-msgid "List the chats"
-msgstr "Смотреть список чатов"
-
-msgid "Switch a device"
-msgstr "Переключить устройство"
-
-msgid "List the devices"
-msgstr "Смотреть устройства"
-
-msgid "See the state of devices"
-msgstr "Смотреть состояние устройств"
-
-msgid "Run a scene"
-msgstr "Запустить сцену"
-
-msgid "List the scenes"
-msgstr "Смотреть сцены"
-
-msgid "Search the web"
-msgstr "Искать в интернете"
-
-msgid "Read a page"
-msgstr "Читать страницу"
-
-msgid "List the mail"
-msgstr "Смотреть почту"
-
-msgid "Read a letter"
-msgstr "Читать письмо"
-
-msgid "Send a letter"
-msgstr "Отправить письмо"
-
-msgid "Save a draft"
-msgstr "Сохранить черновик"
-
-msgid "Create an event"
-msgstr "Создать событие"
-
-msgid "See the calendar"
-msgstr "Смотреть календарь"
-
-msgid "Edit an event"
-msgstr "Изменить событие"
-
-msgid "Delete an event"
-msgstr "Удалить событие"
-
-msgid "Play"
-msgstr "Включить воспроизведение"
-
-msgid "Pause"
-msgstr "Поставить на паузу"
-
-msgid "Switch the track"
-msgstr "Переключить трек"
-
-msgid "See what is playing"
-msgstr "Смотреть, что играет"
-
-msgid "Find files"
-msgstr "Найти файлы"
-
-msgid "Read a file"
-msgstr "Читать файл"
-
-msgid "Write a file"
-msgstr "Записать файл"
-
-msgid "Move a file"
-msgstr "Переместить файл"
-
-msgid "Delete a file"
-msgstr "Удалить файл"
-
-msgid "Open an app"
-msgstr "Открыть приложение"
-
-msgid "Run a command"
-msgstr "Выполнить команду"
-
-msgid "List the apps"
-msgstr "Смотреть приложения"
-
-msgid "Set a timer"
-msgstr "Поставить таймер"
-
-msgid "Set an alarm"
-msgstr "Поставить будильник"
-
-msgid "List the timers"
-msgstr "Смотреть таймеры"
-
-msgid "Stop a timer"
-msgstr "Остановить таймер"
-
-msgid "Find a place"
-msgstr "Найти место"
-
-msgid "Plan a route"
-msgstr "Проложить маршрут"
-
-msgid "See exchange rates"
-msgstr "Смотреть курс валют"
-
-msgid "Convert units"
-msgstr "Перевести единицы"
-
-msgid "Write down an expense"
-msgstr "Записать расход"
-
-msgid "See the spending"
-msgstr "Смотреть расходы"
-
-msgid "Open a page"
-msgstr "Открыть страницу"
-
-msgid "Read the open tabs"
-msgstr "Читать открытые вкладки"
-
-msgid "Read the clipboard"
-msgstr "Читать буфер обмена"
-
-msgid "Copy to the clipboard"
-msgstr "Скопировать в буфер обмена"
-
-msgid "Switch the window"
-msgstr "Переключить окно"
-
-msgid "Close a window"
-msgstr "Закрыть окно"
-
-msgid "List the windows"
-msgstr "Смотреть окна"
-
-msgid "Take a screenshot"
-msgstr "Сделать снимок экрана"
-
-msgid "Read the text on the screen"
-msgstr "Прочитать текст с экрана"
-
-msgid "Send a notification"
-msgstr "Отправить уведомление"
-
-msgid "Read the news"
-msgstr "Читать новости"
-
-msgid "Find a video"
-msgstr "Найти видео"
-
-msgid "Read what is said in a video"
-msgstr "Читать текст видео"
-
-msgid "Play a video"
-msgstr "Включить видео"
-
-msgid "Look in past chats"
-msgstr "Искать в прошлых чатах"
-
-msgid "Flashlight"
-msgstr "Фонарик"
-
-msgid "Calls"
-msgstr "Звонки"
-
-msgid "SMS"
-msgstr "SMS"
-
-msgid "Contacts"
-msgstr "Контакты"
-
-msgid "Calendar"
-msgstr "Календарь"
-
-msgid "Apps"
-msgstr "Приложения"
-
-msgid "Ringer mode"
-msgstr "Режим звонка"
-
-msgid "Do Not Disturb"
-msgstr "Режим «Не беспокоить»"
-
-msgid "Screen brightness"
-msgstr "Яркость экрана"
-
-msgid "Clipboard"
-msgstr "Буфер обмена"
-
-msgid "Battery"
-msgstr "Батарея"
-
-msgid "Location"
-msgstr "Местоположение"
-
-msgid "Wi-Fi"
-msgstr "Wi-Fi"
-
-msgid "Bluetooth"
-msgstr "Bluetooth"
-
-msgid "About the phone"
-msgstr "Сведения о телефоне"
 
 msgid "List the automations"
 msgstr "Смотреть автоматизации"
