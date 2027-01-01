@@ -40,12 +40,21 @@ pub struct BlocksGlue {
     restorable: RefCell<Vec<String>>,
     /// what the `Blocks.slots` model was built from; rebuilding it remakes the blocks
     drawn: RefCell<Vec<SlotKey>>,
+    slots_dirty: Cell<bool>,
     /// widgets on home and whether their originals moved on
     own: RefCell<Vec<Own>>,
     /// the Store's widgets with made-up data, built one a tick while they are looked at
-    shelf: RefCell<BlockViews>,
-    shelf_built: Cell<usize>,
-    shelf_drawn: RefCell<Vec<ShelfRow>>,
+    shelf: RefCell<Option<Shelf>>,
+}
+
+#[derive(Default)]
+struct Shelf {
+    previews: BlockViews,
+    all: Vec<blocks::Preset>,
+    built: usize,
+    drawn: Vec<ShelfRow>,
+    query: SharedString,
+    lang: blocks::lang::Lang,
 }
 
 #[derive(Clone, PartialEq)]
@@ -99,10 +108,9 @@ impl BlocksGlue {
             fed: Cell::new(None),
             restorable: RefCell::default(),
             drawn: RefCell::default(),
+            slots_dirty: Cell::new(true),
             own: RefCell::default(),
             shelf: RefCell::default(),
-            shelf_built: Cell::new(0),
-            shelf_drawn: RefCell::default(),
         });
         g.views
             .borrow_mut()
@@ -267,6 +275,7 @@ impl BlocksGlue {
             let mut views = self.views.borrow_mut();
             views.set_values(id, values, error, *loading);
             views.set_missing(id, missing);
+            self.slots_dirty.set(true);
         }
         if let Event::Look { .. } = ev {
             // a block change or its undo: look again now
@@ -275,18 +284,19 @@ impl BlocksGlue {
     }
 
     /// once a tick: rescan now and then, feed built-ins, keep the slots aligned with `cards`
-    pub fn poll(&self, w: &AppWindow, cards: &[SharedString]) {
+    pub fn poll(&self, w: &AppWindow, cards: &[SharedString], cards_changed: bool) {
         let now = Instant::now();
-        if self.scanned.get().is_none_or(|t| now - t >= RESCAN) {
+        let scan = self.scanned.get().is_none_or(|t| now - t >= RESCAN);
+        if scan {
             self.scanned.set(Some(now));
-            self.views
-                .borrow_mut()
-                .sync(blocks::store::list(&self.files));
+            let list = blocks::store::list(&self.files);
+            self.show_own(w, &list);
+            self.views.borrow_mut().sync(list);
             let ids = app_ui::blocks_view::restorable(&theme::look_change::history(&self.files));
             *self.restorable.borrow_mut() = ids;
-            self.show_own(w);
         }
-        if self.fed.get().is_none_or(|t| now - t >= BUILTINS_EVERY) {
+        let feed = self.fed.get().is_none_or(|t| now - t >= BUILTINS_EVERY);
+        if feed {
             self.fed.set(Some(now));
             let app = AppBits {
                 status: w.get_status().to_string(),
@@ -297,7 +307,13 @@ impl BlocksGlue {
         }
         if w.get_screen() == screen_index(Screen::Store) && w.global::<StoreState>().get_view() == 3
         {
-            self.show_shelf(w);
+            self.show_shelf(w, scan, feed);
+        } else {
+            self.close_shelf(w);
+        }
+        let dirty = self.slots_dirty.replace(false);
+        if !dirty && !cards_changed && !scan {
+            return;
         }
         let views = self.views.borrow();
         let restorable = self.restorable.borrow();
@@ -347,14 +363,14 @@ impl BlocksGlue {
     }
 
     /// the list in Settings
-    fn show_own(&self, w: &AppWindow) {
+    fn show_own(&self, w: &AppWindow, list: &[Result<blocks::Block, (String, String)>]) {
         let catalog = blocks::Catalog::load(&self.files);
-        let own: Vec<Own> = blocks::store::list(&self.files)
-            .into_iter()
+        let own: Vec<Own> = list
+            .iter()
             .map(|b| {
                 let (id, title) = match b {
-                    Ok(b) => (b.id, b.spec.title),
-                    Err((id, _)) => (id.clone(), id),
+                    Ok(b) => (b.id.clone(), b.spec.title.clone()),
+                    Err((id, _)) => (id.clone(), id.clone()),
                 };
                 let status = blocks::origin::status(&self.files, &catalog, &id);
                 Own {
@@ -384,18 +400,43 @@ impl BlocksGlue {
         *self.own.borrow_mut() = own;
     }
 
-    /// the Store's widgets that match its search
-    fn show_shelf(&self, w: &AppWindow) {
-        let all: Vec<blocks::Preset> = offered().collect();
-        let mut shelf = self.shelf.borrow_mut();
-        // compiling takes a moment: one more a tick keeps the window alive
-        let built = (self.shelf_built.get() + 1).min(all.len());
-        self.shelf_built.set(built);
-        app_ui::blocks_view::preview(&mut shelf, &all[..built]);
-        shelf.tick(chrono::Local::now(), &AppBits::default());
-        let query = w.global::<StoreState>().get_query().to_lowercase();
+    /// Both the Slint model and the factories retain compiled preview components.
+    pub fn close_shelf(&self, w: &AppWindow) {
+        if self.shelf.borrow_mut().take().is_some() {
+            w.global::<Blocks>().set_presets(ModelRc::default());
+        }
+    }
+
+    fn show_shelf(&self, w: &AppWindow, scan: bool, feed: bool) {
+        let mut state = self.shelf.borrow_mut();
+        let opening = state.is_none();
+        let shelf = state.get_or_insert_with(Shelf::default);
+        let lang = blocks::lang::current();
+        let query = w.global::<StoreState>().get_query();
+        let reload = opening || scan || lang != shelf.lang;
+        if reload {
+            shelf.all = offered().collect();
+            shelf.lang = lang;
+        }
+        let building = shelf.built < shelf.all.len();
+        if reload || building {
+            // Compile one additional preview per tick, then stop parsing specs.
+            shelf.built = (shelf.built + 1).min(shelf.all.len());
+            app_ui::blocks_view::preview(&mut shelf.previews, &shelf.all[..shelf.built]);
+        }
+        if feed || reload || building {
+            shelf
+                .previews
+                .tick(chrono::Local::now(), &AppBits::default());
+        }
+        if !reload && !building && shelf.query == query {
+            return;
+        }
+        shelf.query = query;
+        let query = shelf.query.to_lowercase();
         let own = self.own.borrow();
-        let shown: Vec<ShelfRow> = all
+        let shown: Vec<ShelfRow> = shelf
+            .all
             .iter()
             .map(|p| (p, p.title(), p.about()))
             .filter(|(p, title, about)| {
@@ -406,17 +447,17 @@ impl BlocksGlue {
             .map(|(p, title, about)| {
                 let home = own.iter().find(|o| o.origin == p.name);
                 let home = home.map(|o| o.id.clone()).unwrap_or_default();
-                let version = shelf.slot(&p.name).map_or(0, |s| s.version);
+                let version = shelf.previews.slot(&p.name).map_or(0, |s| s.version);
                 (p.name.clone(), title, about.to_string(), home, version)
             })
             .collect();
-        if *self.shelf_drawn.borrow() == shown {
+        if shelf.drawn == shown {
             return;
         }
         let rows: Vec<BlockPreset> = shown
             .iter()
             .map(|(name, title, about, home, _)| {
-                let slot = shelf.slot(name).filter(|s| s.broken.is_empty());
+                let slot = shelf.previews.slot(name).filter(|s| s.broken.is_empty());
                 BlockPreset {
                     name: name.as_str().into(),
                     title: title.as_str().into(),
@@ -433,6 +474,6 @@ impl BlocksGlue {
             .collect();
         w.global::<Blocks>()
             .set_presets(ModelRc::new(VecModel::from(rows)));
-        *self.shelf_drawn.borrow_mut() = shown;
+        shelf.drawn = shown;
     }
 }

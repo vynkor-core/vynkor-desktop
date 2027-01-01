@@ -62,6 +62,7 @@ pub struct SetupGlue {
     account: RefCell<AccountModel>,
     /// what the card shows now; the models are only replaced when it changes
     account_shown: RefCell<Option<AccountView>>,
+    account_rendered: Cell<Option<(i64, app_ui::i18n::Lang)>>,
     account_fetch: Cell<Option<Instant>>,
     usage_fetch: Cell<Option<Instant>>,
     usage_shown: RefCell<Option<UsageView>>,
@@ -123,6 +124,7 @@ impl SetupGlue {
             swatches_set: Cell::new(false),
             account: RefCell::default(),
             account_shown: RefCell::new(None),
+            account_rendered: Cell::new(None),
             account_fetch: Cell::new(None),
             usage_fetch: Cell::new(None),
             usage_shown: RefCell::new(None),
@@ -624,6 +626,9 @@ impl SetupGlue {
             st.set_agents(ModelRc::new(VecModel::from(rows)));
             *self.agents_shown.borrow_mut() = Some(agents);
         }
+    }
+
+    fn render_reflex(&self, st: &SettingsState, s: &SettingsModel) {
         let reflex = s.reflex();
         st.set_reflex_here(s.role() == "host");
         let files = s.reflex_files();
@@ -776,6 +781,7 @@ impl SetupGlue {
         while let Ok((op, resp)) = self.rx.try_recv() {
             if let Op::Account(a) = op {
                 self.account.borrow_mut().apply(a, &resp);
+                self.account_rendered.set(None);
                 if a == AccountOp::UseAi && matches!(resp, Response::Ok { .. }) {
                     // the AI plugin reads its key when the kernel starts: the banner
                     self.fetch();
@@ -855,7 +861,7 @@ impl SetupGlue {
             self.account_fetch();
         }
         // the usage asks the server more: only on Settings, once signed in
-        let signed_in = self.account.borrow().view().stage == account_view::Stage::In;
+        let signed_in = self.account.borrow().stage() == account_view::Stage::In;
         let usage_due = self
             .usage_fetch
             .get()
@@ -958,8 +964,17 @@ impl SetupGlue {
         let st = w.global::<SettingsState>();
         st.set_role(s.role().into());
         st.set_restart_banner(s.restart_banner());
-        self.render_voice(&st, &s);
-        self.render_agents(&st, &s);
+        let o = self.onb.borrow();
+        let settings = w.get_screen() == 5;
+        if settings || o.open {
+            self.render_voice(&st, &s);
+        }
+        if settings || w.get_screen() == 0 {
+            self.render_agents(&st, &s);
+        }
+        if settings {
+            self.render_reflex(&st, &s);
+        }
         st.set_stt_provider(s.text(&["voice", "stt_provider"]).into());
         st.set_tts_provider(s.text(&["voice", "tts_provider"]).into());
         st.set_tts_server(s.text(&["voice", "tts_server"]).into());
@@ -985,8 +1000,10 @@ impl SetupGlue {
             st.set_swatches(ModelRc::new(VecModel::from(rows)));
         }
 
-        let o = self.onb.borrow();
         w.set_onboarding_open(o.open);
+        if !o.open {
+            return;
+        }
         let st = w.global::<OnboardingState>();
         st.set_step(o.step.index());
         let (at, of) = o.progress();
@@ -1002,12 +1019,19 @@ impl SetupGlue {
         st.set_role(o.role.map_or("", Role::as_str).into());
         st.set_busy(o.busy);
         st.set_error(o.error.as_str().into());
-        st.set_models(ModelRc::new(VecModel::from(
-            o.models
-                .iter()
-                .map(|m| SharedString::from(m.as_str()))
-                .collect::<Vec<_>>(),
-        )));
+        use slint::Model;
+        if st
+            .get_models()
+            .iter()
+            .ne(o.models.iter().map(String::as_str))
+        {
+            st.set_models(ModelRc::new(VecModel::from(
+                o.models
+                    .iter()
+                    .map(|m| SharedString::from(m.as_str()))
+                    .collect::<Vec<_>>(),
+            )));
+        }
         st.set_ollama_note(o.ollama_note.as_str().into());
         let (state, text) = match &o.test_result {
             None => (0, String::new()),
@@ -1077,13 +1101,20 @@ impl SetupGlue {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
-        self.render_usage(&st, m.usage(now));
+
         st.set_connecting(m.connecting);
         st.set_connection_error(m.connection_error.as_str().into());
         st.set_connected(m.connected);
         st.set_busy(m.busy);
         st.set_error(m.error.as_str().into());
         st.set_notice(m.notice.as_str().into());
+        // The request flags above are immediate. Reformat the account and chart
+        // on replies, language switches and time changes, not on every frame.
+        let key = (now, app_ui::i18n::current());
+        if self.account_rendered.replace(Some(key)) == Some(key) {
+            return;
+        }
+        self.render_usage(&st, m.usage(now));
         let v = m.view();
         if self.account_shown.borrow().as_ref() == Some(&v) {
             return;
