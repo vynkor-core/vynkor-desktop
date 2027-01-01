@@ -2131,6 +2131,21 @@ msgstr "Удалять автоматизацию"
 msgid "Turn an automation on or off"
 msgstr "Включать и выключать автоматизацию"
 
+msgid "See the settings of a plugin"
+msgstr "Смотреть настройки плагина"
+
+msgid "Change the settings of a plugin"
+msgstr "Изменить настройки плагина"
+
+msgid "not set"
+msgstr "не задано"
+
+msgid "Setting changed: {}"
+msgstr "Настройка изменена: {}"
+
+msgid "Setting put back: {}"
+msgstr "Настройка возвращена: {}"
+
 msgid "Let automations react to an event"
 msgstr "Разрешить автоматизациям реагировать на событие"
 

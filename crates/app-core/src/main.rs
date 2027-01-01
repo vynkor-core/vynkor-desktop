@@ -762,7 +762,11 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
             use app_core::look_actions::Notice;
             if app_core::settings_actions::ACTIONS.contains(&action) {
                 let setup = settings.get().ok_or("the desktop app is still starting")?;
-                let reply = app_core::settings_actions::handle(setup, caller, action, params)?;
+                let (reply, changed) =
+                    app_core::settings_actions::handle(setup, caller, action, params)?;
+                if let Some(e) = changed {
+                    hub.publish(app_core::settings_actions::event(e, false));
+                }
                 return serde_json::to_vec(&reply).map_err(|e| e.to_string());
             }
             blocks::lang::follow(&files);

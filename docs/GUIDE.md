@@ -271,6 +271,18 @@ the plugin starts anew. The question comes every time: this action has no **Allo
 **Always allow**. It takes the events of one plugin only, never all of them, and no other
 plugin can call it. To take an event back, remove it in the settings of the plugin.
 
+### Settings of the plugins
+
+The assistant can read and change the settings of the installed plugins: "keep the weather for
+ten minutes", "turn event reminders off". It asks every time and shows the old value and the
+new one; if the old one is not true by then, nothing changes. After a yes the plugin starts
+anew and the window offers **Undo** for a few seconds. Later ask the assistant to take it back.
+
+It neither sees nor changes passwords, keys, tokens, addresses, paths, programs, lists of who
+or what is allowed, and the choice of an online service; the settings of `agent`, `ai`,
+`secrets`, `database`, `network`, `mcp` and `automations` are closed as a whole. Change those
+yourself in Plugins. What the assistant may do at all is only in Permissions.
+
 ### Agents
 
 The first one takes one step: Settings → Agents (or **By name** under the circle on Home, or Settings →

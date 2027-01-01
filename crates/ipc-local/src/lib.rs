@@ -38,6 +38,10 @@ pub enum Request {
     BlockAllow {
         id: String,
     },
+    /// take back change `id` of a plugin's settings that the assistant made
+    SettingsUndo {
+        id: u64,
+    },
     /// put a ready-made block on home, from Settings → Home
     BlockAdd {
         preset: String,
@@ -411,6 +415,15 @@ pub enum Event {
     Look {
         id: u64,
         summary: String,
+        #[serde(default)]
+        undone: bool,
+    },
+    /// the assistant changed the settings of `plugin` after a yes, or that was taken back;
+    /// `changes`: `[{key, from, to}]`, never a secret
+    Settings {
+        id: u64,
+        plugin: String,
+        changes: serde_json::Value,
         #[serde(default)]
         undone: bool,
     },
