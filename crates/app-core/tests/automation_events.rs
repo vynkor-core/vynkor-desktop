@@ -10,10 +10,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use app_core::agent_link::{AgentLink, LinkAuth};
+use app_core::automations;
 use app_core::config;
 use app_core::kernel::{kernel_config, KernelHandle};
 use app_core::settings_actions::{handle, EVENT_ALLOW};
 use app_core::setup::Setup;
+use ipc_local::Request;
 use serde_json::json;
 use support::{free_port, secret};
 use vynkor_sdk::proto::{envelope, ActionResponse, ActionStatus, Envelope, PluginManifest};
@@ -187,5 +189,43 @@ async fn an_allowed_event_fires_the_rule() {
         .await
         .map(|b| String::from_utf8_lossy(&b).into_owned());
     assert!(hits.load(Ordering::SeqCst) > 0, "{why:?}");
+
+    // the same on the page of the settings
+    let page = |req: Request| {
+        let (link, setup) = (&link, &setup);
+        async move { automations::handle(link, Some(setup), &req).await.unwrap() }
+    };
+    let id = made["id"].as_str().unwrap().to_string();
+    let seen = page(Request::AutomationHistory { id: id.clone() }).await;
+    assert_eq!(seen["rules"][0]["heard"], true, "{seen}");
+    assert_eq!(seen["history"]["id"], made["id"], "{seen}");
+    assert_eq!(
+        seen["history"]["fires"][0]["outcome"], "dispatched",
+        "{seen}"
+    );
+    let left = json!({"trigger": {"event_type": "plugin.presence.left"},
+        "action": {"target_action": "notify_send", "params_json": {"title": "Bye"}}});
+    link.call_action("rule_set", left).await.unwrap();
+    let seen = page(Request::AutomationsGet).await;
+    assert_eq!(seen["rules"][0]["heard"], false, "{seen}");
+    let event = "plugin.presence.left".to_string();
+    let seen = page(Request::AutomationEventAllow { event }).await;
+    assert_eq!(seen["rules"][0]["heard"], true, "{seen}");
+    // the plugin is back by now, or comes back in a moment
+    let mut off = Err(String::new());
+    for _ in 0..40 {
+        let req = Request::AutomationEnable {
+            id: id.clone(),
+            enabled: false,
+        };
+        off = automations::handle(&link, Some(&setup), &req).await;
+        if off.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    assert_eq!(off.unwrap()["rules"][1]["enabled"], false);
+    let seen = page(Request::AutomationRemove { id }).await;
+    assert_eq!(seen["total"], 1, "{seen}");
     kernel.stop().await.unwrap();
 }

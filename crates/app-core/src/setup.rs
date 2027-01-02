@@ -702,6 +702,15 @@ impl Setup {
         Ok(out)
     }
 
+    /// the events the automations of this computer react to; None: they run on another one
+    pub(crate) fn automation_events(&self) -> Option<Vec<String>> {
+        let cfg = self.current().ok()?;
+        if cfg.desktop.role == config::AppRole::Client {
+            return None;
+        }
+        crate::plugin_settings::automation_events(&cfg)
+    }
+
     pub async fn store_remove(&self, slug: &str) -> Response {
         if let Err(error) = self.store_available_here() {
             return err(error);

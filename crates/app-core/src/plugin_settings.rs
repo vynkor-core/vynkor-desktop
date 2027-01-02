@@ -650,6 +650,12 @@ pub(crate) fn allow_event(cfg: &LoadedConfig, event: &str) -> Result<bool, Strin
     Ok(true)
 }
 
+/// the events `automations` listens to, if it is installed here
+pub(crate) fn automation_events(cfg: &LoadedConfig) -> Option<Vec<String>> {
+    let env = load_def(cfg, AUTOMATIONS).ok()?.env().ok()?;
+    Some(items(env_get(&env, EVENT_TYPES).unwrap_or_default()))
+}
+
 /// the plugin an event comes from, unless it is set up on this computer
 pub(crate) fn missing_source(cfg: &LoadedConfig, event: &str) -> Option<String> {
     event_source(event)

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use app_ui::access::AccessModel;
 use app_ui::account::{self as account_view, AccountModel, AccountOp, AccountView, UsageView};
+use app_ui::automations::AutomationsModel;
 use app_ui::keys::{self, Held, Pressed};
 use app_ui::link;
 use app_ui::memory::MemoryModel;
@@ -21,7 +22,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
     AccessGroup, AccessLog, AccessRow, AccountState, AgentRow, AppWindow, Device, MemoryRow,
-    OnboardingState, SettingsState, SpendingLine, UsageBarData, UsageRowData, UsageTotal,
+    OnboardingState, RuleRow, SettingsState, SpendingLine, UsageBarData, UsageRowData, UsageTotal,
 };
 
 /// settings are re-read this often while the screen is open
@@ -67,6 +68,9 @@ pub struct SetupGlue {
     usage_fetch: Cell<Option<Instant>>,
     usage_shown: RefCell<Option<UsageView>>,
     access: RefCell<AccessModel>,
+    rules: RefCell<AutomationsModel>,
+    rules_shown: RefCell<Option<(app_ui::i18n::Lang, Vec<app_ui::automations::Rule>)>>,
+    rules_fetch: Cell<Option<Instant>>,
     memory: RefCell<MemoryModel>,
     memory_shown: RefCell<Option<(app_ui::i18n::Lang, Vec<app_ui::memory::Fact>)>>,
     memory_fetch: Cell<Option<Instant>>,
@@ -95,6 +99,21 @@ fn set_ui_language(w: &AppWindow, choice: &str) {
     let pref = app_ui::i18n::read_pref(&path);
     app_ui::i18n::apply(app_ui::i18n::resolve(&pref, |k| std::env::var(k).ok()));
     w.global::<SettingsState>().set_ui_language(pref.into());
+}
+
+fn rule_row(r: &app_ui::automations::Rule) -> RuleRow {
+    RuleRow {
+        id: r.id.as_str().into(),
+        name: r.name.as_str().into(),
+        on: r.on,
+        when: r.when.as_str().into(),
+        does: r.does.as_str().into(),
+        state: r.state.as_str().into(),
+        alert: r.alert,
+        event: r.event.as_str().into(),
+        open: r.open,
+        fires: r.fires.join("\n").into(),
+    }
 }
 
 impl SetupGlue {
@@ -129,6 +148,9 @@ impl SetupGlue {
             usage_fetch: Cell::new(None),
             usage_shown: RefCell::new(None),
             access: RefCell::default(),
+            rules: RefCell::default(),
+            rules_shown: RefCell::new(None),
+            rules_fetch: Cell::new(None),
             memory: RefCell::default(),
             memory_shown: RefCell::new(None),
             memory_fetch: Cell::new(None),
@@ -144,6 +166,7 @@ impl SetupGlue {
         glue.wire_account(window);
         glue.wire_access(window);
         glue.wire_memory(window);
+        glue.wire_rules(window);
         glue.wire_spending(window);
         glue.wire_agents(window);
         glue
@@ -471,6 +494,58 @@ impl SetupGlue {
         st.on_memory_search(move |q| g.memory.borrow_mut().query = q.into());
     }
 
+    fn wire_rules(self: &Rc<Self>, window: &AppWindow) {
+        let st = window.global::<SettingsState>();
+        let g = self.clone();
+        st.on_rule_enable(move |id, enabled| {
+            g.send(
+                Op::Automations,
+                Request::AutomationEnable {
+                    id: id.into(),
+                    enabled,
+                },
+            )
+        });
+        let g = self.clone();
+        st.on_rule_remove(move |id| {
+            g.send(Op::Automations, Request::AutomationRemove { id: id.into() })
+        });
+        let g = self.clone();
+        st.on_rule_allow(move |event| {
+            g.send(
+                Op::Automations,
+                Request::AutomationEventAllow {
+                    event: event.into(),
+                },
+            )
+        });
+        let g = self.clone();
+        st.on_rule_press(move |id| {
+            let opened = g.rules.borrow_mut().press(&id);
+            if let Some(id) = opened {
+                g.send(Op::Automations, Request::AutomationHistory { id });
+            }
+        });
+    }
+
+    fn render_rules(&self, w: &AppWindow) {
+        let st = w.global::<SettingsState>();
+        let m = self.rules.borrow();
+        st.set_rules_loaded(m.loaded());
+        st.set_rules_missing(m.missing);
+        st.set_rules_error(m.error.as_str().into());
+        let next = (
+            app_ui::i18n::current(),
+            m.rules(chrono::Utc::now().timestamp_millis()),
+        );
+        if self.rules_shown.borrow().as_ref() == Some(&next) {
+            return;
+        }
+        let rows: Vec<RuleRow> = next.1.iter().map(rule_row).collect();
+        st.set_rules(ModelRc::new(VecModel::from(rows)));
+        *self.rules_shown.borrow_mut() = Some(next);
+    }
+
     fn wire_spending(self: &Rc<Self>, window: &AppWindow) {
         let st = window.global::<SettingsState>();
         let g = self.clone();
@@ -788,6 +863,10 @@ impl SetupGlue {
                 }
                 continue;
             }
+            if op == Op::Automations {
+                self.rules.borrow_mut().apply(&resp);
+                continue;
+            }
             if op == Op::Memory {
                 self.memory.borrow_mut().apply(&resp);
                 continue;
@@ -886,6 +965,26 @@ impl SetupGlue {
             self.render_access(w);
         } else {
             self.access_fetch.set(None);
+        }
+        if screen == 5 && w.get_settings_group() == 13 {
+            let due = self
+                .rules_fetch
+                .get()
+                .is_none_or(|t| t.elapsed() >= ACCESS_REFRESH);
+            if due {
+                self.rules_fetch.set(Some(Instant::now()));
+                let open = self.rules.borrow().opened().map(str::to_string);
+                self.send(
+                    Op::Automations,
+                    match open {
+                        Some(id) => Request::AutomationHistory { id },
+                        None => Request::AutomationsGet,
+                    },
+                );
+            }
+            self.render_rules(w);
+        } else {
+            self.rules_fetch.set(None);
         }
         if screen == 5 && w.get_settings_group() == 10 {
             let due = self

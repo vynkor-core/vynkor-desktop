@@ -6,6 +6,7 @@ pub mod agent_link;
 pub mod ai_setup;
 mod approval_history;
 pub mod assistants;
+pub mod automations;
 pub mod block_actions;
 pub mod block_poll;
 pub mod choices;

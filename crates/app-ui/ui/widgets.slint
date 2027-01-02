@@ -585,7 +585,7 @@ export component Card inherits Rectangle {
         padding: 22px;
         spacing: 12px;
         alignment: start;
-        Text {
+        if root.title != "": Text {
             text: root.title;
             color: Theme.on-surface;
             font-family: Look.font-display;

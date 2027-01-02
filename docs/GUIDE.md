@@ -223,6 +223,8 @@ And the assistant:
 - **Voice**: the language of speech, recognition and reading aloud, each on this computer or through a server
 - **About me and memory**: your name, what the agent should know, and what it remembers
 - **Permissions**: what the assistant may do, see below
+- **Automations**: the rules, a switch for each, when it last fired and why it does not; a rule is
+  made in a conversation. **Allow the event** lets a rule react to an event it waits for
 - **Spending**: what the models cost
 - **Reflex**: the small model for short commands. It is off; the page downloads it (560 MB) and turns it on
 

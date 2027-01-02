@@ -3,6 +3,7 @@
 
 pub mod access;
 pub mod account;
+pub mod automations;
 pub mod blocks_view;
 pub mod chats;
 pub mod choices;

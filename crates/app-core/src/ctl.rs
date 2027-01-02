@@ -504,6 +504,16 @@ async fn handle(
             Ok(data) => Response::Memory { data },
             Err(message) => Response::Error { message },
         },
+        Ok(
+            req @ (Request::AutomationsGet
+            | Request::AutomationEnable { .. }
+            | Request::AutomationRemove { .. }
+            | Request::AutomationHistory { .. }
+            | Request::AutomationEventAllow { .. }),
+        ) => match crate::automations::handle(voice.link(), setup.as_deref(), &req).await {
+            Ok(data) => Response::Automations { data },
+            Err(message) => Response::Error { message },
+        },
         Ok(Request::SpendingGet) => match crate::spending::get(voice.link()).await {
             Ok(data) => Response::Spending { data },
             Err(message) => Response::Error { message },
@@ -878,6 +888,7 @@ pub fn render(r: &Response) -> (String, bool) {
         Response::Plugins { scope, rows } => (render_plugins(scope, rows), false),
         Response::Settings { data }
         | Response::Access { data }
+        | Response::Automations { data }
         | Response::Memory { data }
         | Response::Spending { data }
         | Response::Choices { data } => (

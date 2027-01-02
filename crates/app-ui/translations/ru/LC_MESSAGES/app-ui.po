@@ -2200,6 +2200,57 @@ msgstr "Другое"
 msgid "Memory"
 msgstr "Память"
 
+msgid "The assistant acts by itself when something happens. Make a rule in a conversation: “when I come home, turn the lamp on”."
+msgstr "Ассистент действует сам, когда что-то происходит. Правило создаётся в разговоре: «когда я приду домой, включи лампу»."
+
+msgid "The Automations plugin is not installed. It is in the Store."
+msgstr "Плагин «Автоматизации» не установлен. Он есть в Магазине."
+
+msgid "No rules yet."
+msgstr "Правил пока нет."
+
+msgid "Allow the event"
+msgstr "Разрешить событие"
+
+msgid "Last fires"
+msgstr "Последние срабатывания"
+
+msgid "Hide the last fires"
+msgstr "Скрыть срабатывания"
+
+msgid "Yes, delete the rule"
+msgstr "Да, удалить правило"
+
+msgid "any event"
+msgstr "любое событие"
+
+msgid "It cannot fire: this event is not allowed yet"
+msgstr "Не сработает: это событие пока не разрешено"
+
+msgid "The last time it failed: {}"
+msgstr "В последний раз не получилось: {}"
+
+msgid "Last fired {}, {} in all"
+msgstr "Последний раз {}, всего {}"
+
+msgid "Has not fired yet"
+msgstr "Ещё не срабатывало"
+
+msgid "{}: failed, {}"
+msgstr "{}: не получилось, {}"
+
+msgid "{}: waited for a confirmation"
+msgstr "{}: ждало подтверждения"
+
+msgid "{}: done"
+msgstr "{}: выполнено"
+
+msgid "Automations did not answer: {}"
+msgstr "Автоматизации не ответили: {}"
+
+msgid "Automations"
+msgstr "Автоматизации"
+
 msgid "{} MB"
 msgstr "{} МБ"
 
