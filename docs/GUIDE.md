@@ -67,7 +67,7 @@ them to see what each one did; a plugin whose every call failed is red. Chats ke
 
 Under **Vynkor Cloud** the **Devices** screen also shows your cloud server and the other devices
 signed in to your account. On a host it lists the paired devices with their grants, changes grants
-(presets guest/user/owner or single grants), revokes and removes them (both ask first), and
+(presets guest/user/owner or single grants; "Internet through this computer" is in no preset), revokes and removes them (both ask first), and
 pairs a new device: pick a name and a preset, scan the QR code (or **Copy link**). The QR is single use and disappears when the device pairs or the ticket expires
 (5 minutes). Devices are managed only on the host, the same way as `vyn device`; on a client
 the screen shows the host, the state of the link and why it is down. The same from the
@@ -224,7 +224,9 @@ And the assistant:
 - **About me and memory**: your name, what the agent should know, and what it remembers
 - **Permissions**: what the assistant may do, see below
 - **Automations**: the rules, a switch for each, when it last fired and why it does not; a rule is
-  made in a conversation. **Allow the event** lets a rule react to an event it waits for
+  made in a conversation. **Allow the event** lets a rule react to an event it waits for. A
+  rule that goes to the internet, plays sound or controls the home shows all it would do and waits
+  for **Allow this rule**; after a change of the rule it asks again
 - **Spending**: what the models cost
 - **Reflex**: the small model for short commands. It is off; the page downloads it (560 MB) and turns it on
 

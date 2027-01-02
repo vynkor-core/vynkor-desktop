@@ -728,9 +728,9 @@ fn wire_devices(
     st.on_remove(simple(|id| Request::DeviceRemove { id }));
     st.on_save_perms({
         let (handle, socket, tx) = (handle.clone(), socket.to_path_buf(), tx.clone());
-        move |id, _preset, g0, g1, g2, g3, g4| {
+        move |id, _preset, g0, g1, g2, g3, g4, g5| {
             // an exact set: start from nothing, add what is ticked
-            let add = [g0, g1, g2, g3, g4]
+            let add = [g0, g1, g2, g3, g4, g5]
                 .iter()
                 .zip(GRANTS)
                 .filter(|(on, _)| **on)

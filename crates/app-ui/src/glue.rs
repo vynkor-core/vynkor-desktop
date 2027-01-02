@@ -111,6 +111,9 @@ fn rule_row(r: &app_ui::automations::Rule) -> RuleRow {
         state: r.state.as_str().into(),
         alert: r.alert,
         event: r.event.as_str().into(),
+        approval_key: r.approval_key.as_str().into(),
+        details: r.details.as_str().into(),
+        allowed: r.allowed.as_str().into(),
         open: r.open,
         fires: r.fires.join("\n").into(),
     }
@@ -517,6 +520,23 @@ impl SetupGlue {
                 Request::AutomationEventAllow {
                     event: event.into(),
                 },
+            )
+        });
+        let g = self.clone();
+        st.on_rule_approve(move |id, key| {
+            g.send(
+                Op::Automations,
+                Request::AutomationApprove {
+                    id: id.into(),
+                    key: key.into(),
+                },
+            )
+        });
+        let g = self.clone();
+        st.on_rule_disapprove(move |id| {
+            g.send(
+                Op::Automations,
+                Request::AutomationDisapprove { id: id.into() },
             )
         });
         let g = self.clone();

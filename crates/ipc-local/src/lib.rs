@@ -126,6 +126,16 @@ pub enum Request {
     AutomationEventAllow {
         event: String,
     },
+    /// the person lets this rule, as it is now, use what its actions need; `key` is the
+    /// `approval_key` of the rule that was on the screen
+    AutomationApprove {
+        id: String,
+        key: String,
+    },
+    /// and takes it back
+    AutomationDisapprove {
+        id: String,
+    },
     /// what the assistant remembers; this and the next ones answer with `Memory`
     MemoryGet,
     MemoryAdd {

@@ -18,7 +18,7 @@ export struct DeviceItem {
     origin: string,
     preset: string,
     grants: [string],
-    // the five grants in the order of the checkboxes
+    // the six grants in the order of the checkboxes
     perms: [bool],
 }
 
@@ -395,8 +395,8 @@ export global DevicesState {
     callback pair-close();
     callback revoke(string);
     callback remove(string);
-    // id, preset, then the five grants in the order of the checkboxes
-    callback save-perms(string, string, bool, bool, bool, bool, bool);
+    // id, preset, then the six grants in the order of the checkboxes
+    callback save-perms(string, string, bool, bool, bool, bool, bool, bool);
     callback reconnect();
 }
 
@@ -452,6 +452,8 @@ export component DevicesScreen inherits Rectangle {
     property <bool> g2;
     property <bool> g3;
     property <bool> g4;
+    // in no preset: picking one leaves it as it is
+    property <bool> g5;
     // confirmation dialog
     property <bool> confirm-open: false;
     property <string> confirm-kind;
@@ -648,6 +650,7 @@ export component DevicesScreen inherits Rectangle {
                     root.g2 = d.perms[2];
                     root.g3 = d.perms[3];
                     root.g4 = d.perms[4];
+                    root.g5 = d.perms[5];
                     root.perms-open = true;
                 }
                 revoke => {
@@ -690,6 +693,8 @@ export component DevicesScreen inherits Rectangle {
             Toggle { text: @tr("Start and stop plugins"); checked <=> root.g2; }
             Toggle { text: @tr("Install plugins (reserved)"); checked <=> root.g3; }
             Toggle { text: @tr("Manage devices"); checked <=> root.g4; }
+            Toggle { text: @tr("Internet through this computer"); checked <=> root.g5; }
+            Hint { text: @tr("For the weather, search and web requests. They go from the address of this computer, your home network included."); }
         }
         HorizontalLayout {
             spacing: 8px;
@@ -699,7 +704,7 @@ export component DevicesScreen inherits Rectangle {
                 text: @tr("Save");
                 filled: true;
                 clicked => {
-                    DevicesState.save-perms(root.perms-id, root.perms-preset, root.g0, root.g1, root.g2, root.g3, root.g4);
+                    DevicesState.save-perms(root.perms-id, root.perms-preset, root.g0, root.g1, root.g2, root.g3, root.g4, root.g5);
                     root.perms-open = false;
                 }
             }

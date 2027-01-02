@@ -492,6 +492,27 @@ component RuleCard inherits Card {
         font-size: Look.text-small;
         color: root.rule.alert ? Theme.error : Theme.on-surface-variant;
     }
+    if root.rule.details != "": Text {
+        text: root.rule.details;
+        wrap: word-wrap;
+        font-size: Look.text-small;
+        color: Theme.on-surface;
+    }
+    if root.rule.allowed != "": HorizontalLayout {
+        spacing: 8px;
+        Text {
+            horizontal-stretch: 1;
+            text: @tr("Allowed: {}", root.rule.allowed);
+            wrap: word-wrap;
+            vertical-alignment: center;
+            font-size: Look.text-small;
+            color: Theme.on-surface-variant;
+        }
+        Btn {
+            text: @tr("Take it back");
+            clicked => { SettingsState.rule-disapprove(root.rule.id); }
+        }
+    }
     if root.rule.open: Text {
         text: root.rule.fires;
         visible: root.rule.fires != "";
@@ -507,8 +528,13 @@ component RuleCard inherits Card {
             filled: true;
             clicked => { SettingsState.rule-allow(root.rule.event); }
         }
+        if root.rule.approval-key != "": Btn {
+            text: @tr("Allow this rule");
+            filled: true;
+            clicked => { SettingsState.rule-approve(root.rule.id, root.rule.approval-key); }
+        }
         // a rule that cannot fire has none to show, and three do not fit a small window
-        if !root.removing && root.rule.event == "": Btn {
+        if !root.removing && root.rule.event == "" && root.rule.approval-key == "": Btn {
             text: root.rule.open ? @tr("Hide the last fires") : @tr("Last fires");
             clicked => { SettingsState.rule-press(root.rule.id); }
         }

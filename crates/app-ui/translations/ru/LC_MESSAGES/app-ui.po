@@ -685,8 +685,8 @@ msgstr "Читать журналы плагинов"
 msgid "Read your files"
 msgstr "Читать ваши файлы"
 
-msgid "Read your home folder"
-msgstr "Читать домашнюю папку"
+msgid "Control smart home devices"
+msgstr "Управлять умным домом"
 
 msgid "Reading answers out"
 msgstr "Озвучка ответов"
@@ -2211,6 +2211,60 @@ msgstr "Правил пока нет."
 
 msgid "Allow the event"
 msgstr "Разрешить событие"
+
+msgid "It waits for your yes to: {}"
+msgstr "Ждёт вашего разрешения: {}"
+
+msgid "It waits for a yes on the computer where the assistant runs: {}"
+msgstr "Ждёт разрешения на компьютере, где работает ассистент: {}"
+
+msgid "If all of:"
+msgstr "Если всё верно:"
+
+msgid "If any of:"
+msgstr "Если верно хоть одно:"
+
+msgid "({} more characters)"
+msgstr "(ещё {} символов)"
+
+msgid "Allowed: {}"
+msgstr "Разрешено: {}"
+
+msgid "Take it back"
+msgstr "Отозвать"
+
+msgid "Allow this rule"
+msgstr "Разрешить правилу"
+
+msgid "Internet through this computer"
+msgstr "Интернет через этот компьютер"
+
+msgid "For the weather, search and web requests. They go from the address of this computer, your home network included."
+msgstr "Для погоды, поиска и запросов к сайтам. Они идут с адреса этого компьютера, в том числе в вашу домашнюю сеть."
+
+msgid "The model refused the key"
+msgstr "Модель не приняла ключ"
+
+msgid "The service of the model does not accept the key. Check it in Plugins, AI."
+msgstr "Сервис модели не принимает ключ. Проверьте его в «Плагины», AI."
+
+msgid "The model's account is empty"
+msgstr "На счету модели нет денег"
+
+msgid "The service of the model wants a payment. Top up the account there, or pick another model."
+msgstr "Сервис модели просит оплату. Пополните счёт там или выберите другую модель."
+
+msgid "The model is busy"
+msgstr "Модель занята"
+
+msgid "The service of the model has too many requests now. Try again in a minute."
+msgstr "У сервиса модели сейчас слишком много запросов. Попробуйте через минуту."
+
+msgid "The model did not answer"
+msgstr "Модель не ответила"
+
+msgid "It took too long this time. Ask once more; if it happens often, pick another model."
+msgstr "В этот раз она думала слишком долго. Спросите ещё раз; если так бывает часто, выберите другую модель."
 
 msgid "Last fires"
 msgstr "Последние срабатывания"

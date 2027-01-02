@@ -509,7 +509,9 @@ async fn handle(
             | Request::AutomationEnable { .. }
             | Request::AutomationRemove { .. }
             | Request::AutomationHistory { .. }
-            | Request::AutomationEventAllow { .. }),
+            | Request::AutomationEventAllow { .. }
+            | Request::AutomationApprove { .. }
+            | Request::AutomationDisapprove { .. }),
         ) => match crate::automations::handle(voice.link(), setup.as_deref(), &req).await {
             Ok(data) => Response::Automations { data },
             Err(message) => Response::Error { message },

@@ -525,7 +525,8 @@ fn sample_memory(w: &AppWindow) {
     ]));
 }
 
-/// automation rules: one that fired, one whose event is not allowed, one that failed
+/// automation rules: one that fired, one that waits for a yes, one whose event is not allowed, one
+/// that failed
 fn sample_rules(w: &AppWindow) {
     use app_ui::automations::AutomationsModel;
     let now = 100_000_000;
@@ -536,7 +537,14 @@ fn sample_rules(w: &AppWindow) {
             {"id": "3", "name": "The lamp when I come home", "enabled": true, "heard": true,
              "trigger": {"event_type": "plugin.presence.arrived"},
              "actions": [{"target_action": "home_set"}, {"target_action": "notify_send"}],
+             "needs": ["PERMISSION_HOME"], "approved": true, "approvable": true,
              "last_fired_ms": now - 7_200_000, "fire_count": 12},
+            {"id": "4", "name": "Tell the server I left", "enabled": true, "heard": true,
+             "trigger": {"event_type": "plugin.presence.left"},
+             "conditions": [{"path": "/person", "equals": "me"}],
+             "actions": [{"target_action": "http_request", "params_json":
+                 {"method": "POST", "url": "https://example.org/away", "body": "{{/person}}"}}],
+             "needs": ["PERMISSION_NETWORK"], "approved": false, "approval_key": "k", "approvable": true},
             {"id": "2", "name": "Rain", "enabled": true, "heard": false,
              "trigger": {"event_type": "plugin.weather.alert"}, "actions": [{"target_action": "notify_send"}]},
             {"id": "1", "name": "Before a meeting", "enabled": false, "heard": true,
@@ -557,6 +565,9 @@ fn sample_rules(w: &AppWindow) {
         state: r.state.into(),
         alert: r.alert,
         event: r.event.into(),
+        approval_key: r.approval_key.into(),
+        details: r.details.into(),
+        allowed: r.allowed.into(),
         open: r.open,
         fires: r.fires.join("\n").into(),
     });
@@ -1681,7 +1692,7 @@ fn devices_answer(
     let log = asked.clone();
     st.on_remove(move |id| log.borrow_mut().push(format!("remove {id}")));
     let log = asked.clone();
-    st.on_save_perms(move |id, _, _, _, _, _, _| log.borrow_mut().push(format!("save {id}")));
+    st.on_save_perms(move |id, _, _, _, _, _, _, _| log.borrow_mut().push(format!("save {id}")));
     st.set_is_host(true);
     window.set_screen(4);
     let mut row = app_ui::devices::DeviceRow {
@@ -1724,7 +1735,7 @@ fn devices_answer(
     click(&row, (266., 328.));
     // the row changes under the open dialog: it stays
     row.online = Some(false);
-    click(&row, (641., 492.));
+    click(&row, (641., 530.));
     assert_eq!(
         asked.borrow().as_slice(),
         ["revoke phone", "remove phone", "save phone"]

@@ -302,7 +302,7 @@ pub fn permission_label(p: &str) -> String {
         "secrets" => "Use saved keys and passwords",
         "files_read" => "Read your files",
         "files_write" => "Change your files",
-        "home" => "Read your home folder",
+        "home" => "Control smart home devices",
         "audio" => "Play sound",
         "audio_stream" => "Stream audio (microphone or speakers)",
         "screen" => "See your screen",
