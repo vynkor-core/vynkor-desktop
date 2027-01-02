@@ -197,7 +197,22 @@ fn main() -> anyhow::Result<()> {
     wire_chats(&window, &chats);
 
     let snack = Rc::new(RefCell::new(Snackbar::default()));
-    wire_look_changes(&window, &snack);
+    // the app itself puts a setting back; on success it tells with an event
+    let (undo_tx, mut undo_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    wire_look_changes(&window, &snack, {
+        let (socket, handle) = (socket.clone(), rt.handle().clone());
+        move |id| {
+            let (socket, tx) = (socket.clone(), undo_tx.clone());
+            handle.spawn(async move {
+                let why = match link::request(&socket, &Request::SettingsUndo { id }).await {
+                    Ok(Response::Error { message }) => message,
+                    Ok(_) => return,
+                    Err(e) => format!("{e:#}"),
+                };
+                let _ = tx.send(why);
+            });
+        }
+    });
     show_look_changes(&window);
 
     let (approval_tx, approval_rx) = mpsc::channel();
@@ -274,6 +289,7 @@ fn main() -> anyhow::Result<()> {
                     dev.borrow_mut().apply_event(ev);
                     setup_glue.apply_event(ev);
                     blocks_glue.apply_event(ev);
+                    snack.borrow_mut().settings(ev, Instant::now());
                     if let Event::Remembered { facts } = ev {
                         snack.borrow_mut().remembered(facts, Instant::now());
                     }
@@ -349,6 +365,10 @@ fn main() -> anyhow::Result<()> {
             }
             if show {
                 let _ = w.show();
+            }
+            while let Ok(why) = undo_rx.try_recv() {
+                sound::play(Cue::Error);
+                snack.borrow_mut().failed(&why, Instant::now());
             }
             snack.borrow_mut().tick(Instant::now());
             show_snack(&w, &snack.borrow());
@@ -454,7 +474,11 @@ fn show_snack(w: &AppWindow, s: &Snackbar) {
 }
 
 /// «Undo» on the snackbar and on the rows of «Changes by the assistant»
-fn wire_look_changes(window: &AppWindow, snack: &Rc<RefCell<Snackbar>>) {
+fn wire_look_changes(
+    window: &AppWindow,
+    snack: &Rc<RefCell<Snackbar>>,
+    undo: impl Fn(u64) + 'static,
+) {
     window.on_snack_act({
         let (snack, weak) = (snack.clone(), window.as_weak());
         move || {
@@ -464,6 +488,16 @@ fn wire_look_changes(window: &AppWindow, snack: &Rc<RefCell<Snackbar>>) {
                     w.set_settings_group(10);
                     w.set_screen(5);
                 }
+                return;
+            }
+            let setting = snack
+                .borrow()
+                .current()
+                .filter(|c| c.settings)
+                .and_then(|c| c.undo);
+            if let Some(id) = setting {
+                snack.borrow_mut().dismiss();
+                undo(id);
                 return;
             }
             let files = theme::look_change::Files::config();

@@ -260,6 +260,30 @@ pub fn rows(form: &Form) -> (Rows, Rows) {
     (pick(false), pick(true))
 }
 
+/// What the assistant changes in `{plugin, changes: [{key, from, to}]}`: «Weather» and a
+/// line «Cache secs: 30 → 120» for each. None when it is not that
+pub fn changes_text(params: &Value, between: &str) -> Option<String> {
+    let id = params["plugin"].as_str()?;
+    // models write 30 and true without quotes
+    let shown = |v: &Value| match v {
+        Value::String(s) if s.trim().is_empty() => tr("not set"),
+        Value::String(s) => s.trim().to_string(),
+        other => other.to_string(),
+    };
+    let lines: Vec<String> = params["changes"]
+        .as_array()?
+        .iter()
+        .map(|c| {
+            let key = c["key"].as_str().unwrap_or_default();
+            let label = copy(id, key, TEXT).map_or_else(|| plain(id, key), |(l, _)| l);
+            let line = format!("{label}: {} → {}", shown(&c["from"]), shown(&c["to"]));
+            line.chars().filter(|c| !c.is_control()).collect()
+        })
+        .collect();
+    let name = crate::store::plugin_copy(id, id, "").0;
+    Some(format!("{name}{between}{}", lines.join(between)))
+}
+
 /// `CALENDAR_PLUGIN_SCAN_SECS` -> `Scan secs`: better than nothing
 fn plain(id: &str, key: &str) -> String {
     let own = id.to_uppercase().replace(['-', '.'], "_");
