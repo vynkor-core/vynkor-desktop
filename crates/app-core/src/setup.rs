@@ -702,6 +702,48 @@ impl Setup {
         Ok(out)
     }
 
+    /// The person said yes to rule `id` as it is now (`key`): it may use `needs`. `rules`:
+    /// every rule there is, with its key. True when the plugin starts anew for it
+    pub(crate) fn rule_approve(
+        &self,
+        id: &str,
+        key: &str,
+        needs: &[String],
+        rules: &[(String, String)],
+    ) -> Result<bool, String> {
+        self.approvals(rules, |list| {
+            crate::rule_approvals::add(list, id, key, needs)
+        })
+    }
+
+    pub(crate) fn rule_disapprove(
+        &self,
+        id: &str,
+        rules: &[(String, String)],
+    ) -> Result<bool, String> {
+        self.approvals(rules, |list| {
+            list.retain(|a| a.id != id);
+            Ok(())
+        })
+    }
+
+    fn approvals(
+        &self,
+        rules: &[(String, String)],
+        f: impl FnOnce(&mut Vec<crate::rule_approvals::Approval>) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let _w = self.writing();
+        let cfg = self.current().map_err(|e| format!("{e:#}"))?;
+        if !crate::rule_approvals::change(&cfg, rules, f)? {
+            return Ok(false);
+        }
+        if self.plugin_changed() {
+            Ok(true)
+        } else {
+            Err("saved; it counts after Vynkor is restarted".into())
+        }
+    }
+
     /// the events the automations of this computer react to; None: they run on another one
     pub(crate) fn automation_events(&self) -> Option<Vec<String>> {
         let cfg = self.current().ok()?;

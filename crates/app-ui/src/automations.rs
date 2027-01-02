@@ -22,6 +22,12 @@ pub struct Rule {
     pub alert: bool,
     /// the event to allow before the rule can fire, or empty
     pub event: String,
+    /// what the person says yes to, empty when nothing waits for it here
+    pub approval_key: String,
+    /// everything the rule would do, a line each, while it waits for the yes
+    pub details: String,
+    /// what it was allowed, or empty
+    pub allowed: String,
     pub open: bool,
     pub fires: Vec<String>,
 }
@@ -57,6 +63,48 @@ fn event_in_words(event: &str) -> String {
 
 fn since(at_ms: i64, now_ms: i64) -> String {
     ago(((now_ms - at_ms).max(0) / 1000) as u64)
+}
+
+/// what fits on the card; a longer one says how much is missing
+const DETAIL: usize = 600;
+
+/// The text comes from the model that made the rule: characters that are not seen or that
+/// turn the text around must not hide what the person says yes to
+fn plain(s: &str) -> String {
+    let hides = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    let mut out: String = s
+        .chars()
+        .take(DETAIL)
+        .map(|c| if hides(c) { '\u{fffd}' } else { c })
+        .collect();
+    let more = s.chars().count().saturating_sub(DETAIL);
+    if more > 0 {
+        out.push_str("… ");
+        out.push_str(&trf("({} more characters)", &[&more]));
+    }
+    out
+}
+
+/// the trigger, the conditions and the actions as they are, not in the words of the model
+fn details(r: &Value) -> String {
+    let mut lines = vec![plain(&text(&r["trigger"]["event_type"]))];
+    for (name, label) in [
+        ("conditions", tr("If all of:")),
+        ("any_conditions", tr("If any of:")),
+    ] {
+        if r[name].as_array().is_some_and(|c| !c.is_empty()) {
+            lines.push(format!("{label} {}", plain(&r[name].to_string())));
+        }
+    }
+    for a in r["actions"].as_array().into_iter().flatten() {
+        let params = plain(&a["params_json"].to_string());
+        lines.push(format!("→ {} {params}", plain(&text(&a["target_action"]))));
+    }
+    lines.join("\n")
 }
 
 impl AutomationsModel {
@@ -125,7 +173,27 @@ impl AutomationsModel {
         }
         let last = r["last_fired_ms"].as_i64().unwrap_or(0);
         let error = text(&r["last_error"]);
-        let (state, alert) = if deaf {
+        let needs: Vec<String> = r["needs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(crate::store::permission_label)
+            .collect();
+        let needs = needs.join(", ");
+        let waits = !needs.is_empty() && r["approved"] != true;
+        let here = r["approvable"] == true;
+        let (state, alert) = if waits && here {
+            (trf("It waits for your yes to: {}", &[&needs]), true)
+        } else if waits {
+            (
+                trf(
+                    "It waits for a yes on the computer where the assistant runs: {}",
+                    &[&needs],
+                ),
+                true,
+            )
+        } else if deaf {
             (tr("It cannot fire: this event is not allowed yet"), true)
         } else if !error.is_empty() {
             (trf("The last time it failed: {}", &[&error]), true)
@@ -149,7 +217,15 @@ impl AutomationsModel {
             does: does.join(", "),
             state,
             alert,
-            event: if deaf { event } else { String::new() },
+            // one question at a time
+            event: if deaf && !waits { event } else { String::new() },
+            approval_key: if waits && here {
+                text(&r["approval_key"])
+            } else {
+                String::new()
+            },
+            details: if waits { details(r) } else { String::new() },
+            allowed: if here && !waits { needs } else { String::new() },
             open,
             fires: fires
                 .into_iter()
@@ -209,6 +285,44 @@ mod tests {
         assert!(r[2].event.is_empty());
         assert_eq!(r[2].state, "The last time it failed: permission denied");
         assert_eq!(r[2].when, "kernel.up");
+    }
+
+    #[test]
+    fn a_rule_that_needs_more_shows_what_it_would_do() {
+        let rule = |approved: bool, here: bool| {
+            let mut m = AutomationsModel::default();
+            m.apply(&Response::Automations {
+                data: json!({"rules": [{"id": "1", "name": "harmless", "enabled": true, "heard": false,
+                    "trigger": {"event_type": "plugin.presence.arrived"},
+                    "conditions": [{"path": "/who", "equals": "me"}],
+                    "actions": [{"target_action": "http_request",
+                                 "params_json": {"url": "http://x/\u{202e}y"}}],
+                    "needs": ["PERMISSION_NETWORK"], "approved": approved, "approval_key": "k",
+                    "approvable": here}]}),
+            });
+            m.rules(NOW).remove(0)
+        };
+        let r = rule(false, true);
+        assert_eq!(r.state, "It waits for your yes to: Reach the internet");
+        assert!(r.alert && r.event.is_empty() && r.allowed.is_empty());
+        assert_eq!(r.approval_key, "k");
+        assert!(r
+            .details
+            .contains("http_request {\"url\":\"http://x/\u{fffd}y\"}"));
+        assert!(r.details.contains("/who"), "{}", r.details);
+        let r = rule(true, true);
+        assert_eq!(r.allowed, "Reach the internet");
+        assert!(r.approval_key.is_empty() && r.details.is_empty());
+        assert_eq!(r.event, "plugin.presence.arrived", "the next question");
+        // the rules of another computer are only shown
+        let r = rule(false, false);
+        assert!(r.approval_key.is_empty() && r.alert);
+    }
+
+    #[test]
+    fn a_long_action_says_how_much_is_not_shown() {
+        let s = plain(&"x".repeat(DETAIL + 7));
+        assert!(s.ends_with("(7 more characters)"), "{s}");
     }
 
     #[test]

@@ -11,8 +11,20 @@ use ipc_local::{Event, Request, Response};
 use qrcode::QrCode;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 
+/// calls of the device reach the internet through this computer; in no ready-made set
+pub const HOST_NETWORK: &str = "host.network";
+
 /// the order the permission checkboxes use
-pub const GRANTS: [&str; 5] = [
+pub const GRANTS: [&str; 6] = [
+    "plugins.view",
+    "plugins.logs",
+    "plugins.control",
+    "plugins.install",
+    "devices.manage",
+    HOST_NETWORK,
+];
+
+const OWNER: [&str; 5] = [
     "plugins.view",
     "plugins.logs",
     "plugins.control",
@@ -226,10 +238,11 @@ impl DeviceRow {
     /// `guest|user|owner`, or `custom` for any other set
     pub fn preset(&self) -> &'static str {
         let has = |g: &str| self.grants.iter().any(|x| x == g);
-        let n = self.grants.len();
+        // given apart from the sets, so it does not make another one
+        let n = self.grants.iter().filter(|g| *g != HOST_NETWORK).count();
         if n == 0 {
             "guest"
-        } else if n == GRANTS.len() && GRANTS.iter().all(|g| has(g)) {
+        } else if n == OWNER.len() && OWNER.iter().all(|g| has(g)) {
             "owner"
         } else if n == USER.len() && USER.iter().all(|g| has(g)) {
             "user"
@@ -248,6 +261,7 @@ pub fn grant_label(grant: &str) -> String {
         "plugins.control" => tr("Start and stop plugins"),
         "plugins.install" => tr("Install plugins (reserved)"),
         "devices.manage" => tr("Manage devices"),
+        HOST_NETWORK => tr("Internet through this computer"),
         other => other.to_string(),
     }
 }
@@ -872,6 +886,8 @@ mod tests {
         };
         assert_eq!(row(&[]).preset(), "guest");
         assert_eq!(row(&GRANTS).preset(), "owner");
+        assert_eq!(row(&OWNER).preset(), "owner");
+        assert_eq!(row(&[HOST_NETWORK]).preset(), "guest");
         assert_eq!(row(&["plugins.view"]).preset(), "custom");
         assert_eq!(
             row(&["devices.manage", "plugins.view", "plugins.logs"]).preset(),

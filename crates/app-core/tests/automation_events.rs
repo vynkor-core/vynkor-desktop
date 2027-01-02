@@ -22,6 +22,7 @@ use vynkor_sdk::proto::{envelope, ActionResponse, ActionStatus, Envelope, Plugin
 use vynkor_sdk::{Plugin, VynkorClient, VynkorError};
 
 const NOTIFY: &str = "PERMISSION_NOTIFY";
+const NETWORK: &str = "PERMISSION_NETWORK";
 const EVENT: &str = "plugin.presence.arrived";
 
 /// stands in for `notify`: counts what would pop up on the screen
@@ -34,8 +35,8 @@ impl Plugin for Notes {
     }
     fn manifest(&self) -> PluginManifest {
         PluginManifest {
-            actions: vec!["notify_send".into()],
-            permissions: vec![NOTIFY.into()],
+            actions: vec!["notify_send".into(), "web_get".into()],
+            permissions: vec![NOTIFY.into(), NETWORK.into()],
             ..Default::default()
         }
     }
@@ -63,11 +64,11 @@ async fn client(sock: &str, secret: &str, id: &str) -> VynkorClient {
         .unwrap()
 }
 
-fn token(secret: &str, id: &str, permission: &str) -> String {
+fn token(secret: &str, id: &str, permissions: &[&str]) -> String {
     vynkor::auth::jwt::mint_device_token(
         secret.as_bytes(),
         id,
-        vec![permission.into()],
+        permissions.iter().map(|p| p.to_string()).collect(),
         vec![],
         3600,
         "vynkor",
@@ -95,13 +96,14 @@ async fn an_allowed_event_fires_the_rule() {
     let env = format!("env:\n- DATABASE_PLUGIN_DATA_DIR={}\n", store.display());
     drop_in("database", &real("database"), &env);
     // the fake ones are known to the kernel by their manifests only
-    for (id, permission, actions) in [
+    for (id, permissions, actions) in [
         (
             "notify",
-            NOTIFY,
-            json!([{"name": "notify_send", "description": "x", "risk": "low", "permission": NOTIFY}]),
+            vec![NOTIFY, NETWORK],
+            json!([{"name": "notify_send", "description": "x", "risk": "low", "permission": NOTIFY},
+                {"name": "web_get", "description": "x", "risk": "low", "permission": NETWORK}]),
         ),
-        ("presence", "PERMISSION_EVENT_PUBLISH", json!([])),
+        ("presence", vec!["PERMISSION_EVENT_PUBLISH"], json!([])),
     ] {
         let home = d.join(id);
         std::fs::create_dir(&home).unwrap();
@@ -110,7 +112,7 @@ async fn an_allowed_event_fires_the_rule() {
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(
             home.join("plugin.json"),
-            json!({"plugin_id": id, "version": "0.1.0", "permissions": [permission],
+            json!({"plugin_id": id, "version": "0.1.0", "permissions": permissions,
                 "kernel_compatibility_range": {"min": "0.1.0", "max": "*"},
                 "binary": id, "events": [], "files": [id, "plugin.json"], "actions": actions})
             .to_string(),
@@ -137,7 +139,7 @@ async fn an_allowed_event_fires_the_rule() {
     let notes = Notes::default();
     let hits = notes.0.clone();
     let c = client(&sock, &key, "notify").await;
-    let t = token(&key, "notify", NOTIFY);
+    let t = token(&key, "notify", &[NOTIFY, NETWORK]);
     tokio::spawn(async move { notes.clone().serve(c, &t).await });
     let mut presence = client(&sock, &key, "presence").await;
     presence
@@ -147,7 +149,7 @@ async fn an_allowed_event_fires_the_rule() {
                 permissions: vec!["PERMISSION_EVENT_PUBLISH".into()],
                 ..Default::default()
             },
-            &token(&key, "presence", "PERMISSION_EVENT_PUBLISH"),
+            &token(&key, "presence", &["PERMISSION_EVENT_PUBLISH"]),
         )
         .await
         .unwrap();
@@ -227,5 +229,49 @@ async fn an_allowed_event_fires_the_rule() {
     assert_eq!(off.unwrap()["rules"][1]["enabled"], false);
     let seen = page(Request::AutomationRemove { id }).await;
     assert_eq!(seen["total"], 1, "{seen}");
+
+    // a rule that goes to the internet: silent until the yes to it, and after it is taken back
+    let web = json!({"trigger": {"event_type": EVENT},
+        "action": {"target_action": "web_get", "params_json": {"url": "http://a"}}});
+    let made = link.call_action("rule_set", web).await.unwrap();
+    let made: serde_json::Value = serde_json::from_slice(&made).unwrap();
+    assert!(made["needs_approval"].is_string(), "{made}");
+    let id = made["id"].as_str().unwrap().to_string();
+    let mut fires = async |want: bool, why: &str| {
+        let before = hits.load(Ordering::SeqCst);
+        for _ in 0..if want { 40 } else { 6 } {
+            presence.publish_event("arrived", b"{}", 0).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            if hits.load(Ordering::SeqCst) > before {
+                break;
+            }
+        }
+        assert_eq!(hits.load(Ordering::SeqCst) > before, want, "{why}");
+    };
+    fires(false, "nobody said yes").await;
+    let seen = page(Request::AutomationsGet).await;
+    let rule = &seen["rules"][0];
+    assert_eq!(rule["needs"], json!([NETWORK]), "{seen}");
+    assert_eq!(
+        (&rule["approved"], &rule["approvable"]),
+        (&json!(false), &json!(true))
+    );
+    let key = rule["approval_key"].as_str().unwrap().to_string();
+    let other = Request::AutomationApprove {
+        id: id.clone(),
+        key: "0123".into(),
+    };
+    assert!(automations::handle(&link, Some(&setup), &other)
+        .await
+        .is_err());
+    let yes = Request::AutomationApprove {
+        id: id.clone(),
+        key,
+    };
+    let seen = page(yes).await;
+    assert_eq!(seen["rules"][0]["approved"], true, "{seen}");
+    fires(true, "the rule was allowed").await;
+    page(Request::AutomationDisapprove { id }).await;
+    fires(false, "the yes was taken back").await;
     kernel.stop().await.unwrap();
 }

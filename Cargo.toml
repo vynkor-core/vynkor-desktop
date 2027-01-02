@@ -15,7 +15,7 @@ serde_yaml = "0.9"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-vynkor = { git = "https://github.com/vynkor-core/vynkor", rev = "2bf1a03696a8251fc809b1d497a664d7a1077c91" }
+vynkor = { git = "https://github.com/vynkor-core/vynkor", rev = "6a729fc04677206fdae2123f22530ec5b6384909" }
 vynkor-sdk = "0.0.9"
 tempfile = "3"
 serde_json = "1"

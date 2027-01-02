@@ -12,6 +12,14 @@ pub enum Kind {
     Denied,
     /// no route to the internet or the host
     Offline,
+    /// the service of the model wants another key
+    ModelKey,
+    /// the account of the model has no money left
+    ModelMoney,
+    /// too many requests, or the service is overloaded
+    ModelBusy,
+    /// the model took too long
+    ModelSlow,
     /// already a plain sentence from the core
     Plain,
     /// anything else
@@ -57,6 +65,22 @@ pub fn humanize_error(raw: &str) -> Human {
             "No connection",
             "Vynkor can't reach the network or the host. Check the connection and try again.",
         ),
+        Kind::ModelKey => (
+            "The model refused the key",
+            "The service of the model does not accept the key. Check it in Plugins, AI.",
+        ),
+        Kind::ModelMoney => (
+            "The model's account is empty",
+            "The service of the model wants a payment. Top up the account there, or pick another model.",
+        ),
+        Kind::ModelBusy => (
+            "The model is busy",
+            "The service of the model has too many requests now. Try again in a minute.",
+        ),
+        Kind::ModelSlow => (
+            "The model did not answer",
+            "It took too long this time. Ask once more; if it happens often, pick another model.",
+        ),
         Kind::Plain => ("Couldn't do that", ""),
         Kind::Other => (
             "Something went wrong",
@@ -79,6 +103,9 @@ pub fn humanize_error(raw: &str) -> Human {
 fn classify(raw: &str) -> Kind {
     let l = raw.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| l.contains(w));
+    if let Some(kind) = model(&l) {
+        return kind;
+    }
     if has(&[
         "permission denied",
         "os error 13",
@@ -125,6 +152,22 @@ fn classify(raw: &str) -> Kind {
     } else {
         Kind::Other
     }
+}
+
+/// what the `ai` plugin says about the service of the model
+fn model(l: &str) -> Option<Kind> {
+    if let Some((_, rest)) = l.split_once("provider returned http ") {
+        let code = rest.split(|c: char| !c.is_ascii_digit()).next();
+        return match code?.parse::<u16>().ok()? {
+            401 | 403 => Some(Kind::ModelKey),
+            402 => Some(Kind::ModelMoney),
+            429 | 500..=599 => Some(Kind::ModelBusy),
+            408 => Some(Kind::ModelSlow),
+            _ => None,
+        };
+    }
+    let slow = l.contains("timed out") || l.contains("timeout");
+    (l.contains("chat_completion") && slow).then_some(Kind::ModelSlow)
 }
 
 /// first letter up, a full stop at the end
@@ -187,6 +230,26 @@ mod tests {
             "unreachable: host 192.168.1.5:7311",
         ] {
             assert_eq!(humanize_error(raw).kind, Kind::Offline, "{raw}");
+        }
+    }
+
+    #[test]
+    fn a_silent_model_is_not_a_lost_network() {
+        for (raw, kind) in [
+            ("chat_completion timed out after 30000 ms", Kind::ModelSlow),
+            ("provider returned HTTP 401: bad key", Kind::ModelKey),
+            (
+                "provider returned HTTP 402: Insufficient Balance",
+                Kind::ModelMoney,
+            ),
+            ("step 2: provider returned HTTP 429: {}", Kind::ModelBusy),
+            ("provider returned HTTP 503: overloaded", Kind::ModelBusy),
+            ("provider returned HTTP 400: {\"error\":1}", Kind::Other),
+            ("weather timed out", Kind::Offline),
+        ] {
+            let h = humanize_error(raw);
+            assert_eq!(h.kind, kind, "{raw}");
+            assert_eq!(h.detail, raw);
         }
     }
 

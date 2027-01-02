@@ -12,7 +12,8 @@ use crate::config::LoadedConfig;
 const MAX_VALUE: usize = 16 * 1024;
 
 /// written by other screens, or losing the old value would lose data
-const NOT_HERE: [&str; 3] = [
+const NOT_HERE: [&str; 4] = [
+    crate::rule_approvals::APPROVED,
     "AGENT_PLUGIN_ALLOWED_ACTIONS",
     "AI_PLUGIN_ALLOWED_KEY_ENVS",
     "SECRETS_PLUGIN_MASTER_KEY",
@@ -361,7 +362,7 @@ pub(crate) fn set(cfg: &LoadedConfig, id: &str, values: &Value) -> Result<bool, 
     Ok(true)
 }
 
-const AUTOMATIONS: &str = "automations";
+pub(crate) const AUTOMATIONS: &str = "automations";
 const EVENT_TYPES: &str = "AUTOMATIONS_PLUGIN_EVENT_TYPES";
 
 /// The kernel hands a plugin only the events its drop-in lists in `allowed_events`, so the
@@ -794,7 +795,7 @@ pub(crate) fn remove(cfg: &LoadedConfig, id: &str, key: &str) -> Result<bool, St
     Ok(true)
 }
 
-fn save(def: &Def) -> Result<(), String> {
+pub(crate) fn save(def: &Def) -> Result<(), String> {
     let body = serde_yaml::to_string(&def.doc).map_err(|e| e.to_string())?;
     write_atomic(&def.path, &body, def.mode)
         .map_err(|e| format!("cannot write {}: {e}", def.path.display()))
