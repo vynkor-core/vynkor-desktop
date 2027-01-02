@@ -274,6 +274,21 @@ async fn handle(
                 message: "blocks are not available here".into(),
             },
         },
+        Ok(Request::SettingsUndo { id }) => {
+            let done = match &setup {
+                Some(s) => s.settings_undo(id),
+                None => Err("settings are not available".into()),
+            };
+            match done {
+                Ok(e) => {
+                    hub.publish(crate::settings_actions::event(e, true));
+                    Response::Ok {
+                        message: "undone".into(),
+                    }
+                }
+                Err(message) => Response::Error { message },
+            }
+        }
         Ok(Request::BlockAllow { id }) => match &blocks {
             Some(b) => match blocks::access::allow(&b.files, &id) {
                 Ok(()) => {

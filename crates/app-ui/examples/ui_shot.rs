@@ -53,6 +53,9 @@ struct Args {
     plugin_form: bool,
     #[arg(long)]
     approval: bool,
+    /// the question is about the settings of a plugin
+    #[arg(long)]
+    approval_settings: bool,
     /// store: 0 the catalog, 1 installed, 2 updates
     #[arg(long, default_value_t = 0)]
     store_view: i32,
@@ -1164,6 +1167,18 @@ fn main() -> Result<()> {
     appearance(&w, a.look.as_ref(), a.dark)?;
     sample(&w, a.thinking);
     sample_store(&w, a.empty, a.store_view);
+    if a.approval_settings {
+        let asked = serde_json::json!({"tool": "plugin_settings_set", "params": {
+            "plugin": "weather", "changes": [
+                {"key": "WEATHER_PLUGIN_CACHE_SECS", "from": "60", "to": "600"},
+                {"key": "WEATHER_PLUGIN_DEFAULT_LAT", "from": "", "to": "41.31"}]}});
+        w.set_approval_goal("sample#1".into());
+        w.set_approval_tool(app_ui::chats::approval_label("plugin_settings_set").into());
+        w.set_approval_action("plugin_settings_set".into());
+        w.set_decision_details(app_ui::access::asked(&asked).into());
+        w.set_decision_critical(true);
+        w.set_approval_prompt("Keep the weather for ten minutes".into());
+    }
     if a.approval {
         w.set_approval_goal("sample#1".into());
         w.set_approval_tool(app_ui::chats::approval_label("note_create").into());
