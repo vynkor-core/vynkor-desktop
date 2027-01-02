@@ -1735,7 +1735,7 @@ fn devices_answer(
     click(&row, (266., 328.));
     // the row changes under the open dialog: it stays
     row.online = Some(false);
-    click(&row, (641., 492.));
+    click(&row, (641., 530.));
     assert_eq!(
         asked.borrow().as_slice(),
         ["revoke phone", "remove phone", "save phone"]
