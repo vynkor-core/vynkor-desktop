@@ -188,7 +188,12 @@ async fn private(
     let mut roots = rustls::RootCertStore::empty();
     let cert = rustls::pki_types::CertificateDer::from_pem_slice(pem.as_bytes()).unwrap();
     roots.add(cert).unwrap();
-    let tls = rustls::ClientConfig::builder()
+    let provider = rustls::crypto::CryptoProvider::get_default()
+        .expect("the app side has set it")
+        .clone();
+    let tls = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
         .with_root_certificates(roots)
         .with_no_client_auth();
     tokio_rustls::TlsConnector::from(Arc::new(tls))

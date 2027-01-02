@@ -30,7 +30,7 @@ rusqlite = "0.41"
 rpassword = "7"
 serde_json.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
-base64 = "0.22"
+base64 = "0.23"
 ring = "0.17.14"
 tempfile.workspace = true
 flate2 = "1"
@@ -48,5 +48,5 @@ vynkor-manager = { git = "https://github.com/vynkor-core/vynkor-manager", rev = 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 axum = "0.8"
-axum-server = { version = "0.8", features = ["tls-rustls"] }
+axum-server = { version = "0.9", features = ["tls-rustls"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
