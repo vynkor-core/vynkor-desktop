@@ -265,6 +265,28 @@ hand. A list written by hand before this existed is taken over once: what was no
 except the app's own actions (the look and the blocks). Only the computer that runs the
 assistant can change permissions.
 
+### Automations
+
+The assistant can make a rule: when an event comes, do this. The `automations` plugin gets no
+events until somebody allows them, so after it made a rule on a new event the assistant asks
+to let automations react to it, by the event's name. On a yes the app writes the event in
+`plugins.d/automations.yaml`, in `AUTOMATIONS_PLUGIN_EVENT_TYPES` and in `allowed_events`, and
+the plugin starts anew. The question comes every time: this action has no **Allow** and no
+**Always allow**. It takes the events of one plugin only, never all of them, and no other
+plugin can call it. To take an event back, remove it in the settings of the plugin.
+
+### Settings of the plugins
+
+The assistant can read and change the settings of the installed plugins: "keep the weather for
+ten minutes", "turn event reminders off". It asks every time and shows the old value and the
+new one; if the old one is not true by then, nothing changes. After a yes the plugin starts
+anew and the window offers **Undo** for a few seconds. Later ask the assistant to take it back.
+
+It neither sees nor changes passwords, keys, tokens, addresses, paths, programs, lists of who
+or what is allowed, and the choice of an online service; the settings of `agent`, `ai`,
+`secrets`, `database`, `network`, `mcp` and `automations` are closed as a whole. Change those
+yourself in Plugins. What the assistant may do at all is only in Permissions.
+
 ### Agents
 
 The first one takes one step: Settings → Agents (or **By name** under the circle on Home, or Settings →

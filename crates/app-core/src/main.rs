@@ -746,6 +746,9 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
             }
         });
     }
+    // the settings come up after the link; until then their actions say so
+    let settings: std::sync::Arc<std::sync::OnceLock<std::sync::Arc<app_core::setup::Setup>>> =
+        Default::default();
     {
         // the assistant's look actions: files change, the watcher repaints, the window
         // shows «Undo»
@@ -754,8 +757,18 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         let refresher = refresher.clone();
         let files = theme::look_change::Files::config();
         let main_config = cfg.path.clone();
-        link.on_action(move |action, params| {
+        let settings = settings.clone();
+        link.on_action(move |caller, action, params| {
             use app_core::look_actions::Notice;
+            if app_core::settings_actions::ACTIONS.contains(&action) {
+                let setup = settings.get().ok_or("the desktop app is still starting")?;
+                let (reply, changed) =
+                    app_core::settings_actions::handle(setup, caller, action, params)?;
+                if let Some(e) = changed {
+                    hub.publish(app_core::settings_actions::event(e, false));
+                }
+                return serde_json::to_vec(&reply).map_err(|e| e.to_string());
+            }
             blocks::lang::follow(&files);
             let (mut reply, notice) = if action.starts_with("block_") {
                 let samples = samples.clone();
@@ -978,6 +991,7 @@ async fn run(cfg: LoadedConfig, window: bool) -> Result<()> {
         ));
     }
     let setup = std::sync::Arc::new(setup.with_updater(updater.clone()));
+    let _ = settings.set(setup.clone());
     let socket = ctl::socket_path(&cfg.desktop)?;
     let ui = std::sync::Arc::new(UiProcess::new(
         locate_ui_binary(cfg.desktop.ui_binary.as_deref()),

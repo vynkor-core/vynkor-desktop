@@ -354,8 +354,307 @@ pub(crate) fn set(cfg: &LoadedConfig, id: &str, values: &Value) -> Result<bool, 
         def.mode = 0o600;
     }
     def.edit(|e| *e = env)?;
+    if id == AUTOMATIONS {
+        open_events(&mut def, &before)?;
+    }
     save(&def)?;
     Ok(true)
+}
+
+const AUTOMATIONS: &str = "automations";
+const EVENT_TYPES: &str = "AUTOMATIONS_PLUGIN_EVENT_TYPES";
+
+/// The kernel hands a plugin only the events its drop-in lists in `allowed_events`, so the
+/// list the plugin reads means nothing without the same names there. What was taken off the
+/// plugin's list goes, what somebody wrote only there stays
+fn open_events(def: &mut Def, before: &Env) -> Result<(), String> {
+    let list = |env: &Env| items(env_get(env, EVENT_TYPES).unwrap_or_default());
+    let (old, now) = (list(before), list(&def.env()?));
+    let mut open: Vec<String> = match def.doc.get("allowed_events") {
+        None | Some(serde_yaml::Value::Null) => vec![],
+        Some(v) => serde_yaml::from_value(v.clone())
+            .map_err(|_| format!("{}: `allowed_events` is not a list", def.path.display()))?,
+    };
+    let was = open.clone();
+    open.retain(|e| now.contains(e) || !old.contains(e));
+    for e in now {
+        if !open.contains(&e) {
+            open.push(e);
+        }
+    }
+    if open == was {
+        return Ok(());
+    }
+    let path = def.path.display().to_string();
+    def.doc
+        .as_mapping_mut()
+        .ok_or_else(|| format!("{path} is not a plugin definition"))?
+        .insert(
+            "allowed_events".into(),
+            serde_yaml::Value::Sequence(open.into_iter().map(Into::into).collect()),
+        );
+    Ok(())
+}
+
+/// The assistant does not set these up, not even with a yes: what it may do itself, which
+/// model and keys it uses, where plugins may go and what they start. Automations get an
+/// event with an action of its own
+const CLOSED: [&str; 7] = [
+    "agent",
+    "ai",
+    AUTOMATIONS,
+    "database",
+    "mcp",
+    "network",
+    "secrets",
+];
+
+/// One setting of a plugin is closed to the assistant: a secret, whatever decides who may do
+/// what, and every address, path or program. A plugin that takes its password to another
+/// address gives it away, and one tap on «Allow» is not enough for that
+fn closed(f: &Field, services: &[&str]) -> bool {
+    const ACCESS: [&str; 10] = [
+        "ALLOW",
+        "ALLOWED",
+        "ALLOWLIST",
+        "GRANTS",
+        "PERMISSION",
+        "PERMISSIONS",
+        "SANDBOX",
+        "SENSITIVE",
+        "TARGETS",
+        "CALLERS",
+    ];
+    const PLACES: [&str; 29] = [
+        "BINARY",
+        "CERT",
+        "COMMAND",
+        "CREDENTIALS",
+        "DIR",
+        "DIRS",
+        "ENDPOINT",
+        "ENV",
+        "ENVS",
+        "FILE",
+        "HASH",
+        "HOST",
+        "HOSTS",
+        "KEY",
+        "PASSWORD",
+        "PATH",
+        "PLAYER",
+        "PROXY",
+        "ROOTS",
+        "SECRET",
+        "SERVER",
+        "SERVERS",
+        "SOCKET",
+        "SOURCES",
+        "TARGET",
+        "TOKEN",
+        "URL",
+        "URLS",
+        "USERNAME",
+    ];
+    let has = |list: &[&str]| f.key.split('_').any(|w| list.contains(&w));
+    f.kind == Kind::Secret
+        || has(&ACCESS)
+        || services.contains(&f.key.as_str())
+        || f.kind == Kind::Text && (has(&PLACES) || f.key.ends_with("_API_BASE"))
+}
+
+/// the settings that pick an online service: with one goes its address in the list of
+/// allowed hosts
+fn services(schema: &Value) -> Vec<&str> {
+    let options = schema["x-choices"]["options"].as_object();
+    options
+        .into_iter()
+        .flat_map(|o| o.values())
+        .flat_map(|c| {
+            let set = c["set"].as_object().into_iter().flat_map(|s| s.keys());
+            set.map(String::as_str)
+                .chain(c["address"].as_str())
+                .chain(c["secret"].as_str())
+        })
+        .collect()
+}
+
+/// the settings of `id` as the assistant sees them: a closed one is only named
+pub(crate) fn for_assistant(cfg: &LoadedConfig, id: &str) -> Result<Value, String> {
+    let schema = schema(cfg, id)?;
+    let all = fields(id, &schema, &[]);
+    let (open, shut): (Vec<Field>, Vec<Field>) = if CLOSED.contains(&id) {
+        (vec![], all)
+    } else {
+        let services = services(&schema);
+        all.into_iter().partition(|f| !closed(f, &services))
+    };
+    let env = if open.is_empty() {
+        vec![]
+    } else {
+        load_def(cfg, id)?.env()?
+    };
+    let some = |v: &Value| (!v.is_null()).then(|| v.clone());
+    let rows: Vec<Value> = open
+        .iter()
+        .map(|f| {
+            let mut row = json!({
+                "key": f.key,
+                "kind": f.kind.as_str(),
+                "value": env_get(&env, &f.key).unwrap_or_default(),
+            });
+            for (name, from) in [
+                ("description", "description"),
+                ("default", "default"),
+                ("options", "enum"),
+                ("min", "minimum"),
+                ("max", "maximum"),
+            ] {
+                if let Some(v) = some(&f.schema[from]) {
+                    row[name] = v;
+                }
+            }
+            row
+        })
+        .collect();
+    Ok(json!({
+        "plugin": id,
+        "settings": rows,
+        "only_the_user": shut.iter().map(|f| &f.key).collect::<Vec<_>>(),
+    }))
+}
+
+/// one setting before and after; empty: not set
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Change {
+    pub key: String,
+    pub from: String,
+    pub to: String,
+}
+
+/// what fits in the question without being cut
+const SHOWN: usize = 160;
+const CHANGES: usize = 5;
+
+/// The changes the person said yes to, all or none. `from` was in the question, so it has
+/// to be true: a setting that holds something else is not touched. `back`: an old value
+/// returns, whoever wrote it
+pub(crate) fn change(
+    cfg: &LoadedConfig,
+    id: &str,
+    changes: &[Change],
+    back: bool,
+) -> Result<(), String> {
+    if CLOSED.contains(&id) {
+        return Err(format!("only the user changes the settings of `{id}`"));
+    }
+    if changes.is_empty() || changes.len() > CHANGES {
+        return Err(format!("give 1 to {CHANGES} changes"));
+    }
+    let schema = schema(cfg, id)?;
+    let fields = fields(id, &schema, &[]);
+    let services = services(&schema);
+    let env = load_def(cfg, id)?.env()?;
+    let mut values = serde_json::Map::new();
+    for c in changes {
+        let f = fields
+            .iter()
+            .find(|f| f.key == c.key)
+            .ok_or_else(|| format!("{} is not a setting of `{id}`", c.key))?;
+        if closed(f, &services) {
+            return Err(format!("{}: only the user changes this one", c.key));
+        }
+        let now = env_get(&env, &c.key).unwrap_or_default();
+        if now.trim() != c.from.trim() {
+            return Err(format!(
+                "{} is \"{now}\" now, not \"{}\"; nothing was changed",
+                c.key, c.from
+            ));
+        }
+        let to = c.to.trim();
+        if to == now.trim() {
+            return Err(format!("{} is \"{now}\" already", c.key));
+        }
+        if !back && (to.chars().count() > SHOWN || to.chars().any(hides)) {
+            return Err(format!(
+                "{}: too long or unreadable to show in the question",
+                c.key
+            ));
+        }
+        // a path or an address in a setting whose name does not say so
+        if !back
+            && f.kind == Kind::Text
+            && (to.starts_with(['/', '~', '.', '$']) || to.contains("://"))
+        {
+            return Err(format!(
+                "{}: only the user sets a path or an address",
+                c.key
+            ));
+        }
+        if values.insert(c.key.clone(), to.into()).is_some() {
+            return Err(format!("{} is there twice", c.key));
+        }
+    }
+    set(cfg, id, &Value::Object(values)).map(|_| ())
+}
+
+/// a character that is not seen, or that turns the text around it
+fn hides(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
+/// `plugin.<id>.<event>`, or every event of that one plugin with a `*` at the end
+fn event_source(event: &str) -> Option<&str> {
+    let (id, name) = event.strip_prefix("plugin.")?.split_once('.')?;
+    let plain = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+    };
+    let name = name.strip_suffix('*').map_or(name, |rest| {
+        // `plugin.x.*` and `plugin.x.door_*`
+        if rest.is_empty() {
+            "any"
+        } else {
+            rest
+        }
+    });
+    (event.len() <= 128 && plain(id) && plain(name)).then_some(id)
+}
+
+/// automations may react to `event` from now on; false when they already could
+pub(crate) fn allow_event(cfg: &LoadedConfig, event: &str) -> Result<bool, String> {
+    if event_source(event).is_none() {
+        return Err(format!(
+            "`{event}` is not an event of one plugin; write it as plugin.<id>.<event>"
+        ));
+    }
+    let mut def = load_def(cfg, AUTOMATIONS)?;
+    let had = def.doc.clone();
+    let before = def.env()?;
+    let mut list = items(env_get(&before, EVENT_TYPES).unwrap_or_default());
+    if !list
+        .iter()
+        .any(|e| vynkor::events::pattern::covers(e, event))
+    {
+        list.push(event.to_string());
+        def.edit(|env| env_set(env, EVENT_TYPES, &list.join(",")))?;
+    }
+    open_events(&mut def, &before)?;
+    if def.doc == had {
+        return Ok(false);
+    }
+    save(&def)?;
+    Ok(true)
+}
+
+/// the plugin an event comes from, unless it is set up on this computer
+pub(crate) fn missing_source(cfg: &LoadedConfig, event: &str) -> Option<String> {
+    event_source(event)
+        .filter(|id| !cfg.kernel.plugins.iter().any(|p| p.id == *id))
+        .map(str::to_string)
 }
 
 /// the `env` of the plugin, for the app only: it has the keys in it

@@ -612,6 +612,96 @@ impl Setup {
         }
     }
 
+    /// where the changes of the assistant are written down
+    fn settings_log(&self) -> PathBuf {
+        self.data_dir.join("settings-history.json")
+    }
+
+    /// the settings of `plugin` for the assistant, or the plugins that have any
+    pub(crate) fn settings_view(&self, plugin: &str) -> Result<serde_json::Value, String> {
+        let cfg = self.current().map_err(|e| format!("{e:#}"))?;
+        if !plugin.is_empty() {
+            let mut out = crate::plugin_settings::for_assistant(&cfg, plugin)?;
+            let recent: Vec<_> = crate::settings_actions::history(&self.settings_log())
+                .into_iter()
+                .filter(|e| e.plugin == plugin)
+                .rev()
+                .take(3)
+                .collect();
+            if !recent.is_empty() {
+                out["recent_changes"] = serde_json::json!(recent);
+            }
+            return Ok(out);
+        }
+        let open = |id: &str| {
+            crate::plugin_settings::for_assistant(&cfg, id)
+                .is_ok_and(|v| v["settings"].as_array().is_some_and(|s| !s.is_empty()))
+        };
+        let ids: Vec<&str> = cfg
+            .kernel
+            .plugins
+            .iter()
+            .map(|p| p.id.as_str())
+            .filter(|id| open(id))
+            .collect();
+        Ok(serde_json::json!({ "plugins": ids }))
+    }
+
+    /// the person said yes to these changes; the entry is for «Undo»
+    pub(crate) fn settings_change(
+        &self,
+        plugin: &str,
+        changes: Vec<crate::plugin_settings::Change>,
+        back: bool,
+    ) -> Result<(crate::settings_actions::Entry, bool), String> {
+        let _w = self.writing();
+        let cfg = self.current().map_err(|e| format!("{e:#}"))?;
+        crate::plugin_settings::change(&cfg, plugin, &changes, back)?;
+        let now = self.plugin_changed();
+        let entry = crate::settings_actions::remember(&self.settings_log(), plugin, changes);
+        Ok((entry, now))
+    }
+
+    /// «Undo» in the window: every setting of change `id` goes back, unless somebody
+    /// changed one of them since
+    pub fn settings_undo(&self, id: u64) -> Result<crate::settings_actions::Entry, String> {
+        let entry = crate::settings_actions::history(&self.settings_log())
+            .into_iter()
+            .find(|e| e.id == id)
+            .ok_or("this change is not in the history any more")?;
+        let back = entry
+            .changes
+            .iter()
+            .map(|c| crate::plugin_settings::Change {
+                key: c.key.clone(),
+                from: c.to.clone(),
+                to: c.from.clone(),
+            })
+            .collect();
+        self.settings_change(&entry.plugin, back, true)
+            .map(|(e, _)| e)
+    }
+
+    /// the person said yes: automations may react to `event` from now on
+    pub(crate) fn event_allow(&self, event: &str) -> Result<serde_json::Value, String> {
+        let _w = self.writing();
+        let cfg = self.current().map_err(|e| format!("{e:#}"))?;
+        let changed = crate::plugin_settings::allow_event(&cfg, event)?;
+        let mut out = serde_json::json!({"event_type": event, "allowed": true});
+        if changed {
+            out["note"] = if self.plugin_changed() {
+                "automations starts anew with it, a few seconds".into()
+            } else {
+                "it counts after Vynkor is restarted".into()
+            };
+        }
+        if let Some(id) = crate::plugin_settings::missing_source(&cfg, event) {
+            out["warning"] =
+                format!("no plugin `{id}` on this computer: unless a connected device sends it, the event never comes").into();
+        }
+        Ok(out)
+    }
+
     pub async fn store_remove(&self, slug: &str) -> Response {
         if let Err(error) = self.store_available_here() {
             return err(error);

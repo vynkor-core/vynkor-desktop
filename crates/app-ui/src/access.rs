@@ -151,6 +151,9 @@ pub fn known_label(name: &str) -> Option<String> {
         "rule_delete" => "Delete an automation",
         "rule_enable" => "Turn an automation on or off",
         "rule_list" => "List the automations",
+        "plugin_settings_get" => "See the settings of a plugin",
+        "plugin_settings_set" => "Change the settings of a plugin",
+        "automation_event_allow" => "Let automations react to an event",
         "look_get" => "See how the app looks",
         "look_change" => "Change the theme and the look",
         "home_get" => "See what stands where on Home",
@@ -208,6 +211,11 @@ fn label(name: &str, description: &str) -> String {
 /// [`details`] of an app's answer: with the name of the thing instead of its number
 pub fn asked(data: &Value) -> String {
     let mut params = data["params"].clone();
+    if data["tool"] == "plugin_settings_set" {
+        if let Some(t) = crate::plugin_form::changes_text(&params, "\n") {
+            return t;
+        }
+    }
     let Some(name) = data["name"].as_str().filter(|n| !n.is_empty()) else {
         return details(&params);
     };
@@ -289,6 +297,20 @@ mod tests {
             {"id": "phone", "name": "phone", "actions": [
                 {"name": "phone.geo", "description": "", "mode": "off", "critical": false}]}]}));
         m
+    }
+
+    #[test]
+    fn a_change_of_settings_is_asked_with_its_old_value() {
+        let data = json!({"tool": "plugin_settings_set", "params": {"plugin": "weather",
+            "changes": [{"key": "WEATHER_PLUGIN_CACHE_SECS", "from": "60", "to": 600},
+                {"key": "WEATHER_PLUGIN_DEFAULT_LAT", "from": "", "to": "41.3"}]}});
+        assert_eq!(
+            asked(&data),
+            "Weather\nCache secs: 60 → 600\nHome latitude: not set → 41.3"
+        );
+        // what does not look like it is shown as it is
+        let odd = json!({"tool": "plugin_settings_set", "params": {"plugin": "weather"}});
+        assert_eq!(asked(&odd), "plugin: weather");
     }
 
     #[test]

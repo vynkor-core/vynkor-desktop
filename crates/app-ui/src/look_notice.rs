@@ -17,6 +17,8 @@ pub struct Snack {
     pub undo: Option<u64>,
     /// it is about a new memory: the action opens that page
     pub memory: bool,
+    /// `undo` is a change of a plugin's settings, which the app takes back
+    pub settings: bool,
     pub text: String,
     until: Instant,
 }
@@ -36,6 +38,7 @@ impl Snackbar {
         self.cur = Some(Snack {
             undo,
             memory: false,
+            settings: false,
             text,
             until: now + SHOW_FOR,
         });
@@ -57,6 +60,36 @@ impl Snackbar {
             self.show(trf("Look changed: {}", &[summary]), Some(*id), now);
         }
         true
+    }
+
+    /// the assistant changed the settings of a plugin, or that was taken back
+    pub fn settings(&mut self, ev: &Event, now: Instant) {
+        let Event::Settings {
+            id,
+            plugin,
+            changes,
+            undone,
+        } = ev
+        else {
+            return;
+        };
+        let params = serde_json::json!({"plugin": plugin, "changes": changes});
+        let text = crate::plugin_form::changes_text(&params, ", ").unwrap_or_default();
+        // «Weather, Cache secs: 30 → 120» reads better as «Weather: …»
+        let text = text.replacen(", ", ". ", 1);
+        if *undone {
+            self.show(trf("Setting put back: {}", &[&text]), None, now);
+        } else {
+            self.show(trf("Setting changed: {}", &[&text]), Some(*id), now);
+        }
+        if let Some(c) = &mut self.cur {
+            c.settings = true;
+        }
+    }
+
+    /// the change could not be taken back
+    pub fn failed(&mut self, why: &str, now: Instant) {
+        self.show(trf("Could not undo: {}", &[&why]), None, now);
     }
 
     /// the assistant picked something up: say what, so that nothing is kept in secret
@@ -176,6 +209,29 @@ mod tests {
         assert!(!s.tick(t0 + SHOW_FOR - Duration::from_millis(1)));
         assert!(s.tick(t0 + SHOW_FOR));
         assert!(s.current().is_none());
+    }
+
+    #[test]
+    fn a_changed_setting_is_told_and_undone_by_the_app() {
+        let mut s = Snackbar::default();
+        let t0 = Instant::now();
+        let ev = |undone| Event::Settings {
+            id: 9,
+            plugin: "weather".into(),
+            changes: serde_json::json!([
+                {"key": "WEATHER_PLUGIN_CACHE_SECS", "from": "", "to": "120"}]),
+            undone,
+        };
+        s.settings(&ev(false), t0);
+        let c = s.current().unwrap();
+        assert_eq!(
+            c.text,
+            "Setting changed: Weather. Cache secs: not set → 120"
+        );
+        assert!(c.settings && c.undo == Some(9));
+        s.settings(&ev(true), t0);
+        let c = s.current().unwrap();
+        assert!(c.text.starts_with("Setting put back: Weather") && c.undo.is_none());
     }
 
     #[test]

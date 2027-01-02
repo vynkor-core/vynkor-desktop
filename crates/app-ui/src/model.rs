@@ -56,6 +56,7 @@ impl MainModel {
             UiMsg::Event(
                 Event::Show
                 | Event::Look { .. }
+                | Event::Settings { .. }
                 | Event::Remembered { .. }
                 | Event::BlockData { .. },
             ) => {}
