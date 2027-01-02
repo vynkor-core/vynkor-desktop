@@ -28,6 +28,7 @@ pub mod plugins_api;
 pub mod ptt;
 pub mod reflex;
 pub mod relay;
+pub mod settings_actions;
 pub mod setup;
 #[cfg(test)]
 mod setup_tests;
