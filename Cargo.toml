@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/app-core", "crates/app-ui", "crates/blocks", "crates/ipc-local", "crates/platform", "crates/theme", "crates/update-list", "crates/voice", "crates/voice-worker"]
 
 [workspace.package]
-version = "0.4.1"
+version = "0.4.2"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 
@@ -15,7 +15,7 @@ serde_yaml = "0.9"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-vynkor = { git = "https://github.com/vynkor-core/vynkor", rev = "6a729fc04677206fdae2123f22530ec5b6384909" }
+vynkor = { git = "https://github.com/vynkor-core/vynkor", rev = "1a5c6809406b388c6e804d4347f10df2a167155a" }
 vynkor-sdk = "0.0.9"
 tempfile = "3"
 serde_json = "1"

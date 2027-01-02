@@ -223,7 +223,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "app-core"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -265,7 +265,7 @@ dependencies = [
 
 [[package]]
 name = "app-ui"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "blocks",
@@ -310,7 +310,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
  "x11rb",
 ]
 
@@ -836,7 +836,7 @@ dependencies = [
 
 [[package]]
 name = "blocks"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1742,7 +1742,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1987,7 +1987,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4399,7 +4399,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5536,7 +5536,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6099,7 +6099,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7124,10 +7124,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7138,7 +7138,7 @@ checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
 
 [[package]]
 name = "theme"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -7747,7 +7747,7 @@ checksum = "6d49784317cd0d1ee7ec5c716dd598ec5b4483ea832a2dced265471cc0f690ae"
 
 [[package]]
 name = "update-list"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "ring",
@@ -7890,8 +7890,8 @@ dependencies = [
 
 [[package]]
 name = "vynkor"
-version = "0.1.18"
-source = "git+https://github.com/vynkor-core/vynkor?rev=6a729fc04677206fdae2123f22530ec5b6384909#6a729fc04677206fdae2123f22530ec5b6384909"
+version = "0.1.19"
+source = "git+https://github.com/vynkor-core/vynkor?rev=1a5c6809406b388c6e804d4347f10df2a167155a#1a5c6809406b388c6e804d4347f10df2a167155a"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -7938,7 +7938,7 @@ dependencies = [
 
 [[package]]
 name = "vynkor-ipc-local"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "libc",
  "serde",
@@ -7972,7 +7972,7 @@ dependencies = [
 
 [[package]]
 name = "vynkor-platform"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -8006,7 +8006,7 @@ dependencies = [
 
 [[package]]
 name = "vynkor-voice"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8026,7 +8026,7 @@ dependencies = [
 
 [[package]]
 name = "vynkor-voice-worker"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "clap",
