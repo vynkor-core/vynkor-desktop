@@ -14,11 +14,20 @@ export struct ChatRowData {
     time: string,
 }
 
+// a plugin the answer came from; what: its actions in words
+export struct UsedData {
+    plugin: string,
+    name: string,
+    what: string,
+    failed: bool,
+}
+
 // role: 0 user, 1 agent, 2 thinking, 3 confirmation card, 4 error
 export struct BubbleData {
     role: int,
     text: string,
     goal-id: string,
+    used: [UsedData],
 }
 
 component Pill inherits Rectangle {
@@ -70,6 +79,141 @@ component IconButton inherits Rectangle {
     }
 }
 
+component PluginIcon inherits Image {
+    in property <string> plugin;
+    source: plugin == "weather" ? @image-url("icons/cloud.svg")
+        : plugin == "notes" ? @image-url("icons/sticky_note_2.svg")
+        : plugin == "tasks" ? @image-url("icons/checklist.svg")
+        : plugin == "calendar" ? @image-url("icons/calendar_month.svg")
+        : plugin == "email" ? @image-url("icons/mail.svg")
+        : plugin == "contacts" ? @image-url("icons/person.svg")
+        : plugin == "presence" ? @image-url("icons/person.svg")
+        : plugin == "telegram" ? @image-url("icons/send.svg")
+        : plugin == "telegram-bot" ? @image-url("icons/send.svg")
+        : plugin == "media" ? @image-url("icons/play_arrow.svg")
+        : plugin == "youtube" ? @image-url("icons/play_arrow.svg")
+        : plugin == "library" ? @image-url("icons/photo_library.svg")
+        : plugin == "capture" ? @image-url("icons/screenshot_monitor.svg")
+        : plugin == "system" ? @image-url("icons/computer.svg")
+        : plugin == "launcher" ? @image-url("icons/touch_app.svg")
+        : plugin == "clipboard" ? @image-url("icons/content_paste.svg")
+        : plugin == "filesystem" ? @image-url("icons/folder.svg")
+        : plugin == "home" ? @image-url("icons/lightbulb.svg")
+        : plugin == "mqtt" ? @image-url("icons/sensors.svg")
+        : plugin == "rss" ? @image-url("icons/rss_feed.svg")
+        : plugin == "scheduler" ? @image-url("icons/schedule.svg")
+        : plugin == "timers" ? @image-url("icons/schedule.svg")
+        : plugin == "automations" ? @image-url("icons/bolt.svg")
+        : plugin == "search" ? @image-url("icons/search.svg")
+        : plugin == "indexer" ? @image-url("icons/manage_search.svg")
+        : plugin == "network" ? @image-url("icons/language.svg")
+        : plugin == "browser" ? @image-url("icons/language.svg")
+        : plugin == "github" ? @image-url("icons/code.svg")
+        : plugin == "metrics" ? @image-url("icons/monitoring.svg")
+        : plugin == "uptime" ? @image-url("icons/network_ping.svg")
+        : plugin == "notify" ? @image-url("icons/notifications.svg")
+        : plugin == "sound" ? @image-url("icons/volume_up.svg")
+        : plugin == "speech" ? @image-url("icons/record_voice_over.svg")
+        : plugin == "connectivity" ? @image-url("icons/wifi.svg")
+        : plugin == "window" ? @image-url("icons/window.svg")
+        : plugin == "input" ? @image-url("icons/keyboard.svg")
+        : plugin == "hotkey" ? @image-url("icons/keyboard_command_key.svg")
+        : plugin == "docker" ? @image-url("icons/lan.svg")
+        : plugin == "mcp" ? @image-url("icons/hub.svg")
+        : plugin == "backup" ? @image-url("icons/backup.svg")
+        : plugin == "cloud-sync" ? @image-url("icons/backup.svg")
+        : plugin == "secrets" ? @image-url("icons/key.svg")
+        : plugin == "chats" ? @image-url("icons/chat.svg")
+        : plugin == "agent" ? @image-url("icons/neurology.svg")
+        : plugin == "ai" ? @image-url("icons/neurology.svg")
+        : plugin == "desktop" ? @image-url("icons/palette.svg")
+        : plugin == "phone" ? @image-url("icons/smartphone.svg")
+        : plugin == "database" ? @image-url("icons/database.svg")
+        : plugin == "vector-db" ? @image-url("icons/database.svg")
+        : plugin == "sync" ? @image-url("icons/sync.svg")
+        : plugin == "mic" ? @image-url("icons/mic.svg")
+        : @image-url("icons/extension.svg");
+}
+
+// the plugins of an answer: a row of names, a press shows what each one did
+component UsedRow inherits Rectangle {
+    in property <[UsedData]> used;
+    property <bool> open;
+    // the rest is behind «+2»
+    property <int> most: 3;
+    preferred-width: names.preferred-width;
+    height: body.preferred-height;
+    body := VerticalLayout {
+        spacing: 8px;
+        names := HorizontalLayout {
+            alignment: start;
+            // the gap is a part of each name: one behind «+2» must leave none
+            for u[i] in root.used: Rectangle {
+                visible: i < root.most;
+                width: i < root.most ? chip.preferred-width : 0px;
+                height: 28px;
+                Rectangle {
+                    x: 0px;
+                    width: max(parent.width - 6px, 0px);
+                    border-radius: 14px;
+                    background: root.open || ta.has-hover ? Theme.secondary-container : Theme.surface-container-high;
+                    animate background { duration: Look.anim; }
+                }
+                chip := HorizontalLayout {
+                    padding-left: 9px;
+                    padding-right: 18px;
+                    spacing: 6px;
+                    PluginIcon {
+                        plugin: u.plugin;
+                        width: 16px;
+                        colorize: u.failed ? Theme.error : Theme.primary;
+                    }
+                    Text {
+                        text: u.name;
+                        font-size: Look.text-caption;
+                        font-weight: 500;
+                        color: u.failed ? Theme.error : Theme.on-surface-variant;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            if root.used.length > root.most: Text {
+                text: "+" + (root.used.length - root.most);
+                font-size: Look.text-caption;
+                font-weight: 500;
+                color: Theme.on-surface-variant;
+                vertical-alignment: center;
+            }
+        }
+        if root.open: VerticalLayout {
+            spacing: 6px;
+            for u in root.used: HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: start;
+                    PluginIcon {
+                        plugin: u.plugin;
+                        width: 16px;
+                        height: 18px;
+                        colorize: u.failed ? Theme.error : Theme.on-surface-variant;
+                    }
+                }
+                Text {
+                    text: u.failed ? @tr("{}: {}. It did not work", u.name, u.what) : u.name + ": " + u.what;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                    font-size: Look.text-small;
+                    color: u.failed ? Theme.error : Theme.on-surface-variant;
+                }
+            }
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.open = !root.open; }
+        mouse-cursor: pointer;
+    }
+}
+
 component BubbleView inherits Rectangle {
     in property <BubbleData> bubble;
     // the newest bubbles rise in; older ones scrolled into view just appear
@@ -84,7 +228,8 @@ component BubbleView inherits Rectangle {
     // never wider than 80% of the row, so long text wraps instead of stretching the window
     property <length> card-w: root.bubble.role == 3
         ? min(max(root.width - 56px, 0px) * 0.8, 380px)
-        : min(max(root.width - 56px, 0px) * (root.bubble.role == 0 ? 0.68 : 0.78), txt.preferred-width + 36px + (root.bubble.role == 2 ? 42px : 0px));
+        : min(max(root.width - 56px, 0px) * (root.bubble.role == 0 ? 0.68 : 0.78), max(txt.preferred-width, root.used-w) + 36px + (root.bubble.role == 2 ? 42px : 0px));
+    property <length> used-w;
     preferred-width: 0px;
     height: card.height + 8px;
 
@@ -129,6 +274,11 @@ component BubbleView inherits Rectangle {
                     : root.bubble.role == 3 ? Theme.on-tertiary-container
                     : root.bubble.role == 2 ? Theme.on-surface-variant
                     : Theme.on-surface;
+            }
+            if root.bubble.used.length > 0: row := UsedRow {
+                used: root.bubble.used;
+                init => { root.used-w = self.preferred-width; }
+                changed preferred-width => { root.used-w = self.preferred-width; }
             }
             if root.bubble.role == 3: HorizontalLayout {
                 spacing: 8px;

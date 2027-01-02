@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use crate::i18n::{tr, trf};
+use crate::tools_used::{self, Used};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChatRow {
@@ -28,6 +29,18 @@ pub enum Role {
 pub struct Bubble {
     pub role: Role,
     pub text: String,
+    /// the plugins the answer came from
+    pub used: Vec<Used>,
+}
+
+impl Bubble {
+    fn new(role: Role, text: String) -> Bubble {
+        Bubble {
+            role,
+            text,
+            used: Vec::new(),
+        }
+    }
 }
 
 /// what a turn came to
@@ -257,33 +270,27 @@ impl ChatsModel {
         for t in data["turns"].as_array().into_iter().flatten() {
             let user = text(&t["user_text"]);
             if !user.is_empty() {
-                self.history.push(Bubble {
-                    role: Role::User,
-                    text: user,
-                });
+                self.history.push(Bubble::new(Role::User, user));
             }
             let answer = text(&t["answer_text"]);
             match t["status"].as_str() {
                 Some("ok") | None => {
                     if !answer.is_empty() {
                         self.history.push(Bubble {
-                            role: Role::Agent,
-                            text: answer,
+                            used: tools_used::from_trace(&t["tool_trace"]),
+                            ..Bubble::new(Role::Agent, answer)
                         });
                     }
                 }
-                Some("cancelled") => self.history.push(Bubble {
-                    role: Role::Error,
-                    text: tr("Cancelled"),
-                }),
-                Some(_) => self.history.push(Bubble {
-                    role: Role::Error,
-                    text: if answer.is_empty() {
+                Some("cancelled") => self.history.push(Bubble::new(Role::Error, tr("Cancelled"))),
+                Some(_) => self.history.push(Bubble::new(
+                    Role::Error,
+                    if answer.is_empty() {
                         tr("Failed")
                     } else {
                         answer
                     },
-                }),
+                )),
             }
         }
         // what the stored turns now cover is dropped from the local tail, unless the
@@ -337,14 +344,8 @@ impl ChatsModel {
             self.composing_new = true;
         }
         let tail = self.tails.entry(session).or_default();
-        tail.push(Bubble {
-            role: Role::User,
-            text: text.to_string(),
-        });
-        tail.push(Bubble {
-            role: Role::Pending,
-            text: String::new(),
-        });
+        tail.push(Bubble::new(Role::User, text.to_string()));
+        tail.push(Bubble::new(Role::Pending, String::new()));
     }
 
     /// Keep the displayed request stable even when another chat needs a decision.
@@ -390,10 +391,7 @@ impl ChatsModel {
         };
         for b in tail.iter_mut() {
             if matches!(&b.role, Role::Confirm { goal_id: g, .. } if g == goal_id) {
-                *b = Bubble {
-                    role: Role::Pending,
-                    text: String::new(),
-                };
+                *b = Bubble::new(Role::Pending, String::new());
             }
         }
     }
@@ -409,7 +407,7 @@ impl ChatsModel {
     ) {
         let mut tail = self.tails.remove(&session).unwrap_or_default();
         tail.retain(|b| b.role != Role::Pending);
-        let mut push = |role, text: String| tail.push(Bubble { role, text });
+        let mut push = |role, text: String| tail.push(Bubble::new(role, text));
         match outcome {
             Outcome::Answer(t) => push(Role::Agent, t),
             Outcome::NeedsConfirmation { goal_id, tool } => {
@@ -428,10 +426,7 @@ impl ChatsModel {
                 } else {
                     trf("Not sent: {}", &[&msg])
                 };
-                tail.push(Bubble {
-                    role: Role::Error,
-                    text: shown,
-                });
+                tail.push(Bubble::new(Role::Error, shown));
             }
             Outcome::Failed(msg) => push(Role::Error, msg),
         }

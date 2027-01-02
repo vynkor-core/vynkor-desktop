@@ -59,6 +59,10 @@ button turns into **Stop**: the turn ends as "Stopped" (needs the `agent` plugin
 `goal_cancel`; a tool call already sent still finishes on its plugin). `vynkor-desktop ctl chat
 [--session ID] TEXT` does the same from a shell.
 
+Under an answer are the plugins it came from, a name for each (at most three, then «+2»). Press
+them to see what each one did; a plugin whose every call failed is red. Chats kept in the
+`compact` form have no record of calls and show none.
+
 ### Devices
 
 Under **Vynkor Cloud** the **Devices** screen also shows your cloud server and the other devices
